@@ -527,6 +527,46 @@
           "meaning": "The z/OS console and job-output utility. Eight steps in five members issue console commands through it, and that is the only automation the estate has for its batch window."
         },
         {
+          "term": "`DCB`",
+          "meaning": "Data control block: the parameters on a `DD` statement that describe a record — `RECFM` for its format, `LRECL` for its length, `BLKSIZE` for how records are blocked. Where no copybook describes a record, the `DCB` is one of the three places its shape can still be read from, beside the program's own `FD` and a sort step's control cards; the nine of document 3's 21 record layouts that no copybook stands behind were recovered from those three."
+        },
+        {
+          "term": "`DISP`",
+          "meaning": "Disposition: what happens to a data set when a step starts and when it ends — `SHR` to share an existing one, `(NEW,CATLG,DELETE)` to create, catalogue and then delete on failure, `MOD` to append. It is how a job says whether it replaces a file or adds to it."
+        },
+        {
+          "term": "`STEPLIB`",
+          "meaning": "The `DD` statement that points a step at the library holding the program it is about to run. Seven of the eight members that use one point at `AWS.M2.CARDDEMO.LOADLIB`, the same library the CICS region loads from; the eighth, `JOB-CBADMCDJ`, points at the CICS library because its step runs `DFHCSDUP`."
+        },
+        {
+          "term": "`COND`",
+          "meaning": "The condition-code test on a step, which decides whether the next one runs: `COND=(0,NE)` continues only after a clean return. **Only four `COND=` parameters exist across the 29 members, in two of them** — three on `JOB-CREASTMT` (`app/jcl/CREASTMT.JCL:56`, `:66`, `:79`) and one on `JOB-TRANBKP` (`app/jcl/TRANBKP.jcl:51`) — so in every other job a failure in a program step simply ends the run."
+        },
+        {
+          "term": "`SYSIN`, `SYSOUT` and `SYSPRINT`",
+          "meaning": "The three conventional `DD` names: control-card input for a utility, printed output, and the utility's own message log. The inline IDCAMS and DFSORT statements of this estate arrive through `SYSIN`, and the only record of what a job did is its `SYSPRINT`."
+        },
+        {
+          "term": "`JES2`",
+          "meaning": "The z/OS job entry subsystem: it queues a submitted job, runs it, and provides the internal reader a CICS transaction writes to. The estate's batch half exists only inside it."
+        },
+        {
+          "term": "`RETURN-CODE`",
+          "meaning": "The four-character value a program leaves behind for its caller or the next step: the one signal a CICS program gives the program that transfers to it, and the value a following step's `COND=` tests."
+        },
+        {
+          "term": "`EIBCALEN`",
+          "meaning": "The length of the `COMMAREA` presented to a CICS program. Zero means the transaction has just started from a blank terminal, which is how every online program in this estate decides whether to open a new conversation or resume one."
+        },
+        {
+          "term": "`NEWCOPY`",
+          "meaning": "The CICS command that loads a freshly built program into a running region. It is the last step of the online build member `samples/jcl/CICCMP.jcl` (`:45`) and the reason a rebuilt program reaches users without a region restart."
+        },
+        {
+          "term": "Catalog",
+          "meaning": "The system record of every data set's location and attributes. `app/catlg/LISTCAT.txt` is a printed copy of the parts of it that matter here, and it is the only place the VSAM objects the CSD does not expose can be seen."
+        },
+        {
           "term": "Language Environment",
           "meaning": "The z/OS run-time that COBOL programs call for abends and date arithmetic; `PGM-CSUTLDTC` uses its `CEEDAYS` service to turn a date into a day number."
         },
