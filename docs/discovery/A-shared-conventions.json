@@ -1,0 +1,729 @@
+{
+  "informs": "Tells a modernization team how to read the other twelve documents and the application record: where each identifier type is defined and who consumes it, what an `Observed` or a `Needs SME` badge commits the reader to, what a disposition of `Rehost` or `Retire` means for a unit, what every mainframe term in the set refers to, and which sources were read and which were not — the key without which the set cannot be read on its own.",
+  "intro": [
+    "This is the key to the discovery set. Between them the thirteen files define **131 units of five kinds, 26 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 45 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
+    "**It defines no identifier and states no unit fact.** Every identifier is defined in exactly one document — the one that owns that kind of unit — and the cross-reference index in section 7 says which one, together with the documents that cite it. Every count stated here is the count the owning document establishes, restated so that a reader can check the arithmetic of the whole set in one place; where this document and an owner disagree, the owner is right and this document is the defect to fix.",
+    "It was written last, from the files as they stand rather than from a plan of what they were meant to contain. **Where a correction changes a convention, the file that departs from the convention is corrected rather than this description of it**, so what follows records the set as built and can be relied on as a description of the other twelve documents.",
+    "Two things about the set are worth knowing before anything else in it is read. **No estate-level identifier was inherited**, because the checkout holds no estate dependency map (`OG-33`); every identifier in every document was created here, and section 3 says so where the schema would otherwise carry a table of inherited identifiers. And **a fact that could not be established is recorded rather than smoothed over**: the 45 entries of [[ref|OG||the gap register]] are part of the deliverable and not a caveat on it."
+  ],
+  "role": "The reader's key to the set: which sources were read and which were not, where every identifier type is defined and who consumes it, what each evidence tag and disposition term commits the reader to, what the mainframe vocabulary means, and the tier and dependency order in which the thirteen files can be started.",
+  "sections": {
+    "summary": {
+      "text": "CardDemo is documented in **thirteen JSON files: twelve documents and an application record**. Between them they hold 28 COBOL programs and 19,254 lines of COBOL, 45 copybook units, 17 BMS maps, 29 batch jobs, 18 CICS transactions, 39 data stores described by 21 record layouts, 26 interfaces crossing the application boundary, 23 non-functional requirements, nine clusters across nine seams, five waves, ten test suites and 45 recorded gaps. **Source coverage is complete over what the checkout holds and explicit about what it does not**: every member of `app/cbl`, `app/cpy`, `app/bms`, `app/cpy-bms`, `app/jcl`, `app/proc`, `app/csd`, `app/catlg`, `app/ctl` and `app/data/ASCII` was read, as were the three build members under `samples/jcl`, the three build procedures under `samples/proc` and `README.md`; `samples/m2`, the twelve binary members under `app/data/EBCDIC` and three `.gitkeep` placeholders were not, and section 2 names each of them. **Nine sources the set would need are absent from the checkout** — a scheduler definition, the program `COCRDSEC`, the member `DEFUSR01.jcl`, an estate dependency map, a retention policy, the RACF definitions, two CICS-supplied copybooks, a writer for the daily transaction feed and a consumer for three printed outputs — and every one of them is recorded with what closed the gap instead.",
+      "kpis": [
+        {
+          "value": "13",
+          "label": "files: twelve documents and the application record"
+        },
+        {
+          "value": "131",
+          "label": "units defined in documents 3, 4 and 5: 39 stores, 29 jobs, 28 programs, 18 transactions, 17 maps"
+        },
+        {
+          "value": "45",
+          "label": "copybook units: 12 record layouts, 16 non-record members and 17 map layouts"
+        },
+        {
+          "value": "14",
+          "label": "identifier prefixes, each with exactly one defining document"
+        },
+        {
+          "value": "45",
+          "label": "open gaps: 9 missing sources, 13 conflicts, 17 confirmations and 6 runtime facts",
+          "tone": "md"
+        }
+      ],
+      "text_2": "Read section 3 first if you are about to write or cite a document, section 7 if you are following a unit from one document into another, and section 6 if a term in another document is unfamiliar. **The conventions are not negotiable per document.** The first file established them (`00`, written before any other and revised against the finished set at the very end), and every later file followed them, which is what makes the set readable as one record rather than thirteen separate ones."
+    },
+    "scope_and_sources": {
+      "text": "What was read, and how completely. **Anything not listed in the table below was not analysed**, and the list that follows it names every exclusion by path so that a reader can see the boundary of the evidence rather than infer it. Every path is repository-relative and every read was read-only: nothing under `app/` or `samples/` was changed, renamed or reformatted, and the only files this run added to the checkout are the thirteen under `docs/discovery/`.",
+      "table": [
+        {
+          "source": "`app/cbl`",
+          "contents": "28 COBOL programs in 19,254 lines: 17 CICS online programs, 10 batch programs and one callable date utility (`CSUTLDTC`). Two members carry an upper-case `.CBL` extension (`CBSTM03A`, `CBSTM03B`), so enumeration has to be case-insensitive",
+          "coverage": "100% parsed, each member read for purpose, files accessed and access mode, copybooks, calls and transfers, and error paths"
+        },
+        {
+          "source": "`app/cpy`",
+          "contents": "28 copybooks in 2,614 lines: 12 store-record members and 16 non-record members (commareas, menu option tables, titles and messages, edit patterns, procedure snippets and one unused duplicate)",
+          "coverage": "100%: the 12 record members are the record layouts of [[ref|3|data_layouts|document 3]], the other 16 are library rows in [[ref|1|third_party_and_in_house_libraries|document 1]]"
+        },
+        {
+          "source": "`app/bms`",
+          "contents": "17 BMS map sources in 4,472 lines, one mapset each, holding 441 named fields between them",
+          "coverage": "100%: every `DFHMDF` field read for name, length, position and attribute"
+        },
+        {
+          "source": "`app/cpy-bms`",
+          "contents": "17 generated map copybooks in 5,632 lines, one per map source, each declaring an input 01-level and a `REDEFINES` output 01-level",
+          "coverage": "100%: their 01-levels, pictures and lengths are held as library rows in document 1 and their field names and lengths are consumed by the map entries of document 5"
+        },
+        {
+          "source": "`app/jcl`",
+          "contents": "29 batch members in 1,894 lines holding 79 program steps: `IDCAMS`, `DFSORT`, `SDSF`, `IEBGENER`, `IEFBR14` and the application steps, with inline control cards and eight `DEFINE GENERATIONDATAGROUP` statements",
+          "coverage": "100%: every `EXEC` and `DD` statement read for steps, data sets, dispositions and `DCB` parameters; `CREASTMT.JCL` is upper-case"
+        },
+        {
+          "source": "`app/proc`",
+          "contents": "2 procedures in 114 lines: `REPROC.prc`, the `REPRO` copy step three members invoke, and `TRANREPT.prc`, the report sort and its date window",
+          "coverage": "100%: their symbolic parameters resolved to the values the invoking members supply"
+        },
+        {
+          "source": "`app/csd/CARDDEMO.CSD`",
+          "contents": "The CICS resource definition in 505 lines: 18 transactions, 17 mapsets, 18 program definitions, 8 file definitions, 2 libraries and 1 transient data queue",
+          "coverage": "100%: every `DEFINE` statement read. One installed program, `COCRDSEC`, has no source member and is recorded as `OG-32`"
+        },
+        {
+          "source": "`app/catlg/LISTCAT.txt`",
+          "contents": "One IDCAMS catalog snapshot in 3,956 lines: 10 clusters, 3 alternate-index paths, 7 generation data group bases and the non-VSAM entries around them",
+          "coverage": "100% read and used as corroboration only, because its catalog and volume names are anonymised placeholders (`OG-11`)"
+        },
+        {
+          "source": "`app/data/ASCII`",
+          "contents": "9 fixed-width fixtures holding 626 records with no header record: 300-byte accounts, 150-byte cards, the 50-byte cross reference and the six smaller reference files",
+          "coverage": "100%: record lengths compared with the copybooks; two fixtures disagree with the record they are declared to hold (`OG-17`)"
+        },
+        {
+          "source": "`app/ctl/REPROCT.ctl`",
+          "contents": "One control member: the `REPRO INFILE(FILEIN) OUTFILE(FILEOUT)` statement that `REPROC.prc` includes",
+          "coverage": "100%"
+        },
+        {
+          "source": "`samples/jcl`",
+          "contents": "3 build members in 139 lines: `BATCMP`, `BMSCMP` and `CICCMP`",
+          "coverage": "100%: the compile and link parameters they pass are the toolchain evidence of document 1"
+        },
+        {
+          "source": "`samples/proc`",
+          "contents": "3 build procedures in 297 lines: `BUILDBAT`, `BUILDBMS` and `BUILDONL`",
+          "coverage": "100%: `COBLIB=IGY.SIGYCOMP.V63` in `BUILDBAT.prc` is the compiler level every program in the estate is built at"
+        },
+        {
+          "source": "`README.md`",
+          "contents": "324 lines: the data set and record-length table, the setup and full-batch run orders, the online and batch inventories, and the technology list",
+          "coverage": "100%: the two run orders name 19 distinct jobs and are the only evidence of job order anywhere in the checkout (`OG-01`)"
+        }
+      ],
+      "not_analyzed_list": [
+        "`samples/m2` — two folders, `mf` and `unikix`, holding material for other platforms. They appear in no in-scope list, produce no unit, and no document cites them.",
+        "`app/data/EBCDIC` — twelve binary members, including one `.INIT` skeleton of the daily transaction file, plus a `.gitkeep`. Their bytes are EBCDIC, no copybook declares them and the in-scope fixture set is `app/data/ASCII`, so they were not parsed. Their effect on the set is recorded once, as `OG-12`.",
+        "The three `.gitkeep` placeholders — `app/cpy-bms/.gitkeep`, `app/csd/.gitkeep` and `app/data/EBCDIC/.gitkeep`. They are not members and are excluded from every count in every document.",
+        "`diagrams/` — five PNG screen images and one `.drawio` model. Left alone deliberately: the reader works from the BMS field definitions described in [[ref|5|workflows|document 5]], because an image is neither a fact nor a source reference.",
+        "`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `LICENSE` and `NOTICE` — project process and licensing, cited by no document as a source of fact about the application.",
+        "Any scheduler definition, SMF record, CICS statistics report, capacity report, run log or run book — none exists anywhere in the checkout, which is why documents 6 and 9 carry no measured value and document 7 no runtime weight (`OG-38`, `OG-39`, `OG-40`)."
+      ],
+      "referenced_but_missing_and_present_but_unref_table": [
+        {
+          "id": "G01",
+          "kind": "Missing source",
+          "asset": "`app/cbl/COCRDSEC.cbl` — the source of the program `DEFINE PROGRAM(COCRDSEC)` installs",
+          "effect": "`TXN-CDV1` is documented from its CSD entry alone; no purpose, screen, file or error path can be established. Recorded as `OG-32`",
+          "severity": "High"
+        },
+        {
+          "id": "G02",
+          "kind": "Missing source",
+          "asset": "`DEFUSR01.jcl` — the user-security sample that `README.md:69` names",
+          "effect": "The seeded users are documented from `JOB-DUSRSECJ` and its in-stream list instead, and the missing member is recorded as `OG-24`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G03",
+          "kind": "Missing source",
+          "asset": "A scheduler definition or run book for the jobs the two `README.md` orders list",
+          "effect": "Job order, dependencies and timing rest on two hand-maintained tables in `README.md` and nothing else. Recorded as `OG-01`",
+          "severity": "High"
+        },
+        {
+          "id": "G04",
+          "kind": "Missing source",
+          "asset": "The RACF class, profile and group definitions that `README.md:37` implies",
+          "effect": "Authorisation is documented from what the programs check in code, not from the security product. Recorded as `OG-04`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G05",
+          "kind": "Missing source",
+          "asset": "`DFHAID` and `DFHBMSCA` — the CICS-supplied copybooks the online programs compile against",
+          "effect": "Field attributes are recovered from the BMS source and the generated map copybooks. Recorded as `OG-05`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G06",
+          "kind": "Missing source",
+          "asset": "An estate dependency map",
+          "effect": "All 26 interfaces are marked `(new)`, because nothing in the checkout establishes which of them the estate already knows. Recorded as `OG-33`",
+          "severity": "High"
+        },
+        {
+          "id": "G07",
+          "kind": "Missing source",
+          "asset": "A retention or archival policy statement",
+          "effect": "The generation limits on the job steps are the only retention evidence, so [[ref|3|retention_archival_and_history|document 3]] states limits and not periods. Recorded as `OG-21`",
+          "severity": "High"
+        },
+        {
+          "id": "G08",
+          "kind": "Missing source",
+          "asset": "A consumer for the reject file, the category-balance report and the statement output",
+          "effect": "Who receives three of the printed outputs is unknown; the interfaces exist and their receivers do not. Recorded as `OG-34`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G09",
+          "kind": "Missing source",
+          "asset": "Any member that writes `AWS.M2.CARDDEMO.DALYTRAN.PS`",
+          "effect": "The daily feed the posting job reads has no writer in the checkout, so the interface is documented as incoming and its producer as unknown. Recorded as `OG-35`",
+          "severity": "High"
+        },
+        {
+          "id": "G10",
+          "kind": "Present but unreferenced",
+          "asset": "`CSSTRPFY`, `CSUTLDWY` and `UNUSED1Y` — three copybooks no program copies",
+          "effect": "They are library rows in document 1 with no use site, kept because they exist. Recorded as `OG-03`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G11",
+          "kind": "Present but unreferenced",
+          "asset": "Ten `app/jcl` members that appear in neither `README.md` order and are started by no program",
+          "effect": "Kept as `JOB-` units in [[ref|4|workflows|document 4]]; whether they ever run is a runtime fact. Recorded as `OG-29`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G12",
+          "kind": "Present but unreferenced",
+          "asset": "`AWS.M2.CARDDEMO.SECURITY.PS` — a catalogued data set named once in the whole checkout",
+          "effect": "A store row exists in [[ref|3|data_stores|document 3]] with no writer and no layout of its own. Recorded as `OG-19`",
+          "severity": "Medium"
+        },
+        {
+          "id": "G13",
+          "kind": "Present but unreferenced",
+          "asset": "`PGM-CBTRN01C` and `PGM-CBSTM03B` — two programs no job step runs",
+          "effect": "Documented as units in [[ref|4|workflows|document 4]]: one has no caller at all and the other is reached only by `CALL`. Recorded as `OG-25`",
+          "severity": "Low"
+        }
+      ],
+      "referenced_but_missing_and_present_but_unref_text": "**Present but unreferenced is not the same as unused, and neither is the same as absent.** The three copybooks no program copies and the ten jobs in no run order are still documented, because a unit that exists in the checkout belongs in the inventory whatever calls it; what the gap register adds is the fact that nothing calls it. A referenced-but-missing asset is the mirror image: `TXN-CDV1` keeps its transaction row in [[ref|5|workflows|document 5]], but the only facts on that row are the ones the CSD states, because the program behind it has no source. Each row above names the `OG-nn` entry that carries the detail, and the register is where the question is asked and where the answer that would close it is stated."
+    },
+    "id_scheme": {
+      "text": "Every unit the set documents has one identifier, and **each identifier type is defined in exactly one document** — the one that owns that kind of unit — so a reader who follows a unit from one document into another never meets two definitions and never has to choose between them. Fourteen prefixes are in use, and the table below states for each what it names, the rule its suffix follows, one real example from this application and the document that defines it. **No estate-level identifier was inherited**, because the checkout contains no estate dependency map (recorded as `OG-33`); every identifier here was created by this run, which is why the table of inherited estate identifiers that a schema of this shape provides is left out rather than shown empty. An identifier built from the repository's own name — a member, a job, a transaction, a mapset or a catalogued data set — is reproduced by re-reading the repository, and the seven that carry a sequence — `IFC-`, `NFR-`, `CLU-`, `SEAM-`, `WAVE-Bn`, `TS-` and `OG-` — are numbered in the order their owner registers them.",
+      "application_level_ids_new_in_this_run_table": [
+        {
+          "prefix": "`PGM-`",
+          "asset": "Program: a CICS online program, a batch program, or the callable date utility",
+          "format": "`PGM-` followed by the member name in upper case without its extension",
+          "example": "`PGM-CBTRN02C`, `PGM-COSGN00C`, `PGM-CSUTLDTC`",
+          "defined_in": "[[ref|4|workflows|document 4]] for the ten batch programs, [[ref|5|workflows|document 5]] for the seventeen online programs, and [[ref|1|third_party_and_in_house_libraries|document 1]] for the utility"
+        },
+        {
+          "prefix": "`CPY-`",
+          "asset": "Copybook: a store-record member, a non-record member, or a generated map copybook",
+          "format": "`CPY-` followed by the member name with `.cpy` or `.CPY` dropped",
+          "example": "`CPY-CVACT01Y`, `CPY-COCOM01Y`, `CPY-COSGN00`",
+          "defined_in": "[[ref|3|data_layouts|document 3]] for the twelve record layouts, where the identifier opens the title of the `R-` layout key; [[ref|1|third_party_and_in_house_libraries|document 1]] for the sixteen non-record members and the seventeen map layouts"
+        },
+        {
+          "prefix": "`JOB-`",
+          "asset": "Batch job: one per member of `app/jcl`",
+          "format": "`JOB-` followed by the member name with `.jcl` or `.JCL` dropped, which is the name the member's `JOB` card usually carries",
+          "example": "`JOB-POSTTRAN` for `app/jcl/POSTTRAN.jcl`",
+          "defined_in": "[[ref|4|workflows|document 4]]"
+        },
+        {
+          "prefix": "`TXN-`",
+          "asset": "CICS transaction",
+          "format": "`TXN-` followed by the transaction id exactly as the CSD installs it",
+          "example": "`TXN-CC00`",
+          "defined_in": "[[ref|5|workflows|document 5]]"
+        },
+        {
+          "prefix": "`MAP-`",
+          "asset": "BMS mapset and the map source behind it",
+          "format": "`MAP-` followed by the mapset name as the CSD and the map source give it",
+          "example": "`MAP-COSGN00`",
+          "defined_in": "[[ref|5|workflows|document 5]]"
+        },
+        {
+          "prefix": "`TBL-`",
+          "asset": "VSAM cluster or alternate-index path",
+          "format": "`TBL-` followed by the catalogued data-set name",
+          "example": "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`",
+          "defined_in": "[[ref|3|data_stores|document 3]]"
+        },
+        {
+          "prefix": "`FIL-`",
+          "asset": "Sequential data set, generation data group base, or fixed-width fixture",
+          "format": "`FIL-` followed by the catalogued data-set name, or the fixture's member name where the fixture is the unit",
+          "example": "`FIL-AWS.M2.CARDDEMO.DALYTRAN.PS`, `FIL-AWS.M2.CARDDEMO.TRANREPT`",
+          "defined_in": "[[ref|3|data_stores|document 3]]"
+        },
+        {
+          "prefix": "`IFC-`",
+          "asset": "Interface crossing the application boundary",
+          "format": "`IFC-` followed by a two-digit number, in the order the register records the interfaces",
+          "example": "`IFC-11`, the day's transaction feed into `PGM-CBTRN02C`",
+          "defined_in": "[[ref|2|interface_register|document 2]]"
+        },
+        {
+          "prefix": "`NFR-`",
+          "asset": "Non-functional requirement",
+          "format": "`NFR-` followed by a two-digit number, numbered section by section and row by row",
+          "example": "`NFR-15`, that a failed job restarts where it stopped",
+          "defined_in": "[[ref|6|performance|document 6]], in the requirement tables of its four sections"
+        },
+        {
+          "prefix": "`CLU-`",
+          "asset": "Cluster of units that share a fate",
+          "format": "`CLU-` followed by a two-digit number, in catalog order",
+          "example": "`CLU-03`, transaction capture, bill payment and daily posting",
+          "defined_in": "[[ref|7|cluster_catalog|document 7]]"
+        },
+        {
+          "prefix": "`SEAM-`",
+          "asset": "Seam between two clusters",
+          "format": "`SEAM-` followed by a two-digit number, in catalog order",
+          "example": "`SEAM-01`, the account balance that three clusters write",
+          "defined_in": "[[ref|7|cross_cluster_dependency_map|document 7]]"
+        },
+        {
+          "prefix": "`WAVE-Bn`",
+          "asset": "Wave of the move order",
+          "format": "`WAVE-B` followed by a single digit, in wave order, so `WAVE-B0` precedes `WAVE-B4`",
+          "example": "`WAVE-B4`, the wave that carries capture, posting and interest",
+          "defined_in": "[[ref|7|recommended_wave_sequence|document 7]]"
+        },
+        {
+          "prefix": "`TS-`",
+          "asset": "Test suite",
+          "format": "`TS-` followed by a two-digit number, ordered by level and then by suite",
+          "example": "`TS-09`, the online transaction regression",
+          "defined_in": "[[ref|9|test_suite_catalog|document 9]]"
+        },
+        {
+          "prefix": "`OG-`",
+          "asset": "Open gap: a fact the set could not establish",
+          "format": "`OG-` followed by a two-digit number, in the order the gaps were recorded by the document that raised them",
+          "example": "`OG-32`, the program `COCRDSEC` that has no source",
+          "defined_in": "[[ref|OG||the gap register]], where each entry sits in the root `gaps` list"
+        }
+      ],
+      "stability_rules_list": [
+        "**One definition site per prefix.** A unit identifier is defined in the single document that owns that kind of unit, and every other document refers to it without restating it: `08` writes a disposition onto the row `04` already created rather than opening a second row for the same job.",
+        "**An identifier built from a repository name is reproduced, not invented.** A member renamed in the repository changes its `PGM-`, `CPY-` or `JOB-` identifier on the next read, which is what makes a re-run comparable with this set; the naming rule is the thing worth keeping, not the identifier itself.",
+        "**A sequenced prefix is numbered in its owner's registration order and never reordered.** `IFC-` follows the register, `NFR-` runs section by section, `CLU-`, `SEAM-` and `WAVE-B` follow the catalog, `TS-` runs by level and then by suite, and `OG-` follows the order the documents raised the gaps, so a citation written once stays valid.",
+        "**A newly discovered unit is appended, never inserted.** `OG-45` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
+        "**The same unit keeps the same identifier in every document that cites it**, because the identifier comes from the repository's own name for that unit rather than from a sequence that could drift between files: `PGM-CBTRN02C` is that program's identifier in every document that names it.",
+        "**A label that is not an identifier type stays local to its own table and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the thirteen rows of the table above are `G01` to `G13`; none of them is a unit, and none is cited outside the table that defines it."
+      ]
+    },
+    "evidence_and_confidence_tags": {
+      "text": "Every fact in the set says how it was established. A typed column carries the tag where a definition provides an evidence column — document 1's three tables are the main case — and in a free-form table cell the tag is written as a badge, `[[ev|Observed]]`, which is how document 4 tags its program and job facts and document 2 tags its interface facts. Where a definition provides neither a column nor a free-form cell, as on a store row or a transaction's element table, the fact carries a source reference instead and no tag: the cited line is then its evidence. **The tag says how the fact was established, not how important it is**; importance is the gap register's `impact` column and the severity column of the referenced-but-missing table in section 2. The register's four gap kinds — `Missing source`, `Conflicting evidence`, `Needs confirmation` and `Needs runtime evidence` — are defined there and not repeated here, because a gap is a question and a tag is a confidence.",
+      "table": [
+        {
+          "tag": "Observed",
+          "meaning": "Read directly in a source: a `SELECT … ASSIGN` pair, an `EXEC PGM=` step, a `DFHMDF` field, a `DEFINE` statement, a picture clause, or a line of program logic that states the behaviour outright.",
+          "how_it_is_shown": "As the value of a typed evidence column, or as `[[ev|Observed]]` in a free-form table cell, with a source reference naming the file and the line, paragraph, field or level-01 record it was read from.",
+          "what_a_reader_should_do": "Rely on it and cite it. If the fact is wrong then the cited line is wrong, which a reviewer settles by opening one line rather than by re-reading a document."
+        },
+        {
+          "tag": "Inferred",
+          "meaning": "Derived from the code's own vocabulary rather than from a statement of it: a purpose assembled from paragraph names and screen text, a subject area assigned to a store, a proposed target for a requirement, or a data set's role read from the step that allocates it.",
+          "how_it_is_shown": "As a typed column value, or as `[[ev|Inferred]]` in a free-form cell, always beside the source the inference was drawn from so that a reader can see how far the evidence carried.",
+          "what_a_reader_should_do": "Rely on it for planning and sizing. Confirm it with someone who owns the code before a cutover decision rests on it, because the source states the ingredients and not the conclusion."
+        },
+        {
+          "tag": "Needs SME",
+          "meaning": "Unverified, contradicted by another source, or drawn from a source that could not be read. **Every `Needs SME` fact is also an `OG-nn` gap**, so the question is recorded where its answer can be tracked rather than left inside a sentence.",
+          "how_it_is_shown": "As a typed column value, or as `[[ev|Needs SME]]` in a free-form cell, and the gap it raises is named in the same row or in the entry the register holds for it.",
+          "what_a_reader_should_do": "Do not rely on it. Open the gap it names: the entry states what the analysis could still establish, and the single item that would close it."
+        }
+      ]
+    },
+    "disposition_vocabulary": {
+      "text": "One set of five terms is used in every document, so that a disposition means the same thing wherever a reader meets it. **The vocabulary is stated here because the estate wave plan that normally carries it is not in the checkout**: the checkout holds no dependency map, no wave plan and no migration record (`OG-33`), so the set has to be readable without one. A disposition is assigned to a wave by [[ref|7|recommended_wave_sequence|document 7]] and to each unit by [[ref|8|transition_strategy|document 8]], which also writes it back onto the unit's own row.",
+      "table": [
+        {
+          "term": "Retain",
+          "meaning": "Leave where it is, unchanged: the same code, the same schedule and the same data, with no target-side work beyond keeping the runtime alive.",
+          "typical_use_in_this_application": "`WAVE-B0` keeps sixteen of its seventeen jobs exactly as they run today, because the setup, definition and load jobs create objects that every later wave still reads."
+        },
+        {
+          "term": "Rehost",
+          "meaning": "Move the code to a compatible runtime and run it unchanged — a lift, recompiled rather than rewritten.",
+          "typical_use_in_this_application": "`CLU-05`'s seven sign-on, menu and user-administration programs in `WAVE-B1`: cohesion of 60 and a high link count make that cluster cheap to lift as it stands."
+        },
+        {
+          "term": "Refactor",
+          "meaning": "Change the code and keep the behaviour, so the function can move behind a service, a store or a bridge without the users noticing.",
+          "typical_use_in_this_application": "`WAVE-B2`'s two report programs, `WAVE-B3`'s card-side clusters and `WAVE-B4`'s three balance-writing clusters — 52% of the COBOL, in the wave where the account balance has to end up with one owner."
+        },
+        {
+          "term": "Replace",
+          "meaning": "Build or configure something else and switch the current code off, carrying the behaviour but not the program.",
+          "typical_use_in_this_application": "`CLU-09`, the shared layer, in `WAVE-B1`: the date service is reimplemented once in the target rather than carried across, which is what the seam record says it is for (`SEAM-09`)."
+        },
+        {
+          "term": "Retire",
+          "meaning": "Switch off and carry nothing: the function is no longer wanted, or another unit already does it.",
+          "typical_use_in_this_application": "`WAVE-B0`'s duplicate objects — the transaction alternate index that two members define and the customer cluster `JOB-DEFCUST` creates under a third name — and the five superseded file readers `WAVE-B2` turns off once their captures are taken."
+        }
+      ],
+      "text_2": "**For a unit the term is a badge, not a column.** It stands at the front of the unit's own row — 39 store rows in [[ref|3|data_stores|document 3]], 39 job and program rows in [[ref|4|workflows|document 4]] and 18 transaction rows in [[ref|5|workflows|document 5]], 96 rows in all — followed by the wave that carries it, as in `[[disp|Refactor]]` then `WAVE-B4`. For a wave it is the value in document 7's wave table and document 8's transition table. **An interface has no disposition in this vocabulary:** document 2 states what crosses the boundary and document 8 states in words whether each crossing is kept, wrapped or replaced, because an interface is not a unit that can be rehosted on its own."
+    },
+    "glossary": {
+      "platform_terms_table": [
+        {
+          "term": "`CICS`",
+          "meaning": "Customer Information Control System, IBM's transaction monitor and the online half of CardDemo: it owns the terminal sessions, dispatches a transaction id to a program, and keeps the VSAM files open while the region runs."
+        },
+        {
+          "term": "`CSD`",
+          "meaning": "CICS System Definition data set: the resource definitions a region installs. Here it is `app/csd/CARDDEMO.CSD`, holding 18 transaction definitions, 17 mapsets, 18 program definitions, 8 file definitions, 2 libraries and 1 transient data queue."
+        },
+        {
+          "term": "`TRANSID`",
+          "meaning": "The four-character id a user types, or a menu passes, to start a CICS transaction. `TXN-` identifiers are built from it."
+        },
+        {
+          "term": "`COMMAREA`",
+          "meaning": "A fixed-size block of data passed from one CICS program to the next, and the state carrier of a pseudo-conversational transaction. `CARDDEMO-COMMAREA` is 160 bytes and every one of the seventeen online programs copies it."
+        },
+        {
+          "term": "Pseudo-conversational",
+          "meaning": "A CICS design in which a transaction ends after each screen and the next one restarts the program with the saved `COMMAREA`, so that a terminal never holds a task while its user reads the screen."
+        },
+        {
+          "term": "`XCTL`",
+          "meaning": "`EXEC CICS XCTL`: hand control to another program without returning, which is how the menus chain. CardDemo names the next program in working storage for 16 of its 25 `XCTL` commands, so the chain cannot be read from the command alone."
+        },
+        {
+          "term": "`LINK`",
+          "meaning": "`EXEC CICS LINK`: call another program and return to the caller, used where a program needs an answer. `PGM-CSUTLDTC` is called this way for date validation."
+        },
+        {
+          "term": "`TSQ`",
+          "meaning": "Temporary storage queue: CICS-managed scratch data addressed by a name. **CardDemo uses none** — its state is the `COMMAREA` plus its own working storage — which is why no document in the set records a TSQ."
+        },
+        {
+          "term": "`TDQ`",
+          "meaning": "Transient data queue: a one-way channel from a CICS program to a file or another task. The only one in the estate is `JOBS`, which `TXN-CR00` writes to on its way to the JES internal reader."
+        },
+        {
+          "term": "Internal reader (`INREADER`)",
+          "meaning": "The JES2 entry point that accepts JCL records as data, which is how a report request typed on a screen becomes a submitted batch job — the crossing recorded as `IFC-25`."
+        },
+        {
+          "term": "`VSAM`",
+          "meaning": "Virtual Storage Access Method, the only data-management method in the estate: every master, reference and transaction store is a VSAM data set, and the rest are plain sequential files."
+        },
+        {
+          "term": "`KSDS`",
+          "meaning": "Key-sequenced data set: a VSAM file with a primary key whose records are kept in key order. Twelve of the 39 stores are KSDS clusters."
+        },
+        {
+          "term": "`AIX`",
+          "meaning": "Alternate index: a secondary index over a KSDS that gives a second access path, such as cards listed by account number rather than by card number."
+        },
+        {
+          "term": "`PATH`",
+          "meaning": "The VSAM path a CICS `FILE` definition points at when the access runs through an alternate index. Two of the eight CICS file definitions are paths."
+        },
+        {
+          "term": "`CI` (control interval)",
+          "meaning": "The unit in which VSAM stores and transfers records. `CISIZE`, in the catalog snapshot and in `DEFINE CLUSTER`, is its size in bytes."
+        },
+        {
+          "term": "`GDG`",
+          "meaning": "Generation data group: one base name whose generations are addressed as `+1`, `+0` and so on, so a job can write today's file without naming a date. Seven bases exist, and each one's `LIMIT` decides how many generations are kept."
+        },
+        {
+          "term": "`JCL`",
+          "meaning": "Job Control Language: the statements that submit a batch job — a `JOB` card, one or more `EXEC` steps, and the `DD` statements that allocate data sets to them."
+        },
+        {
+          "term": "`PROC`",
+          "meaning": "A named, parameterised set of JCL steps a job invokes with `EXEC PROC=`. The estate has two application procedures (`REPROC`, `TRANREPT`) and three build procedures under `samples/proc`."
+        },
+        {
+          "term": "`DD`",
+          "meaning": "Data definition: the JCL statement that allocates a data set to a step, with its disposition, `DCB` and volume. The 29 members hold 79 program steps built from them."
+        },
+        {
+          "term": "`EXEC PGM=`",
+          "meaning": "The JCL step statement naming the program a step runs. A program no step names has no batch entry point, which is the finding behind `OG-25`."
+        },
+        {
+          "term": "`LRECL` and `RECFM`",
+          "meaning": "Logical record length and record format: the two `DCB` parameters that state how long a record is and how records are blocked. They are how a record's length is fixed where no copybook describes it."
+        },
+        {
+          "term": "`SORT`, `SYMNAMES` and `OUTREC`",
+          "meaning": "The DFSORT utility and two of its control cards: `SYMNAMES` declares named positions in the input record, `OUTREC` reformats the output record field by field. Five steps carry sort cards, and in two of them the reformatting is business logic rather than plumbing."
+        },
+        {
+          "term": "`IDCAMS`",
+          "meaning": "The IBM access-method services utility: it defines and deletes VSAM objects and generation data groups and copies data between them with `REPRO`. 52 of the estate's 83 `EXEC` statements are IDCAMS steps."
+        },
+        {
+          "term": "`LISTCAT`",
+          "meaning": "The IDCAMS command that prints a catalog's entries. `app/catlg/LISTCAT.txt` is one such report and is the only inventory of VSAM objects the CSD does not list."
+        },
+        {
+          "term": "`BMS`",
+          "meaning": "Basic Mapping Support: the CICS facility that turns a map into a 3270 screen and turns the user's keystrokes back into named fields."
+        },
+        {
+          "term": "`DFHMSD`, `DFHMDI` and `DFHMDF`",
+          "meaning": "The three BMS macro types: the mapset header, a map within the mapset, and one field on the map with its position, length and attribute. 441 `DFHMDF` fields exist across the seventeen maps."
+        },
+        {
+          "term": "`MAPSET`",
+          "meaning": "A BMS map together with its physical and symbolic descriptions. Seventeen are installed, and `MAP-` identifiers are built from them."
+        },
+        {
+          "term": "`3270`",
+          "meaning": "The IBM terminal family the application was written for: a fixed 24 by 80 character screen with function keys and a cursor. Document 5 describes each screen because no reader of this set can open one."
+        },
+        {
+          "term": "`EBCDIC`",
+          "meaning": "The mainframe character encoding. The twelve members under `app/data/EBCDIC` are raw EBCDIC bytes with no declared layout, which is why they could not be parsed and are recorded as `OG-12`."
+        },
+        {
+          "term": "`COMP-3` (packed decimal)",
+          "meaning": "A numeric storage format holding two digits per byte with the sign in the last half-byte. Ten declarations in five programs use it, and a conversion that treats those bytes as text destroys the amounts."
+        },
+        {
+          "term": "`PIC` (picture clause)",
+          "meaning": "The COBOL declaration of a field's type and length: `PIC X(11)` is eleven characters, `PIC S9(9)V99 COMP-3` is a packed amount with an implied decimal point. Byte lengths and record positions in document 3 are computed from these."
+        },
+        {
+          "term": "Level-01 record",
+          "meaning": "The outermost COBOL declaration, which a copybook uses to declare a whole record. The `R-` layout keys are named after the 01-levels they describe."
+        },
+        {
+          "term": "88-level condition name",
+          "meaning": "A COBOL name for a value or a range of values a field may hold. `CSLKPCDY` holds 1,276 of them in five lists, which is why the member is 1,000-odd lines for a lookup table."
+        },
+        {
+          "term": "`REDEFINES`",
+          "meaning": "A COBOL clause that overlays one declaration on another. Each map copybook uses it to hold an input view and an output view of the same screen buffer."
+        },
+        {
+          "term": "`ABEND`",
+          "meaning": "Abnormal end: a program's failure. Nine batch programs end through `CALL 'CEE3ABD'` and four online programs through `EXEC CICS ABEND`, and the error-path rows of documents 4 and 5 name each one."
+        },
+        {
+          "term": "`RACF`",
+          "meaning": "IBM's mainframe security product, named in `README.md:37`. No class, profile or group definition exists in the checkout (`OG-04`), so the set documents authorisation from what the programs check themselves."
+        },
+        {
+          "term": "`CEMT`",
+          "meaning": "The CICS master terminal transaction, used from the operator console to close and open files. Twenty `CEMT SET FIL` commands in the batch members are how the batch window takes the files away from CICS and gives them back."
+        },
+        {
+          "term": "`SDSF`",
+          "meaning": "The z/OS console and job-output utility. Eight steps in five members issue console commands through it, and that is the only automation the estate has for its batch window."
+        },
+        {
+          "term": "Language Environment",
+          "meaning": "The z/OS run-time that COBOL programs call for abends and date arithmetic; `PGM-CSUTLDTC` uses its `CEEDAYS` service to turn a date into a day number."
+        },
+        {
+          "term": "`LPAR`",
+          "meaning": "A logical partition of a mainframe — the machine an application runs on. The checkout names none, so no document in this set claims one."
+        }
+      ],
+      "legacy_names_and_business_terms_table": [
+        {
+          "legacy_name": "`ACCT-ID`",
+          "business_term": "Account number: the eleven-digit key of the account master, and the field every card, cross reference and transaction is traced back to.",
+          "where_it_appears": "[[ref|3|data_layouts|document 3]] for the field itself, and in the layouts of the cards and transactions that carry it; cited again in [[ref|4|workflows|document 4]] and [[ref|5|workflows|document 5]]"
+        },
+        {
+          "legacy_name": "`TRAN-CAT-BAL`",
+          "business_term": "Category balance: how much has been spent or advanced in one transaction category on one account in the current cycle, which is what the interest accrual and the statement read.",
+          "where_it_appears": "[[ref|3|data_layouts|document 3]] and [[ref|4|workflows|document 4]]"
+        },
+        {
+          "legacy_name": "`DALYTRAN`",
+          "business_term": "Daily transaction file: the day's card transactions arriving from outside the application, which the posting job reads and applies to balances.",
+          "where_it_appears": "[[ref|2|interface_register|document 2]], [[ref|3|data_stores|document 3]] and [[ref|4|workflows|document 4]]"
+        },
+        {
+          "legacy_name": "`DALYREJS`",
+          "business_term": "Rejected transactions: the generation data group holding each day's transactions the posting job could not apply, each record carrying the reason it was refused.",
+          "where_it_appears": "[[ref|2|interface_register|document 2]], [[ref|3|data_stores|document 3]] and [[ref|4|workflows|document 4]]; its missing base definition is `OG-26`"
+        },
+        {
+          "legacy_name": "`TCATBALF`",
+          "business_term": "Transaction category balance file: the account-by-category balance store the posting job updates and the category report prints.",
+          "where_it_appears": "[[ref|2|interface_register|document 2]], [[ref|3|data_stores|document 3]] and [[ref|4|workflows|document 4]]"
+        },
+        {
+          "legacy_name": "`CARDXREF`, and the file the CSD calls `CCXREF`",
+          "business_term": "Card-to-account cross reference: the store that answers which account a card number belongs to, with its account-number alternate index beside it.",
+          "where_it_appears": "[[ref|2|interface_register|document 2]], [[ref|3|data_stores|document 3]] and [[ref|5|interfaces|document 5]], where the online programs read it as `CCXREF` and `CXACAIX`"
+        },
+        {
+          "legacy_name": "`USRSEC`",
+          "business_term": "User security file: the application's own list of users with their password digests and the menu options they may see. **It is not a RACF store** and it does not confer access to the system, only to the application.",
+          "where_it_appears": "documents [[ref|2|interface_register|2]], [[ref|3|data_stores|3]], [[ref|4|workflows|4]] and [[ref|5|interfaces|5]], and it is the file the sign-on transaction reads"
+        },
+        {
+          "legacy_name": "`TRXFL`",
+          "business_term": "Statement work file: the re-keyed transaction extract the statement program reads, built by a sort step from the combined transaction file.",
+          "where_it_appears": "[[ref|2|interface_register|document 2]], [[ref|3|data_stores|document 3]] and [[ref|4|workflows|document 4]]"
+        },
+        {
+          "legacy_name": "`CARDDEMO-COMMAREA`",
+          "business_term": "Screen-to-screen state: the 160-byte block every online program passes to the next, holding the user id, the last message, the selected account and card, and the next program to run.",
+          "where_it_appears": "[[ref|1|third_party_and_in_house_libraries|document 1]] for the copybook and [[ref|5|state_and_conversation_management|document 5]] for what each transaction puts in it"
+        },
+        {
+          "legacy_name": "`DISCGRP`, `TRANCATG` and `TRANTYPE`",
+          "business_term": "The three reference files the application is driven by: disclosure groups (the interest and fee terms attached to a group), transaction categories (which report line a transaction falls on) and transaction types (whether it is a debit or a credit).",
+          "where_it_appears": "[[ref|2|interface_register|document 2]] for the loads and [[ref|3|data_stores|document 3]] for the stores"
+        },
+        {
+          "legacy_name": "`POSTTRAN`, `INTCALC`, `COMBTRAN` and `CREASTMT`",
+          "business_term": "The four jobs a reader meets in every batch page: post the day's transactions, accrue interest as system transactions, merge those with the day's own, and build the statement.",
+          "where_it_appears": "[[ref|4|workflows|document 4]] for the jobs and the programs they run, and [[ref|9|test_suite_catalog|document 9]] for the suites that rehearse them"
+        }
+      ]
+    },
+    "cross_reference_index": {
+      "text": "Where each identifier type is defined, and which documents cite it. **A document consumes an identifier type when it names one in a table, a diagram or a paragraph**, and the consuming documents are given as links so that a reader can move from here to the place the unit is used. This table states locations only: no identifier is defined here and no definition is restated, which is what lets a correction be made in one place.",
+      "table": [
+        {
+          "id_type": "`PGM-`",
+          "defined_in": "[[ref|4|workflows|document 4]] for the ten batch programs, [[ref|5|workflows|document 5]] for the seventeen online programs, [[ref|1|third_party_and_in_house_libraries|document 1]] for `PGM-CSUTLDTC`",
+          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|3||3]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]]"
+        },
+        {
+          "id_type": "`CPY-`",
+          "defined_in": "[[ref|3|data_layouts|document 3]] for the twelve record layouts, inside the title of each `R-` layout key; [[ref|1|third_party_and_in_house_libraries|document 1]] for the sixteen non-record members and the seventeen map layouts",
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|7||7]], [[ref|OG||the register]]"
+        },
+        {
+          "id_type": "`JOB-`",
+          "defined_in": "[[ref|4|workflows|document 4]], one row per member of `app/jcl`",
+          "consumed_by": "[[ref|0||0]], [[ref|1||1]], [[ref|2||2]], [[ref|3||3]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]]"
+        },
+        {
+          "id_type": "`TXN-`",
+          "defined_in": "[[ref|5|workflows|document 5]], one item per transaction installed in the `CARDDEMO` group",
+          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|4||4]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+        },
+        {
+          "id_type": "`MAP-`",
+          "defined_in": "[[ref|5|workflows|document 5]], inside the item of the transaction that sends it",
+          "consumed_by": "[[ref|2||2]], [[ref|7||7]], [[ref|8||8]]"
+        },
+        {
+          "id_type": "`TBL-`",
+          "defined_in": "[[ref|3|data_stores|document 3]], one row for each VSAM cluster and alternate-index path",
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+        },
+        {
+          "id_type": "`FIL-`",
+          "defined_in": "[[ref|3|data_stores|document 3]], one row for each sequential data set, generation data group base and fixture",
+          "consumed_by": "[[ref|4||4]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+        },
+        {
+          "id_type": "`IFC-`",
+          "defined_in": "[[ref|2|interface_register|document 2]], in register order",
+          "consumed_by": "[[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+        },
+        {
+          "id_type": "`NFR-`",
+          "defined_in": "[[ref|6||document 6]], in the requirement tables of its four sections",
+          "consumed_by": "[[ref|6||6]] only. No other document cites an `NFR-` identifier: a requirement is stated where it is owned, and the other documents reach it as a document rather than by entry"
+        },
+        {
+          "id_type": "`CLU-`",
+          "defined_in": "[[ref|7|cluster_catalog|document 7]]",
+          "consumed_by": "[[ref|8||8]], [[ref|OG||the register]], which names the clusters each gap affects"
+        },
+        {
+          "id_type": "`SEAM-`",
+          "defined_in": "[[ref|7|cross_cluster_dependency_map|document 7]]",
+          "consumed_by": "[[ref|8||8]], whose bridges are built at the seams and retired when the seam closes"
+        },
+        {
+          "id_type": "`WAVE-Bn`",
+          "defined_in": "[[ref|7|recommended_wave_sequence|document 7]]",
+          "consumed_by": "[[ref|3||3]], [[ref|4||4]] and [[ref|5||5]] as the wave named beside each unit's disposition badge, plus [[ref|8||8]] and [[ref|9||9]]"
+        },
+        {
+          "id_type": "`TS-`",
+          "defined_in": "[[ref|9|test_suite_catalog|document 9]]",
+          "consumed_by": "[[ref|8||8]], where each wave's go/no-go inputs name the suites that gate it"
+        },
+        {
+          "id_type": "`OG-`",
+          "defined_in": "[[ref|OG||the register]], one entry in its root `gaps` list, numbered in the order the documents raised them",
+          "consumed_by": "**no document, by identifier.** The other twelve link to the register as a document and never cite an entry, so its order can grow without breaking a citation; the register groups its own 45 entries by kind, by document and by cluster for the reader who wants them sorted a different way"
+        }
+      ],
+      "main_trace_paths_table": [
+        {
+          "path": "Interface → wave → suite",
+          "reads_as": "`IFC-11`, the day's transaction feed read by `PGM-CBTRN02C` in `JOB-POSTTRAN`, is defined in [[ref|2|interface_register|document 2]], carried by `WAVE-B4` in [[ref|7|recommended_wave_sequence|document 7]], and rehearsed by `TS-04` and `TS-06` in [[ref|9|test_suite_catalog|document 9]]."
+        },
+        {
+          "path": "Program → cluster → wave",
+          "reads_as": "`PGM-CBTRN02C`, defined in [[ref|4|workflows|document 4]], sits in `CLU-03` in [[ref|7|cluster_catalog|document 7]]; `WAVE-B4` is the wave that carries `CLU-03`, and the disposition badge document 8 assigns to that wave therefore stands on the row of document 4 that defines the program."
+        },
+        {
+          "path": "Store → layout → the programs and jobs that touch it",
+          "reads_as": "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, defined in [[ref|3|data_stores|document 3]], points at layout `R-CVACT01Y`; that layout's `note` names the nine programs that copy `CPY-CVACT01Y` and the jobs that write or read the store, which is how a reader gets from a data set to the code without opening the program."
+        },
+        {
+          "path": "Requirement → the source statement behind it → the suite",
+          "reads_as": "`NFR-15`, that a failed job restarts where it stopped, is drawn in [[ref|6|performance|document 6]] from the absence of a restart point on the posting step in [[ref|4|workflows|document 4]], and is tested by `TS-10` in [[ref|9|test_suite_catalog|document 9]]."
+        },
+        {
+          "path": "Gap → the documents that rest on it",
+          "reads_as": "`OG-09`, the disagreement between the CSD and the catalog snapshot over which stores exist, lists documents 1, 3, 5 and 7 in its `documents` list, so a reader who meets an incomplete store row in [[ref|3|data_stores|document 3]] finds the reason there; `OG-30`, the two program definitions that both claim `TRANSID(CC00)`, lists documents 5, 7 and 8."
+        }
+      ]
+    },
+    "document_map": {
+      "text": "The thirteen files, the tier each belongs to, and the point at which each can be started. **The tier is not the write order.** A document can start once what it draws on exists, and the write order is the sequence this run used to satisfy that: documents 0 to 3 are the foundation a reader needs before anything else makes sense, 4 and 5 are the behaviour, 6 holds the constraints and quality obligations, 7 and 8 are the planning pair, and 9, the register and this file are the proof that the rest is complete.",
+      "diagram": {
+        "caption": "The thirteen files and the edges between them. Solid edges are the dependency that lets a file be written; the three dashed edges leaving document 8 are the disposition badges it writes back onto unit rows that documents 3, 4 and 5 already own; the dashed edge into document 0 is the revision pass over it once the set is finished, and the application record is written from that finished set.",
+        "source": "flowchart LR\n  D00[\"00 business overview\"]:::good\n  D01[\"01 technology and platform inventory\"]:::core\n  D03[\"03 data architecture\"]:::core\n  D04[\"04 batch workflow catalog\"]:::core\n  D05[\"05 online workflow catalog\"]:::core\n  D02[\"02 interface and integration catalog\"]:::ext\n  D06[\"06 non-functional profile\"]:::warn\n  D07[\"07 clustering and wave planning\"]:::warn\n  D08[\"08 transition plan\"]:::crit\n  D09[\"09 testing plan\"]:::gray\n  D10[\"10 open gaps\"]:::store\n  DA[\"A shared conventions\"]:::store\n  DAP[\"application.json\"]:::gray\n  D00 --> D01\n  D01 --> D03\n  D01 --> D04\n  D01 --> D05\n  D03 --> D02\n  D04 --> D02\n  D05 --> D02\n  D03 --> D06\n  D04 --> D06\n  D05 --> D06\n  D03 --> D07\n  D04 --> D07\n  D05 --> D07\n  D07 --> D08\n  D08 -.->|\"disposition badges written back\"| D03\n  D08 -.->|\"disposition badges written back\"| D04\n  D08 -.->|\"disposition badges written back\"| D05\n  D04 --> D09\n  D05 --> D09\n  D00 --> D10\n  D02 --> D10\n  D03 --> D10\n  D04 --> D10\n  D05 --> D10\n  D06 --> D10\n  D07 --> D10\n  D08 --> D10\n  D09 --> D10\n  D10 --> DA\n  DA -.->|\"revision against the finished set\"| D00\n  DA --> DAP\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n  classDef ext fill:#ede9fe,stroke:#6d28d9,color:#0f172a"
+      },
+      "table": [
+        {
+          "tier": "Foundation",
+          "documents": "[[ref|0||0]] business overview, [[ref|1||1]] technology and platform inventory, [[ref|2||2]] interface and integration catalog, [[ref|3||3]] data architecture",
+          "can_start_when": "The schema bundle is in hand and the four unit folders have been enumerated. Document 0 is written before any other because it fixes the title, text and badge conventions every later file follows; document 2 is the last of the four, because its interfaces are derived from the stores and workflows that 3, 4 and 5 define."
+        },
+        {
+          "tier": "Behaviour",
+          "documents": "[[ref|4||4]] batch workflow catalog, [[ref|5||5]] online workflow catalog",
+          "can_start_when": "Document 1's unit list exists, so that no job, program, transaction or map is defined in two places; each then takes its facts from the JCL members, the programs, the CSD and the BMS sources."
+        },
+        {
+          "tier": "Constraints and quality",
+          "documents": "[[ref|6||6]] non-functional profile",
+          "can_start_when": "Documents 3, 4 and 5 exist, because every one of its 23 requirements is drawn from a store attribute, a job step or a CSD parameter rather than from what a card application ought to do."
+        },
+        {
+          "tier": "Planning",
+          "documents": "[[ref|7||7]] clustering and wave planning, [[ref|8||8]] transition plan",
+          "can_start_when": "The units of 3, 4 and 5 with their call and data-set edges. Document 8 additionally needs document 7's waves, because it disposes of waves and then writes the resulting badges back onto the rows that 3, 4 and 5 already own."
+        },
+        {
+          "tier": "Proof",
+          "documents": "[[ref|9||9]] testing plan, [[ref|OG||the gap register]], and this file",
+          "can_start_when": "Document 9 needs the jobs of 4 and the transactions of 5; the register needs every gap raised anywhere in the set, and closes only when the last document has raised none; this file needs all twelve, because it describes what they actually did rather than what they set out to do."
+        }
+      ],
+      "text_2": "**The order the set was written in is not the order it has to be read in, but it is the order in which each file's inputs existed.** Document 0 was written first and revised against the finished set at the very end; this file and the application record follow it, and no later revision is permitted to change a convention 0 established. **Where a document departs from the conventions stated here, the document is the defect**: this file describes the set as built, so a disagreement is settled by correcting the file that departs, never by amending the description to match it. One dependency deserves its own sentence: document 8 writes a disposition badge onto 96 rows that documents 3, 4 and 5 already own, which is why those three are validated again after it and why that write-back is the only edit any document makes to another."
+    }
+  }
+}
