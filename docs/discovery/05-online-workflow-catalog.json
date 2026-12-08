@@ -98,6 +98,10 @@
               "detail": "**User id not found** — `WHEN 13` on `WS-RESP-CD` in `app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE` (line 247): the error flag is set, `User not found. Try again ...` goes to the message line and the sign-on screen is resent with the cursor on `USERID`. **Wrong password** — `SEC-USR-PWD` is not equal to the typed password (line 242): message `Wrong Password. Try again ...`, cursor on `PASSWD`, and no further file activity. **Any other response from `USRSEC`** — `WHEN OTHER` (line 252): message `Unable to verify the User ...` and the same screen, so a file or region fault looks like a refusal rather than an abend. **Blank user id or password** — `app/cbl/COSGN00C.cbl#PROCESS-ENTER-KEY` (lines 118-127): `Please enter User ID ...` or `Please enter Password ...` with the cursor placed on the empty field, before any read is attempted. **Any key other than `ENTER` or `PF3`** — `app/cbl/COSGN00C.cbl#MAIN-PARA` (lines 91-94): `CCDA-MSG-INVALID-KEY` held in `app/cpy/CSMSG01Y.cpy#CCDA-MSG-INVALID-KEY`, and the screen is resent."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COSGN00` — map `COSGN0A` in mapset `COSGN00`"
             },
             {
@@ -192,6 +196,10 @@
             {
               "element": "Error paths",
               "detail": "**Option outside 1 to 10, zero, or not numeric** — `app/cbl/COMEN01C.cbl#PROCESS-ENTER-KEY` (lines 127-134): message `Please enter a valid option number...` and the menu is resent; the comparison is against `CDEMO-MENU-OPT-COUNT`, so raising the count in the copybook widens the check automatically. **A user of type `U` choosing an option marked `A`** — lines 136-143: message `No access - Admin Only option...`. **No option in `CPY-COMEN02Y` is marked `A` at present**, so this guard cannot fire today; it is the shape a role check would take if one were added. **An option whose program name begins `DUMMY`** — lines 146-164: the transfer is skipped and `This option ... is coming soon ...` is shown. All ten options name real programs, so this branch is also unreachable in the current copybook. **Any key other than `ENTER` or `PF3`** — `app/cbl/COMEN01C.cbl#MAIN-PARA` (lines 99-102): `CCDA-MSG-INVALID-KEY` and the menu is resent."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COMEN01` — map `COMEN1A` in mapset `COMEN01`"
@@ -326,6 +334,10 @@
               "detail": "**Option outside 1 to 4, zero, or not numeric** — `app/cbl/COADM01C.cbl#PROCESS-ENTER-KEY` (lines 127-134): message `Please enter a valid option number...` and the menu is resent. **An option whose program name begins `DUMMY`** — lines 138-155: no transfer, and `This option ... is coming soon ...` is shown; all four options name real programs, so the branch is unreachable today. **An entry with no `COMMAREA` at all** — `app/cbl/COADM01C.cbl#MAIN-PARA` (lines 82-84): the session is treated as coming from `COSGN00C` and the user is sent back to the sign-on screen rather than shown a menu with no user in it. **Any key other than `ENTER` or `PF3`** — lines 99-102: `CCDA-MSG-INVALID-KEY` and the menu is resent."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COADM01` — map `COADM1A` in mapset `COADM01`"
             },
             {
@@ -456,6 +468,10 @@
             {
               "element": "Error paths",
               "detail": "**Account not in the card cross reference** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COACTVWC.cbl#9200-GETCARDXREF-BYACCT` (line 741): the condition `DID-NOT-FIND-ACCT-IN-CARDXREF` sets `Did not find this account in account card xref file` and the screen is resent. **Account not in the master file** — `app/cbl/COACTVWC.cbl#9300-GETACCTDATA-BYACCT` (line 789): `DID-NOT-FIND-ACCT-IN-ACCTDAT`, message `Did not find this account in account master file`. **Customer not in the customer master** — `app/cbl/COACTVWC.cbl#9400-GETCUSTDATA-BYCUST` (line 839): `DID-NOT-FIND-CUST-IN-CUSTDAT`, message `Did not find associated customer in master file`. **Any other response on any of the three reads** — the `WHEN OTHER` branch of each paragraph (lines 759, 809, 858): `XREF-READ-ERROR` or the generic read message, and then `ABEND-ROUTINE` ends the task with `EXEC CICS ABEND ABCODE('9999')` (`app/cbl/COACTVWC.cbl#ABEND-ROUTINE`, line 935). **Account id blank, zero or not numeric** — `app/cbl/COACTVWC.cbl#2210-EDIT-ACCOUNT`: `WS-PROMPT-FOR-ACCT`, `SEARCHED-ACCT-ZEROES` or `SEARCHED-ACCT-NOT-NUMERIC`, each of which stops the read before it is issued."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COACTVW` — map `CACTVWA` in mapset `COACTVW`"
@@ -656,6 +672,10 @@
             {
               "element": "Error paths",
               "detail": "**Account not found in the cross reference, the account master or the customer master** — `DID-NOT-FIND-ACCT-IN-CARDXREF`, `DID-NOT-FIND-ACCT-IN-ACCTDAT` and `DID-NOT-FIND-CUST-IN-CUSTDAT` (`app/cbl/COACTUPC.cbl#9200-GETCARDXREF-BYACCT` line 3668, `#9300-GETACCTDATA-BYACCT` line 3716, `#9400-GETCUSTDATA-BYCUST` line 3766): the fetch stops at the first miss and the screen is resent with the message that names which file did not have the record. **Record cannot be locked for update** — `COULD-NOT-LOCK-ACCT-FOR-UPDATE` or `COULD-NOT-LOCK-CUST-FOR-UPDATE`: message `Could not lock account record for update` / `... customer record for update`, and nothing is written (`app/cbl/COACTUPC.cbl#9600-WRITE-PROCESSING`). **Record changed by another user between the read and the write** — `DATA-WAS-CHANGED-BEFORE-UPDATE`: message `Record changed by some one else. Please review`, and the update is abandoned rather than overwriting the other change. **Lock obtained but the write failed** — `LOCKED-BUT-UPDATE-FAILED`: message `Update of record failed`; the account and customer rewrites are not compensated, so the pair can diverge and the user must re-enter. **Any field fails its edit** — `app/cbl/COACTUPC.cbl#2000-DECIDE-ACTION` after the edit paragraphs, with the specific condition for that field (`SEARCHED-ACCT-NOT-NUMERIC`, `ACCT-STATUS-MUST-BE-YES-NO`, `CRED-LIMIT-IS-NOT-VALID`, `THIS-MONTH-NOT-VALID`, `THIS-YEAR-NOT-VALID`, `WS-NAME-MUST-BE-ALPHA` and the phone, SSN, state and ZIP conditions): the message names the field, the cursor is placed on it and no write is attempted. **An unhandled file error** — `ABEND-ROUTINE` issues `EXEC CICS ABEND ABCODE('9999')` at `app/cbl/COACTUPC.cbl#ABEND-ROUTINE` (line 4223), which backs the task out."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COACTUP` — map `CACTUPA` in mapset `COACTUP`"
@@ -926,6 +946,10 @@
               "detail": "**No record found for the search condition** — `WS-NO-RECORDS-FOUND`: `NO RECORDS FOUND FOR THIS SEARCH CONDITION.` and the list is presented empty rather than as an error (`app/cbl/COCRDLIC.cbl#9000-READ-FORWARD`). **More than one row selected, or an action code that is neither `S` nor `U`** — `WS-MORE-THAN-1-ACTION` or `WS-INVALID-ACTION-CODE`: `PLEASE SELECT ONLY ONE RECORD TO VIEW OR UPDATE` or `INVALID ACTION CODE` (`app/cbl/COCRDLIC.cbl#2200-EDIT-INPUTS`). **Paging past either end of the list** — `NO MORE RECORDS TO SHOW`, `NO PREVIOUS PAGES TO DISPLAY` or `NO MORE PAGES TO DISPLAY`, each written into the error line instead of a file error (`app/cbl/COCRDLIC.cbl#9100-READ-BACKWARDS`, lines 903, 908 and 1219). **Account or card filter not numeric, or the wrong length** — `ACCOUNT FILTER,IF SUPPLIED MUST BE A 11 DIGIT NUMBER` or `CARD ID FILTER,IF SUPPLIED MUST BE A 16 DIGIT NUMBER`, with the cursor on the offending field (lines 1022 and 1058). **`ENDFILE` or `DUPREC` on the browse** — the `WHEN DFHRESP(ENDFILE)` and `WHEN DFHRESP(DUPREC)` branches of `app/cbl/COCRDLIC.cbl#9000-READ-FORWARD` end the page cleanly rather than abending."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COCRDLI` — map `CCRDLIA` in mapset `COCRDLI`"
             },
             {
@@ -1158,6 +1182,10 @@
               "detail": "**Account and card combination not found** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COCRDSLC.cbl#9100-GETCARD-BYACCTCARD` (line 755): `DID-NOT-FIND-ACCTCARD-COMBO`, message `Did not find cards for this search condition`. **Account not found on the alternate index** — `app/cbl/COCRDSLC.cbl#9150-GETCARD-BYACCT` (line 796): `DID-NOT-FIND-ACCT-IN-CARDXREF`, message `Did not find this account in cards database`. **Any other response on either read** — the `WHEN OTHER` branches (lines 762 and 800), message `Error reading Card Data File` under the condition `XREF-READ-ERROR`, then `ABEND-ROUTINE` with `EXEC CICS ABEND ABCODE('9999')` (`app/cbl/COCRDSLC.cbl#ABEND-ROUTINE`, line 876). **Account blank or not numeric, or card number not numeric** — `WS-PROMPT-FOR-ACCT`, `SEARCHED-ACCT-ZEROES`, `SEARCHED-ACCT-NOT-NUMERIC` or `SEARCHED-CARD-NOT-NUMERIC`, each with its own message and no read issued. **No input at all** — `NO-SEARCH-CRITERIA-RECEIVED`: `No input received`, and the prompt `Please enter Account and Card Number` is shown."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COCRDSL` — map `CCRDSLA` in mapset `COCRDSL`"
             },
             {
@@ -1268,6 +1296,10 @@
             {
               "element": "Error paths",
               "detail": "**Card not found** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COCRDUPC.cbl#9100-GETCARD-BYACCTCARD` (line 1395): `DID-NOT-FIND-ACCTCARD-COMBO`, message `Did not find cards for this search condition`. **Card could not be locked, was changed underneath, or the rewrite failed** — `COULD-NOT-LOCK-FOR-UPDATE`, `DATA-WAS-CHANGED-BEFORE-UPDATE` and `LOCKED-BUT-UPDATE-FAILED`: messages `Could not lock record for update`, `Record changed by some one else. Please review` and `Update of record failed`, with nothing written (`app/cbl/COCRDUPC.cbl#9200-WRITE-PROCESSING`). **A field fails its edit** — `WS-PROMPT-FOR-NAME`, `WS-NAME-MUST-BE-ALPHA`, `CARD-STATUS-MUST-BE-YES-NO`, `CARD-EXPIRY-MONTH-NOT-VALID`, `CARD-EXPIRY-YEAR-NOT-VALID` or `SEARCHED-CARD-NOT-NUMERIC`: the message names the field and the cursor is placed on it (`app/cbl/COCRDUPC.cbl#1240-EDIT-CARDSTATUS`). **Nothing changed** — `NO-CHANGES-DETECTED`: `No change detected with respect to values fetched.` and no write is issued, so a user cannot commit an empty update. **Any other response on either file call** — `XREF-READ-ERROR` with `Error reading Card Data File`, then `EXEC CICS ABEND ABCODE('9999')` in `app/cbl/COCRDUPC.cbl#ABEND-ROUTINE` (line 1551)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COCRDUP` — map `CCRDUPA` in mapset `COCRDUP`"
@@ -1388,6 +1420,10 @@
             {
               "element": "Error paths",
               "detail": "**Selection code other than `S`** — `Invalid selection. Valid value is S`, the cursor placed on the selection column (`app/cbl/COTRN00C.cbl#PROCESS-ENTER-KEY`, line 199). **A transaction key that is not numeric** — `Tran ID must be Numeric ...` (line 214) and no browse is attempted. **Paging past either end of the list** — `You are already at the top of the page...`, `You are already at the bottom of the page...`, `You are at the top of the page...` or `You have reached the bottom of the page...` (lines 248, 270, 608 and 642). **`NOTFND` when the browse is opened, and any other browse response** — `app/cbl/COTRN00C.cbl#STARTBR-TRANSACT-FILE` (lines 605 and 612): `Unable to lookup transaction...`; the `ENDFILE` branches of `READNEXT` and `READPREV` end the page cleanly rather than reporting an error (lines 639 and 673). **Any key other than `ENTER`, `PF7` or `PF8`** — `CCDA-MSG-INVALID-KEY` from `app/cpy/CSMSG01Y.cpy#CCDA-MSG-INVALID-KEY`, and the list is resent (`app/cbl/COTRN00C.cbl#MAIN-PARA`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COTRN00` — map `COTRN0A` in mapset `COTRN00`"
@@ -1678,6 +1714,10 @@
               "detail": "**Transaction not found** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COTRN01C.cbl#READ-TRANSACT-FILE` (line 283): `Transaction ID NOT found...` with the cursor on `TRNIDIN` and the screen resent. **Any other response from `TRANSACT`** — the `WHEN OTHER` branch (line 289): `DISPLAY 'RESP:' WS-RESP-CD 'REAS:' WS-REAS-CD` for the job log and `Unable to lookup Transaction...` on the screen. **A transaction key that is not numeric or is blank** — the edit in `app/cbl/COTRN01C.cbl#PROCESS-ENTER-KEY` refuses the read before it is issued. **Any key other than `ENTER` or `PF3`** — `CCDA-MSG-INVALID-KEY` and the screen is resent (line 130)."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COTRN01` — map `COTRN1A` in mapset `COTRN01`"
             },
             {
@@ -1812,6 +1852,10 @@
             {
               "element": "Error paths",
               "detail": "**Account not found** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COTRN02C.cbl#READ-CXACAIX-FILE` (line 591): `Account ID NOT found...`; the card is not looked up and nothing is written. **Card not found for the account** — `app/cbl/COTRN02C.cbl#READ-CCXREF-FILE` (line 624): `Card Number NOT found...`. **Any other response on either cross-reference read** — the `WHEN OTHER` branches (lines 597 and 630): `Unable to lookup Acct in XREF AIX file...` or `Unable to lookup Card # in XREF file...`, and no write. **A date that will not pass the shared date routine** — `Orig Date - Not a valid date...` or `Proc Date - Not a valid date...`: the call returns a severity other than `0000`, message `2513` is tolerated as a blank date and anything else refuses the transaction (`app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS`, lines 401 and 421). **A mandatory field left empty, or a field in the wrong shape** — one message per field: `Type CD can NOT be empty...`, `Amount should be in format -99999999.99`, `Orig Date should be in format YYYY-MM-DD`, `Merchant ID must be Numeric...` and the rest, each with the cursor on the field and no write. **The write fails because the key already exists or for any other reason** — `WHEN DFHRESP(DUPKEY)`, `WHEN DFHRESP(DUPREC)` and `WHEN OTHER` in `app/cbl/COTRN02C.cbl#WRITE-TRANSACT-FILE` (lines 735, 736 and 742): `Tran ID already exist...` or `Unable to Add Bill pay Transaction...` and the form is resent."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COTRN02` — map `COTRN2A` in mapset `COTRN02`"
@@ -1950,6 +1994,10 @@
               "detail": "**A date that will not pass the shared date routine** — `Start Date - Not a valid date...` or `End Date - Not a valid date...` when the call returns a severity other than `0000` and a message number other than `2513`; nothing is submitted (`app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY`, lines 396-426). **A date part left empty or not numeric** — one message per part, `Start Date - Month can NOT be empty...`, `Start Date - Day can NOT be empty...` and the like, each with the cursor on that part. **No report type selected** — `Select a report type to print report...` from the `WHEN OTHER` branch of the report-type evaluate (line 438). **Confirmation missing or not `Y`/`N`** — `Please confirm to print the ... report...` or `\"...\" is not a valid value to confirm...`, and no JCL is written (the confirmation block at `app/cbl/CORPT00C.cbl` lines 464-493). **The queue write fails** — `WHEN OTHER` in `app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ` (line 528): `Unable to Write TDQ (JOBS)...` on the screen and a `DISPLAY` of the response and reason codes; the partially written job is left on the queue, which an operator has to clear."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B2`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-CORPT00` — map `CORPT0A` in mapset `CORPT00`"
             },
             {
@@ -2070,6 +2118,10 @@
               "detail": "**Account not found** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COBIL00C.cbl#READ-ACCTDAT-FILE` (line 359): `Account ID NOT found...`; the account is not displayed and no payment is attempted. **Account not found on the card alternate index** — `app/cbl/COBIL00C.cbl#READ-CXACAIX-FILE` (line 423): `Account ID NOT found...`, and the payment is refused because there is no card to key the transaction by. **Any other response on a read** — the `WHEN OTHER` branch of each read paragraph (lines 365, 429, 460 and 489): a `DISPLAY` of the response and reason codes plus `Unable to lookup Account...`, `Unable to lookup XREF AIX file...` or `Unable to lookup Transaction...` on the screen. **The rewrite of the account fails** — `app/cbl/COBIL00C.cbl#UPDATE-ACCTDAT-FILE` (lines 390 and 396): `Account ID NOT found...` or `Unable to Update Account...`; **the payment transaction has already been written by then**, so the history and the balance can disagree and the task has to back out to release the record. **The transaction write fails, including a duplicate key** — `WHEN DFHRESP(DUPKEY)`, `WHEN DFHRESP(DUPREC)` and `WHEN OTHER` in `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE` (lines 533, 534 and 540): `Tran ID already exist...` or `Unable to Add Bill pay Transaction...`; **the account is updated only after the write succeeds**, so in this case the balance is untouched and the payment is not shown as taken. **`ENDFILE` while looking for the last transaction** — `WHEN DFHRESP(ENDFILE)` in `app/cbl/COBIL00C.cbl#READPREV-TRANSACT-FILE` (line 487) is treated as an empty file, not an error, and the id seed is set to zero. **A balance of zero or less** — the program refuses the payment with `You have nothing to pay...` and the cursor on `ACTIDIN`, before the card is looked up or anything is written (`app/cbl/COBIL00C.cbl#PROCESS-ENTER-KEY`). **A confirmation that is neither `Y` nor `N`** — `Invalid value. Valid values are (Y/N)...`; a blank confirmation reads the account and shows the balance without paying it, which is how the screen shows a balance before the user commits."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COBIL00` — map `COBIL0A` in mapset `COBIL00`"
             },
             {
@@ -2160,6 +2212,10 @@
             {
               "element": "Error paths",
               "detail": "**Selection code other than `U` or `D`** — `Invalid selection. Valid values are U and D` (`app/cbl/COUSR00C.cbl#PROCESS-ENTER-KEY`, line 212). **Paging past either end of the list** — `You are already at the top of the page...`, `You are already at the bottom of the page...`, `You are at the top of the page...` or `You have reached the bottom of the page...` (lines 251, 273, 603 and 637). **`NOTFND` when the browse is opened, and any other browse response** — `Unable to lookup User...` from `app/cbl/COUSR00C.cbl#STARTBR-USER-SEC-FILE` (lines 600 and 607) and from the `READNEXT` and `READPREV` error branches (lines 644 and 678). **Any key other than `ENTER`, `PF7` or `PF8`** — `CCDA-MSG-INVALID-KEY` and the list is resent (line 135)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COUSR00` — map `COUSR0A` in mapset `COUSR00`"
@@ -2450,6 +2506,10 @@
               "detail": "**A required field left empty** — `First Name can NOT be empty...`, `Last Name can NOT be empty...`, `User ID can NOT be empty...`, `Password can NOT be empty...` or `User Type can NOT be empty...`, each with the cursor on that field and no write (`app/cbl/COUSR01C.cbl#PROCESS-ENTER-KEY`, lines 120-144). **A user id that already exists** — `WHEN DFHRESP(DUPKEY)` and `WHEN DFHRESP(DUPREC)` in `app/cbl/COUSR01C.cbl#WRITE-USER-SEC-FILE` (lines 260 and 261): `User ID already exist...` and the form is resent. **Any other write response** — the `WHEN OTHER` branch (line 267): `Unable to Add User...`; nothing is written. **Any key other than `ENTER` or `PF3`** — `CCDA-MSG-INVALID-KEY` and the form is resent (line 101)."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COUSR01` — map `COUSR1A` in mapset `COUSR01`"
             },
             {
@@ -2548,6 +2608,10 @@
             {
               "element": "Error paths",
               "detail": "**User not found on the fetch** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COUSR02C.cbl#READ-USER-SEC-FILE` (line 340): `User ID NOT found...`, no fields are shown and no update is offered. **User not found or the rewrite fails** — `WHEN DFHRESP(NOTFND)` and `WHEN OTHER` in `app/cbl/COUSR02C.cbl#UPDATE-USER-SEC-FILE` (lines 377 and 383): `User ID NOT found...` or `Unable to Update User...`, with the record left as it was. **A required field emptied** — `User ID can NOT be empty...`, `First Name can NOT be empty...`, `Last Name can NOT be empty...`, `Password can NOT be empty...` or `User Type can NOT be empty...`, each with the cursor on the field (lines 148-206). **Nothing changed** — `Please modify to update ...` (line 239) and no rewrite is issued, so an administrator cannot commit an empty change. **Any key other than `ENTER`, `F5` or `PF3`** — `CCDA-MSG-INVALID-KEY` and the form is resent (line 129)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
               "_group": "`MAP-COUSR02` — map `COUSR2A` in mapset `COUSR02`"
@@ -2650,6 +2714,10 @@
               "detail": "**User not found on the fetch** — `WHEN DFHRESP(NOTFND)` in `app/cbl/COUSR03C.cbl#READ-USER-SEC-FILE` (line 287): `User ID NOT found...`, and no delete is offered. **User not found or the delete fails** — `WHEN DFHRESP(NOTFND)` and `WHEN OTHER` in `app/cbl/COUSR03C.cbl#DELETE-USER-SEC-FILE` (lines 323 and 329): `User ID NOT found...` or `Unable to Update User...`; **the failure message says update on a delete**, which is a wording defect a rewrite should not carry over. **The user id field emptied** — `User ID can NOT be empty...` with the cursor on the field (lines 147 and 179). **Any key other than `ENTER`, `F5` or `PF3`** — `CCDA-MSG-INVALID-KEY` and the form is resent (line 128)."
             },
             {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
               "_group": "`MAP-COUSR03` — map `COUSR3A` in mapset `COUSR03`"
             },
             {
@@ -2744,6 +2812,10 @@
             {
               "element": "Error paths",
               "detail": "**No source to document** — this is the gap itself: a program definition with no member in `app/cbl`, so none of this transaction's behaviour, inputs, outputs, files or error paths can be stated. The missing member is `app/cbl/COCRDSEC.cbl`, and the question is recorded as a gap in [[ref|OG||document 10]]. **Two readings of the name, neither resolved** — `COCRDSEC` reads like the card-search program, and the card-search program that exists is `COCRDSLC` bound to transaction `CCDL`. Whether `CDV1` is an older copy of that program, a developer's scratch copy or something else is not settled by any source, so it is recorded rather than guessed (`app/csd/CARDDEMO.CSD#DEFINE PROGRAM(COCRDSLC)`). **The documented inventory does not list this transaction at all** — `README.md` shows seventeen transactions and `CDV1` is not among them, while the CSD installs eighteen, so a reader who works from the inventory will not know this one exists (`README.md#Application Inventory`, `app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CDV1)`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             }
           ]
         }

@@ -25,7 +25,7 @@
       "size": "500-byte fixed records; `KEYLEN` 9, `AVGLRECL` 500 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); 1 cylinder primary and 5 secondary (`app/jcl/CUSTFILE.jcl:46-59`); the record count is not established",
       "writers": 1,
       "cls": "PII",
-      "what": "The customer master: one record for each person the application deals with, holding name, three address lines, state, country and ZIP, two telephone numbers, SSN and government-issued id, date of birth, EFT account, primary-cardholder indicator and FICO score. **`PGM-COACTUPC` is the only program that changes it** (`EXEC CICS REWRITE FILE(LIT-CUSTFILENAME)` at `app/cbl/COACTUPC.cbl:4086`, the file name being `CUSTDAT` per its `VALUE` clause at `:576`); `PGM-COACTVWC` reads it online through the CICS file `CUSTDAT` (`app/csd/CARDDEMO.CSD:50-52`), `PGM-CBTRN01C` and `PGM-CBSTM03B` read it in batch, and `JOB-CUSTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.CUSTDATA.PS` with `REPRO INFILE(CUSTDATA) OUTFILE(CUSTVSAM)` (`app/jcl/CUSTFILE.jcl:71`)."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The customer master: one record for each person the application deals with, holding name, three address lines, state, country and ZIP, two telephone numbers, SSN and government-issued id, date of birth, EFT account, primary-cardholder indicator and FICO score. **`PGM-COACTUPC` is the only program that changes it** (`EXEC CICS REWRITE FILE(LIT-CUSTFILENAME)` at `app/cbl/COACTUPC.cbl:4086`, the file name being `CUSTDAT` per its `VALUE` clause at `:576`); `PGM-COACTVWC` reads it online through the CICS file `CUSTDAT` (`app/csd/CARDDEMO.CSD:50-52`), `PGM-CBTRN01C` and `PGM-CBSTM03B` read it in batch, and `JOB-CUSTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.CUSTDATA.PS` with `REPRO INFILE(CUSTDATA) OUTFILE(CUSTVSAM)` (`app/jcl/CUSTFILE.jcl:71`)."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.CUSTDATA.PS",
@@ -36,7 +36,7 @@
       "size": "50 records of 500 characters in `app/data/ASCII/custdata.txt`, 25,050 bytes, the repository copy of this data set; `FB` with `LRECL` 500 (`README.md:72`)",
       "writers": 0,
       "cls": "PII",
-      "what": "The upload image of the customer master: the fixed-width file an operator transfers to the mainframe with binary transfer mode and `JOB-CUSTFILE` then copies into the VSAM cluster (`app/jcl/CUSTFILE.jcl:66-71`). **Nothing in the application writes it** - no program opens it and no job allocates it as output - so it is a load input that changes only when a fresh transfer replaces it, and a migration that begins from the VSAM cluster can ignore it while one that begins from the flat files needs it."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the customer master: the fixed-width file an operator transfers to the mainframe with binary transfer mode and `JOB-CUSTFILE` then copies into the VSAM cluster (`app/jcl/CUSTFILE.jcl:66-71`). **Nothing in the application writes it** - no program opens it and no job allocates it as output - so it is a load input that changes only when a fresh transfer replaces it, and a migration that begins from the VSAM cluster can ignore it while one that begins from the flat files needs it."
     },
     {
       "id": "TBL-AWS.CUSTDATA.CLUSTER",
@@ -47,7 +47,7 @@
       "size": "500-byte fixed records, `KEYS(10 0)`, 1 cylinder primary and 5 secondary (`app/jcl/DEFCUST.jcl:35-46`); no record count is stated anywhere",
       "writers": 0,
       "cls": "",
-      "what": "A customer cluster that `JOB-DEFCUST` defines **outside the application's high-level qualifier** - `AWS.CUSTDATA.CLUSTER` instead of `AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` - with a 10-byte key where the customer master has a 9-byte one. No job, program or CICS file definition names it after it is created, and the delete statement immediately before it names a third variant, `AWS.CCDA.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:25`), so the member does not even delete what it defines. What it holds is **not established**, its classification is therefore left empty rather than guessed, and it is recorded because it exists and a migration will meet it. Observed in `app/jcl/DEFCUST.jcl`; the question it raises is in [[ref|OG||document 10]]."
+      "what": "[[disp|Retire]] — `WAVE-B0`. A customer cluster that `JOB-DEFCUST` defines **outside the application's high-level qualifier** - `AWS.CUSTDATA.CLUSTER` instead of `AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` - with a 10-byte key where the customer master has a 9-byte one. No job, program or CICS file definition names it after it is created, and the delete statement immediately before it names a third variant, `AWS.CCDA.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:25`), so the member does not even delete what it defines. What it holds is **not established**, its classification is therefore left empty rather than guessed, and it is recorded because it exists and a migration will meet it. Observed in `app/jcl/DEFCUST.jcl`; the question it raises is in [[ref|OG||document 10]]."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS",
@@ -58,7 +58,7 @@
       "size": "300-byte fixed records; `KEYLEN` 11, `AVGLRECL` 300 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(11 0) RECORDSIZE(300 300)` with 1 cylinder primary and 5 secondary (`app/jcl/ACCTFILE.jcl:36-49`); the record count is not established",
       "writers": 4,
       "cls": "PII, financial",
-      "what": "The account master, and the record the whole application revolves around: account id, active status, current balance, credit limit, cash-credit limit, open, expiration and reissue dates, current-cycle credit and debit, the address ZIP and the account group. **Four programs change it and nothing coordinates them**: `PGM-CBACT04C` rewrites it when interest is posted (`OPEN I-O ACCOUNT-FILE` at `app/cbl/CBACT04C.cbl:291`, `REWRITE` at `:356`), `PGM-CBTRN02C` rewrites it when the day's transactions post, `PGM-COBIL00C` reads it with `UPDATE` and rewrites it to settle a bill (`app/cbl/COBIL00C.cbl:345-379`), and `PGM-COACTUPC` rewrites it from the account-update screen (`app/cbl/COACTUPC.cbl:4066`). `PGM-CBTRN01C` and `PGM-COACTVWC` only read it, and `JOB-ACCTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.ACCTDATA.PS`."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The account master, and the record the whole application revolves around: account id, active status, current balance, credit limit, cash-credit limit, open, expiration and reissue dates, current-cycle credit and debit, the address ZIP and the account group. **Four programs change it and nothing coordinates them**: `PGM-CBACT04C` rewrites it when interest is posted (`OPEN I-O ACCOUNT-FILE` at `app/cbl/CBACT04C.cbl:291`, `REWRITE` at `:356`), `PGM-CBTRN02C` rewrites it when the day's transactions post, `PGM-COBIL00C` reads it with `UPDATE` and rewrites it to settle a bill (`app/cbl/COBIL00C.cbl:345-379`), and `PGM-COACTUPC` rewrites it from the account-update screen (`app/cbl/COACTUPC.cbl:4066`). `PGM-CBTRN01C` and `PGM-COACTVWC` only read it, and `JOB-ACCTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.ACCTDATA.PS`."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.ACCTDATA.PS",
@@ -69,7 +69,7 @@
       "size": "50 records of 300 characters in `app/data/ASCII/acctdata.txt`, 15,050 bytes, the repository copy of this data set; `FB` with `LRECL` 300 (`README.md:70`)",
       "writers": 0,
       "cls": "PII, financial",
-      "what": "The upload image of the account master, and the input to the first load of the estate: `JOB-ACCTFILE` copies it into the VSAM cluster with `REPRO INFILE(ACCTDATA) OUTFILE(ACCTVSAM)` (`app/jcl/ACCTFILE.jcl:56-61`). **No program and no job writes it** - it is a load input, so a cycle that begins from the VSAM cluster never touches it. The sample rows carry real-looking balances and dates (`app/data/ASCII/acctdata.txt`), and the amount fields end in a non-numeric overpunch byte rather than in a sign character, which is the encoding the target has to read."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the account master, and the input to the first load of the estate: `JOB-ACCTFILE` copies it into the VSAM cluster with `REPRO INFILE(ACCTDATA) OUTFILE(ACCTVSAM)` (`app/jcl/ACCTFILE.jcl:56-61`). **No program and no job writes it** - it is a load input, so a cycle that begins from the VSAM cluster never touches it. The sample rows carry real-looking balances and dates (`app/data/ASCII/acctdata.txt`), and the amount fields end in a non-numeric overpunch byte rather than in a sign character, which is the encoding the target has to read."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS",
@@ -80,7 +80,7 @@
       "size": "150-byte fixed records; `KEYLEN` 16, `AVGLRECL` 150 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(16 0) RECORDSIZE(150 150)` with 1 cylinder primary and 5 secondary (`app/jcl/CARDFILE.jcl:50-63`); the record count is not established",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "The card master: card number, the account it belongs to, CVV, embossed name, expiration date and active status. **`PGM-COCRDUPC` is the only program that changes it** (`EXEC CICS REWRITE FILE(LIT-CARDFILENAME)` at `app/cbl/COCRDUPC.cbl:1478`, the name resolving to `CARDDAT` at `:252`), which is how a lost or stolen card is blocked and how a card is reissued; `PGM-COACTUPC`, `PGM-COCRDLIC`, `PGM-COCRDSLC` and `PGM-CBTRN01C` read it, and `JOB-CARDFILE` loads it from `FIL-AWS.M2.CARDDEMO.CARDDATA.PS` and then builds the alternate index over it."
+      "what": "[[disp|Refactor]] — `WAVE-B3`. The card master: card number, the account it belongs to, CVV, embossed name, expiration date and active status. **`PGM-COCRDUPC` is the only program that changes it** (`EXEC CICS REWRITE FILE(LIT-CARDFILENAME)` at `app/cbl/COCRDUPC.cbl:1478`, the name resolving to `CARDDAT` at `:252`), which is how a lost or stolen card is blocked and how a card is reissued; `PGM-COACTUPC`, `PGM-COCRDLIC`, `PGM-COCRDSLC` and `PGM-CBTRN01C` read it, and `JOB-CARDFILE` loads it from `FIL-AWS.M2.CARDDEMO.CARDDATA.PS` and then builds the alternate index over it."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH",
@@ -91,7 +91,7 @@
       "size": "Path over a non-unique alternate index of `KEYLEN` 11 at offset 16, `AVGLRECL` 150 and `CISIZE` 18432 (`app/catlg/LISTCAT.txt`); the index is `KEYS(11 16) NONUNIQUEKEY UPGRADE` (`app/jcl/CARDFILE.jcl:83-92`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The second way into the card master: CICS file `CARDAIX`, which resolves `CARD-ACCT-ID` - the 11 bytes at offset 16 of `R-CVACT02Y` - to the card numbers that belong to an account, so the card list screen can page a customer's cards without scanning the file. **No program writes the path directly**: `UPGRADE` on the underlying alternate index means the index follows the base cluster whenever `PGM-COCRDUPC` rewrites a card, so its writer count is the base cluster's effect and not a write of its own. `PGM-COACTUPC`, `PGM-COCRDLIC`, `PGM-COCRDSLC` and `PGM-COCRDUPC` browse it (`app/csd/CARDDEMO.CSD:13-14`)."
+      "what": "[[disp|Refactor]] — `WAVE-B3`. The second way into the card master: CICS file `CARDAIX`, which resolves `CARD-ACCT-ID` - the 11 bytes at offset 16 of `R-CVACT02Y` - to the card numbers that belong to an account, so the card list screen can page a customer's cards without scanning the file. **No program writes the path directly**: `UPGRADE` on the underlying alternate index means the index follows the base cluster whenever `PGM-COCRDUPC` rewrites a card, so its writer count is the base cluster's effect and not a write of its own. `PGM-COACTUPC`, `PGM-COCRDLIC`, `PGM-COCRDSLC` and `PGM-COCRDUPC` browse it (`app/csd/CARDDEMO.CSD:13-14`)."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.CARDDATA.PS",
@@ -102,7 +102,7 @@
       "size": "50 records of 150 characters in `app/data/ASCII/carddata.txt`, 7,550 bytes, the repository copy of this data set; `FB` with `LRECL` 150 (`README.md:71`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The upload image of the card master, copied into the VSAM cluster by `JOB-CARDFILE` with `REPRO INFILE(CARDDATA) OUTFILE(CARDVSAM)` (`app/jcl/CARDFILE.jcl:68-75`). **No program writes it.** It carries real-looking card numbers, CVVs and embossed names, so it is the data set in the estate whose sample content is most obviously production-shaped and least obviously safe to copy into a non-production environment."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the card master, copied into the VSAM cluster by `JOB-CARDFILE` with `REPRO INFILE(CARDDATA) OUTFILE(CARDVSAM)` (`app/jcl/CARDFILE.jcl:68-75`). **No program writes it.** It carries real-looking card numbers, CVVs and embossed names, so it is the data set in the estate whose sample content is most obviously production-shaped and least obviously safe to copy into a non-production environment."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS",
@@ -113,7 +113,7 @@
       "size": "50-byte fixed records; `KEYLEN` 16, `AVGLRECL` 50 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(16 0) RECORDSIZE(50 50)` (`app/jcl/XREFFILE.jcl:39-52`); the record count is not established",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The **only join between a card and the customer and account it belongs to**: card number, customer id and account id, in 36 bytes of data and 14 of filler. Every batch program that needs to turn a card number into an account starts here - `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-CBACT04C` and `PGM-CBSTM03B` all open it - and the statement job creates one statement for each card in this file (`app/jcl/CREASTMT.JCL:19`). **No program writes it**: it is loaded by `JOB-XREFFILE` and would otherwise have to be rebuilt from a fresh extract, which is why a target that replicates it needs a source of truth for the card-to-account link that this application does not have."
+      "what": "[[disp|Refactor]] — `WAVE-B3`. The **only join between a card and the customer and account it belongs to**: card number, customer id and account id, in 36 bytes of data and 14 of filler. Every batch program that needs to turn a card number into an account starts here - `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-CBACT04C` and `PGM-CBSTM03B` all open it - and the statement job creates one statement for each card in this file (`app/jcl/CREASTMT.JCL:19`). **No program writes it**: it is loaded by `JOB-XREFFILE` and would otherwise have to be rebuilt from a fresh extract, which is why a target that replicates it needs a source of truth for the card-to-account link that this application does not have."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH",
@@ -124,7 +124,7 @@
       "size": "Path over a non-unique alternate index of `KEYLEN` 11 at offset 25, `AVGLRECL` 50 and `CISIZE` 18432 (`app/catlg/LISTCAT.txt`); the index is `KEYS(11,25) NONUNIQUEKEY UPGRADE` (`app/jcl/XREFFILE.jcl:72-83`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The account-first way into the card cross-reference: CICS file `CXACAIX` resolves `XREF-ACCT-ID`, the 11 bytes at offset 25 of `R-CVACT03Y`, so a screen holding an account can list its cards. It is the path `PGM-COACTUPC`, `PGM-COBIL00C` and `PGM-COTRN02C` browse when they are given an account number rather than a card number, and it is the file whose open and close most affects a batch load: `JOB-CLOSEFIL` and `JOB-OPENFIL` address it as `CXACAIX` (`app/jcl/CLOSEFIL.jcl:29`). No program writes it; `UPGRADE` keeps it in step with the base cluster, which no program writes either."
+      "what": "[[disp|Refactor]] — `WAVE-B3`. The account-first way into the card cross-reference: CICS file `CXACAIX` resolves `XREF-ACCT-ID`, the 11 bytes at offset 25 of `R-CVACT03Y`, so a screen holding an account can list its cards. It is the path `PGM-COACTUPC`, `PGM-COBIL00C` and `PGM-COTRN02C` browse when they are given an account number rather than a card number, and it is the file whose open and close most affects a batch load: `JOB-CLOSEFIL` and `JOB-OPENFIL` address it as `CXACAIX` (`app/jcl/CLOSEFIL.jcl:29`). No program writes it; `UPGRADE` keeps it in step with the base cluster, which no program writes either."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.CARDXREF.PS",
@@ -135,7 +135,7 @@
       "size": "50 records of 36 characters in `app/data/ASCII/cardxref.txt`, 1,850 bytes, against a 50-byte record and an `FB` `LRECL` of 50 (`README.md:73`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The upload image of the card cross-reference, copied into the VSAM cluster by `JOB-XREFFILE` with `REPRO INFILE(XREFDATA) OUTFILE(XREFVSAM)` (`app/jcl/XREFFILE.jcl:57-64`). **It is the one fixture that does not match its own record length**: the repository copy is 36 characters wide - exactly the three named fields `XREF-CARD-NUM`, `XREF-CUST-ID` and `XREF-ACCT-ID` - where the copybook declares 50 because of a 14-byte `FILLER`. The 14 bytes are absent rather than wrong, the copybook and the `README.md` length agree with each other, and a load that reads a 50-byte record from this file would take 14 characters of the next record; the difference is recorded rather than explained, and the question is in [[ref|OG||document 10]]."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the card cross-reference, copied into the VSAM cluster by `JOB-XREFFILE` with `REPRO INFILE(XREFDATA) OUTFILE(XREFVSAM)` (`app/jcl/XREFFILE.jcl:57-64`). **It is the one fixture that does not match its own record length**: the repository copy is 36 characters wide - exactly the three named fields `XREF-CARD-NUM`, `XREF-CUST-ID` and `XREF-ACCT-ID` - where the copybook declares 50 because of a 14-byte `FILLER`. The 14 bytes are absent rather than wrong, the copybook and the `README.md` length agree with each other, and a load that reads a 50-byte record from this file would take 14 characters of the next record; the difference is recorded rather than explained, and the question is in [[ref|OG||document 10]]."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS",
@@ -146,7 +146,7 @@
       "size": "350-byte fixed records; `KEYLEN` 16, `AVGLRECL` 350 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(16 0) RECORDSIZE(350 350)` with 1 cylinder primary and 5 secondary (`app/jcl/TRANFILE.jcl:49-62`); the record count is not established, and it is the count that changes most because `JOB-TRANBKP` empties the cluster every cycle",
       "writers": 4,
       "cls": "PCI, PII",
-      "what": "The transaction master: every posted transaction with its id, type, category, source, description, amount, merchant identity, city and ZIP, card number and both timestamps. **Four programs write it and a fifth step that is not a program empties it**: `PGM-CBTRN02C` writes the day's posted transactions (`OPEN OUTPUT TRANSACT-FILE` at `app/cbl/CBTRN02C.cbl:256`, `WRITE` at `:564`), `PGM-CBACT04C` writes the interest and fee transactions its calculation produces (`:309`, `:500`), `PGM-COTRN02C` adds a hand-captured transaction from the screen (`EXEC CICS WRITE` at `app/cbl/COTRN02C.cbl:713`), and `PGM-COBIL00C` writes the transaction that records a bill payment (`app/cbl/COBIL00C.cbl:512`). `JOB-TRANBKP` then copies it to `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` and deletes and redefines the cluster (`app/jcl/TRANBKP.jcl:37-70`), so **what the master holds is one cycle's transactions, not the history**, and the history lives in the backup generations."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The transaction master: every posted transaction with its id, type, category, source, description, amount, merchant identity, city and ZIP, card number and both timestamps. **Four programs write it and a fifth step that is not a program empties it**: `PGM-CBTRN02C` writes the day's posted transactions (`OPEN OUTPUT TRANSACT-FILE` at `app/cbl/CBTRN02C.cbl:256`, `WRITE` at `:564`), `PGM-CBACT04C` writes the interest and fee transactions its calculation produces (`:309`, `:500`), `PGM-COTRN02C` adds a hand-captured transaction from the screen (`EXEC CICS WRITE` at `app/cbl/COTRN02C.cbl:713`), and `PGM-COBIL00C` writes the transaction that records a bill payment (`app/cbl/COBIL00C.cbl:512`). `JOB-TRANBKP` then copies it to `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` and deletes and redefines the cluster (`app/jcl/TRANBKP.jcl:37-70`), so **what the master holds is one cycle's transactions, not the history**, and the history lives in the backup generations."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH",
@@ -157,7 +157,7 @@
       "size": "Path over a non-unique alternate index of `KEYLEN` 26 at offset 304, `AVGLRECL` 350 and `CISIZE` 18432 (`app/catlg/LISTCAT.txt`); the index is `KEYS(26 304) NONUNIQUEKEY UPGRADE` (`app/jcl/TRANFILE.jcl:82-91`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "An index into the transaction master by processed timestamp - the 26 bytes of `TRAN-PROC-TS` that begin at offset 304 - built by `JOB-TRANFILE` and by `JOB-TRANIDX` (`app/jcl/TRANIDX.jcl:25-34`). **No CICS file definition and no program names it**: the eight `DEFINE FILE` statements expose `ACCTDAT`, `CARDAIX`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `CXACAIX`, `TRANSACT` and `USRSEC` (`app/csd/CARDDEMO.CSD:1-99`) and the path is not among them, and no `DD` statement in `app/jcl` allocates it. It is therefore a catalogued index with no reader, its writer count is zero because `UPGRADE` maintains it behind the base cluster, and whether anything ever used it cannot be established from the checkout - the question is in [[ref|OG||document 10]]."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. An index into the transaction master by processed timestamp - the 26 bytes of `TRAN-PROC-TS` that begin at offset 304 - built by `JOB-TRANFILE` and by `JOB-TRANIDX` (`app/jcl/TRANIDX.jcl:25-34`). **No CICS file definition and no program names it**: the eight `DEFINE FILE` statements expose `ACCTDAT`, `CARDAIX`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `CXACAIX`, `TRANSACT` and `USRSEC` (`app/csd/CARDDEMO.CSD:1-99`) and the path is not among them, and no `DD` statement in `app/jcl` allocates it. It is therefore a catalogued index with no reader, its writer count is zero because `UPGRADE` maintains it behind the base cluster, and whether anything ever used it cannot be established from the checkout - the question is in [[ref|OG||document 10]]."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP",
@@ -168,7 +168,7 @@
       "size": "**The history of the transaction master**, one 350-byte-record generation per cycle with `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl:24-29`); the catalog snapshot holds 76 generations for this base, `G0001V00` to `G0076V00` (`app/catlg/LISTCAT.txt`), against a limit the definition sets at five",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The backup copy of the transaction master, taken before each cycle clears it, and therefore **the only place a posted transaction survives past the cycle that posted it**. `JOB-TRANBKP` writes it with `REPRO` from the live cluster (`app/jcl/TRANBKP.jcl:23-33`) and `JOB-TRANREPT` writes it again from the same source before reporting (`app/proc/TRANREPT.prc:21-29`); `JOB-COMBTRAN` and `JOB-TRANREPT` read generation `(0)` and `(+1)` of it. **No program writes it**, which is why the writer count is zero: the whole write is an `IDCAMS` `REPRO`. The 76 catalogued generations against a defined limit of five are a disagreement between the catalog and the definition that the checkout does not explain."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The backup copy of the transaction master, taken before each cycle clears it, and therefore **the only place a posted transaction survives past the cycle that posted it**. `JOB-TRANBKP` writes it with `REPRO` from the live cluster (`app/jcl/TRANBKP.jcl:23-33`) and `JOB-TRANREPT` writes it again from the same source before reporting (`app/proc/TRANREPT.prc:21-29`); `JOB-COMBTRAN` and `JOB-TRANREPT` read generation `(0)` and `(+1)` of it. **No program writes it**, which is why the writer count is zero: the whole write is an `IDCAMS` `REPRO`. The 76 catalogued generations against a defined limit of five are a disagreement between the catalog and the definition that the checkout does not explain."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED",
@@ -179,7 +179,7 @@
       "size": "350-byte-record generations, `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl:54-58`); the output is allocated `DCB=(*.SORTIN)` so it inherits the input's `LRECL` 350 (`app/jcl/COMBTRAN.jcl:33-37`); 5 generations are catalogued (`app/catlg/LISTCAT.txt`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The merge of the day's own transactions with the interest and fee transactions the batch invented, produced by the `DFSORT` step in `JOB-COMBTRAN` and then loaded straight back into the transaction master by the `REPRO` step after it (`app/jcl/COMBTRAN.jcl:22-47`). Its value to a migration is that it shows **the transaction master is rebuilt from two sources every cycle** - one that came from the card network and one this application computed - so a target that takes over posting has to reproduce both, and only the first of them has an external origin. No program writes it."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The merge of the day's own transactions with the interest and fee transactions the batch invented, produced by the `DFSORT` step in `JOB-COMBTRAN` and then loaded straight back into the transaction master by the `REPRO` step after it (`app/jcl/COMBTRAN.jcl:22-47`). Its value to a migration is that it shows **the transaction master is rebuilt from two sources every cycle** - one that came from the card network and one this application computed - so a target that takes over posting has to reproduce both, and only the first of them has an external origin. No program writes it."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.DALY",
@@ -190,7 +190,7 @@
       "size": "350-byte-record generations, `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl:30-34`), written `DCB=(*.SORTIN)` (`app/proc/TRANREPT.prc:49-53`); 30 generations are catalogued, `G0001V00` to `G0030V00` (`app/catlg/LISTCAT.txt`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The date-filtered, card-number-sorted extract of the backup that the transaction report actually prints: the `DFSORT` step selects `TRAN-PROC-DT` between the two parameter dates and sorts on `TRAN-CARD-NUM`, and `PGM-CBTRN03C` reads generation `(+1)` of it as its `TRANFILE` (`app/proc/TRANREPT.prc:35-57`). **No program writes it.** It is the report's own working file rather than a business record, but it is catalogued and it holds a full copy of the reported transactions, so it belongs in the data estate and in any classification review."
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The date-filtered, card-number-sorted extract of the backup that the transaction report actually prints: the `DFSORT` step selects `TRAN-PROC-DT` between the two parameter dates and sorts on `TRAN-CARD-NUM`, and `PGM-CBTRN03C` reads generation `(+1)` of it as its `TRANFILE` (`app/proc/TRANREPT.prc:35-57`). **No program writes it.** It is the report's own working file rather than a business record, but it is catalogued and it holds a full copy of the reported transactions, so it belongs in the data estate and in any classification review."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.SYSTRAN",
@@ -201,7 +201,7 @@
       "size": "350-byte-record generations, `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl:48-52`), written `DCB=(RECFM=F,LRECL=350)` (`app/jcl/INTCALC.jcl:37-41`); 5 generations are catalogued (`app/catlg/LISTCAT.txt`)",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "**The only transaction store a program creates from nothing**: `PGM-CBACT04C` computes the interest and fees each account owes and writes them here as system-generated transactions, in the same 350-byte record the card network's transactions use (`OPEN OUTPUT TRANSACT-FILE` at `app/cbl/CBACT04C.cbl:309`, `WRITE FD-TRANFILE-REC FROM TRAN-RECORD` at `:500`, the `TRANSACT` `DD` bound to `SYSTRAN(+1)` at `app/jcl/INTCALC.jcl:37-41`). `JOB-COMBTRAN` then merges it with the day's own transactions. A migration that retires `PGM-CBACT04C` has to reproduce an amount this application invented, and this data set is where the invented amounts can be seen."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **The only transaction store a program creates from nothing**: `PGM-CBACT04C` computes the interest and fees each account owes and writes them here as system-generated transactions, in the same 350-byte record the card network's transactions use (`OPEN OUTPUT TRANSACT-FILE` at `app/cbl/CBACT04C.cbl:309`, `WRITE FD-TRANFILE-REC FROM TRAN-RECORD` at `:500`, the `TRANSACT` `DD` bound to `SYSTRAN(+1)` at `app/jcl/INTCALC.jcl:37-41`). `JOB-COMBTRAN` then merges it with the day's own transactions. A migration that retires `PGM-CBACT04C` has to reproduce an amount this application invented, and this data set is where the invented amounts can be seen."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.DALYREJS",
@@ -212,7 +212,7 @@
       "size": "430-byte-record generations, `LIMIT(5) SCRATCH` (`app/jcl/DALYREJS.jcl:24-30`), written `DCB=(RECFM=F,LRECL=430)` (`app/jcl/POSTTRAN.jcl:34-38`); 5 generations are catalogued (`app/catlg/LISTCAT.txt`)",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "**Where a transaction goes when it cannot be posted**, and the reason it could not be: the 350-byte transaction record followed by an 80-byte validation trailer. `PGM-CBTRN02C` opens it as output and writes one record for each daily transaction it refuses - because the card is not in the cross-reference, because the account is missing, or because the amount is invalid (`OPEN OUTPUT DALYREJS-FILE` at `app/cbl/CBTRN02C.cbl:293`, `WRITE` at `:451`). Nothing reads the rejects back and no job reports them, so **a refused transaction leaves the account correct and the transaction invisible**; the reject generation is the only record of it, held for five cycles before `SCRATCH` removes it. Whether anything watches this data set is in [[ref|OG||document 10]]."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **Where a transaction goes when it cannot be posted**, and the reason it could not be: the 350-byte transaction record followed by an 80-byte validation trailer. `PGM-CBTRN02C` opens it as output and writes one record for each daily transaction it refuses - because the card is not in the cross-reference, because the account is missing, or because the amount is invalid (`OPEN OUTPUT DALYREJS-FILE` at `app/cbl/CBTRN02C.cbl:293`, `WRITE` at `:451`). Nothing reads the rejects back and no job reports them, so **a refused transaction leaves the account correct and the transaction invisible**; the reject generation is the only record of it, held for five cycles before `SCRATCH` removes it. Whether anything watches this data set is in [[ref|OG||document 10]]."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.DALYTRAN.PS",
@@ -223,7 +223,7 @@
       "size": "300 records of 350 characters in `app/data/ASCII/dailytran.txt`, 105,300 bytes, the repository copy of this data set; `FB` with `LRECL` 350 (`README.md:75`)",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The day's transactions as the card network delivered them, and the input to posting: `PGM-CBTRN02C` opens it `INPUT` and reads it record by record (`app/cbl/CBTRN02C.cbl:238`), and the `DALYTRAN` `DD` binds it to that program (`app/jcl/POSTTRAN.jcl:30-31`). **No member of `app/jcl` writes it**, so whatever produces it lies outside the application - which makes it the estate's clearest inbound interface and, at 300 sample records, its largest fixture. Its record is `R-CVTRA06Y`, the daily-transaction shape, which is byte for byte the transaction master's shape under different names."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The day's transactions as the card network delivered them, and the input to posting: `PGM-CBTRN02C` opens it `INPUT` and reads it record by record (`app/cbl/CBTRN02C.cbl:238`), and the `DALYTRAN` `DD` binds it to that program (`app/jcl/POSTTRAN.jcl:30-31`). **No member of `app/jcl` writes it**, so whatever produces it lies outside the application - which makes it the estate's clearest inbound interface and, at 300 sample records, its largest fixture. Its record is `R-CVTRA06Y`, the daily-transaction shape, which is byte for byte the transaction master's shape under different names."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT",
@@ -234,7 +234,7 @@
       "size": "1 record of 350 bytes (`README.md:74` describes it as low-values ending with `00000100`); the repository holds no ASCII copy of it",
       "writers": 0,
       "cls": "",
-      "what": "A one-record skeleton file whose purpose is to **make the transaction master's key space start somewhere**: `JOB-TRANFILE` copies it into the empty `TRANSACT` cluster with `REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` before the alternate index is built over it (`app/jcl/TRANFILE.jcl:67-74`). **Nothing writes it** - it is copied out rather than into - and it carries no business data, which is why its classification is empty; its real content is not established here because the only copy in the repository is a binary member under `app/data/EBCDIC` that this analysis did not open - recorded in [[ref|OG||document 10]]."
+      "what": "[[disp|Retain]] — `WAVE-B0`. A one-record skeleton file whose purpose is to **make the transaction master's key space start somewhere**: `JOB-TRANFILE` copies it into the empty `TRANSACT` cluster with `REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` before the alternate index is built over it (`app/jcl/TRANFILE.jcl:67-74`). **Nothing writes it** - it is copied out rather than into - and it carries no business data, which is why its classification is empty; its real content is not established here because the only copy in the repository is a binary member under `app/data/EBCDIC` that this analysis did not open - recorded in [[ref|OG||document 10]]."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS",
@@ -245,7 +245,7 @@
       "size": "350-byte fixed records with `KEYS(32 0)` - the card number then the transaction id - `RECORDSIZE(350 350)` and `CYL(1 5)` (`app/jcl/CREASTMT.JCL:29-39`); it is not in the catalog snapshot because the statement job creates it on every run",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The statement's own working master: `JOB-CREASTMT` deletes and redefines it, loads it from the sorted extract, and `PGM-CBSTM03B` reads it card by card to emit one statement per card (`app/jcl/CREASTMT.JCL:22-45`, `:83`). Its key is the pair `CARD-NUM` + `TRAN-ID` rather than the transaction id alone, so it is the transaction record **re-ordered, not copied** - which is why it has a layout of its own rather than sharing `R-CVTRA05Y`. **No program writes it**: the load is an `IDCAMS` `REPRO` and the sort before it. It exists only for the duration of a statement run."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The statement's own working master: `JOB-CREASTMT` deletes and redefines it, loads it from the sorted extract, and `PGM-CBSTM03B` reads it card by card to emit one statement per card (`app/jcl/CREASTMT.JCL:22-45`, `:83`). Its key is the pair `CARD-NUM` + `TRAN-ID` rather than the transaction id alone, so it is the transaction record **re-ordered, not copied** - which is why it has a layout of its own rather than sharing `R-CVTRA05Y`. **No program writes it**: the load is an `IDCAMS` `REPRO` and the sort before it. It exists only for the duration of a statement run."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRXFL.SEQ",
@@ -256,7 +256,7 @@
       "size": "328 bytes defined by the sort's `OUTREC` inside a 350-byte record, `DCB=(LRECL=350,BLKSIZE=3500,RECFM=FB)` (`app/jcl/CREASTMT.JCL:48-50`); the record count equals the transaction master's at the moment the statement runs",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "The intermediate between the transaction master and the statement's own cluster: a `DFSORT` step resequences the master into card-number-then-transaction-id order and writes it here, and the next step `REPRO`s it into `TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS` (`app/jcl/CREASTMT.JCL:29-44`). **No program writes it.** Its record definition is entirely control cards - `SORT FIELDS=(263,16,CH,A,1,16,CH,A)` and `OUTREC FIELDS=(1:263,16,17:1,262,279:279,50)` - so the statement's sort order and field placement are code that lives in `app/jcl` rather than in any COBOL program, and a rewrite has to read it there."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The intermediate between the transaction master and the statement's own cluster: a `DFSORT` step resequences the master into card-number-then-transaction-id order and writes it here, and the next step `REPRO`s it into `TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS` (`app/jcl/CREASTMT.JCL:29-44`). **No program writes it.** Its record definition is entirely control cards - `SORT FIELDS=(263,16,CH,A,1,16,CH,A)` and `OUTREC FIELDS=(1:263,16,17:1,262,279:279,50)` - so the statement's sort order and field placement are code that lives in `app/jcl` rather than in any COBOL program, and a rewrite has to read it there."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS",
@@ -267,7 +267,7 @@
       "size": "50-byte fixed records; `KEYLEN` 16, `AVGLRECL` 50 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(16 0) RECORDSIZE(50 50)` (`app/jcl/DISCGRP.jcl:36-49`); the record count is not established",
       "writers": 0,
       "cls": "",
-      "what": "The disclosure groups: for one account group, transaction type and transaction category, the interest rate that applies. It is **how the application decides what to charge**, since `PGM-CBACT04C` reads it to price every interest transaction it writes (`OPEN INPUT DISCGRP-FILE` at `app/cbl/CBACT04C.cbl:272`, the `DISCGRP` `DD` at `app/jcl/INTCALC.jcl:35-36`). No program writes it and no CICS file definition exposes it, so it is batch-only reference data maintained by loading a fresh file: `JOB-DISCGRP` copies `FIL-AWS.M2.CARDDEMO.DISCGRP.PS` into it with `REPRO`."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The disclosure groups: for one account group, transaction type and transaction category, the interest rate that applies. It is **how the application decides what to charge**, since `PGM-CBACT04C` reads it to price every interest transaction it writes (`OPEN INPUT DISCGRP-FILE` at `app/cbl/CBACT04C.cbl:272`, the `DISCGRP` `DD` at `app/jcl/INTCALC.jcl:35-36`). No program writes it and no CICS file definition exposes it, so it is batch-only reference data maintained by loading a fresh file: `JOB-DISCGRP` copies `FIL-AWS.M2.CARDDEMO.DISCGRP.PS` into it with `REPRO`."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.DISCGRP.PS",
@@ -278,7 +278,7 @@
       "size": "51 records of 50 characters in `app/data/ASCII/discgrp.txt`, 2,601 bytes, the repository copy of this data set; `FB` with `LRECL` 50 (`README.md:77`)",
       "writers": 0,
       "cls": "",
-      "what": "The upload image of the disclosure groups, copied into the VSAM cluster by `JOB-DISCGRP` with `REPRO INFILE(DISCGRP) OUTFILE(DISCVSAM)` (`app/jcl/DISCGRP.jcl:54-61`). **It is the one master fixture that holds more records than the others**: 51 against 50 in every account, card, customer and cross-reference file, and no duplicate 16-byte key among them, so the 51st is a real disclosure group rather than a repeated row. No source states how many groups the application should hold, so the count is reported as measured; the interest rates in it end in the same overpunch byte the amount fields do (`app/data/ASCII/discgrp.txt`)."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the disclosure groups, copied into the VSAM cluster by `JOB-DISCGRP` with `REPRO INFILE(DISCGRP) OUTFILE(DISCVSAM)` (`app/jcl/DISCGRP.jcl:54-61`). **It is the one master fixture that holds more records than the others**: 51 against 50 in every account, card, customer and cross-reference file, and no duplicate 16-byte key among them, so the 51st is a real disclosure group rather than a repeated row. No source states how many groups the application should hold, so the count is reported as measured; the interest rates in it end in the same overpunch byte the amount fields do (`app/data/ASCII/discgrp.txt`)."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS",
@@ -289,7 +289,7 @@
       "size": "60-byte fixed records; `KEYLEN` 6, `AVGLRECL` 60 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(6 0) RECORDSIZE(60 60)` (`app/jcl/TRANCATG.jcl:36-49`); the record count is not established",
       "writers": 0,
       "cls": "",
-      "what": "The transaction categories: a description for each transaction type and category pair, keyed on the six bytes of `TRAN-TYPE-CD` and `TRAN-CAT-CD`. It is **the reference table the transaction report needs and nothing else does**: `PGM-CBTRN03C` opens it to print a category description beside each transaction (`app/cbl/CBTRN03C.cbl:450`). No program writes it, no CICS file definition exposes it, and `JOB-TRANCATG` loads it from `FIL-AWS.M2.CARDDEMO.TRANCATG.PS`, so a transaction whose type and category are not in this file is a transaction the report cannot describe."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The transaction categories: a description for each transaction type and category pair, keyed on the six bytes of `TRAN-TYPE-CD` and `TRAN-CAT-CD`. It is **the reference table the transaction report needs and nothing else does**: `PGM-CBTRN03C` opens it to print a category description beside each transaction (`app/cbl/CBTRN03C.cbl:450`). No program writes it, no CICS file definition exposes it, and `JOB-TRANCATG` loads it from `FIL-AWS.M2.CARDDEMO.TRANCATG.PS`, so a transaction whose type and category are not in this file is a transaction the report cannot describe."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANCATG.PS",
@@ -300,7 +300,7 @@
       "size": "18 records of 60 characters in `app/data/ASCII/trancatg.txt`, 1,098 bytes, the repository copy of this data set; `FB` with `LRECL` 60 (`README.md:78`)",
       "writers": 0,
       "cls": "",
-      "what": "The upload image of the transaction categories, copied into the VSAM cluster by `JOB-TRANCATG` with `REPRO INFILE(TRANCATG) OUTFILE(TCATVSAM)` (`app/jcl/TRANCATG.jcl:54-61`). **Eighteen records is the whole vocabulary the application has**: every transaction the card network sends and every interest transaction the batch invents has to carry one of these type-and-category pairs for the report to describe it, which makes a short reference file a hard constraint on what can be posted."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the transaction categories, copied into the VSAM cluster by `JOB-TRANCATG` with `REPRO INFILE(TRANCATG) OUTFILE(TCATVSAM)` (`app/jcl/TRANCATG.jcl:54-61`). **Eighteen records is the whole vocabulary the application has**: every transaction the card network sends and every interest transaction the batch invents has to carry one of these type-and-category pairs for the report to describe it, which makes a short reference file a hard constraint on what can be posted."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS",
@@ -311,7 +311,7 @@
       "size": "60-byte fixed records; `KEYLEN` 2, `AVGLRECL` 60 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(2 0) RECORDSIZE(60 60)` (`app/jcl/TRANTYPE.jcl:36-49`); the record count is not established",
       "writers": 0,
       "cls": "",
-      "what": "The transaction types: a description for each two-character type code. **It is the smallest keyed store in the estate**, a two-byte key over 60-byte records, and it is read by `PGM-CBTRN03C` alone (`app/cbl/CBTRN03C.cbl:432`). No program writes it, no CICS file definition exposes it, and `JOB-TRANTYPE` loads it from `FIL-AWS.M2.CARDDEMO.TRANTYPE.PS`, so the seven types the application recognises are fixed by whichever file was last loaded rather than by any rule in the code."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The transaction types: a description for each two-character type code. **It is the smallest keyed store in the estate**, a two-byte key over 60-byte records, and it is read by `PGM-CBTRN03C` alone (`app/cbl/CBTRN03C.cbl:432`). No program writes it, no CICS file definition exposes it, and `JOB-TRANTYPE` loads it from `FIL-AWS.M2.CARDDEMO.TRANTYPE.PS`, so the seven types the application recognises are fixed by whichever file was last loaded rather than by any rule in the code."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANTYPE.PS",
@@ -322,7 +322,7 @@
       "size": "7 records of 60 characters in `app/data/ASCII/trantype.txt`, 427 bytes, the repository copy of this data set; `FB` with `LRECL` 60 (`README.md:79`)",
       "writers": 0,
       "cls": "",
-      "what": "The upload image of the transaction types, copied into the VSAM cluster by `JOB-TRANTYPE` with `REPRO INFILE(TRANTYPE) OUTFILE(TTYPVSAM)` (`app/jcl/TRANTYPE.jcl:54-61`). Seven records is the entire type vocabulary: a transaction whose type code is not one of them is posted by the batch - posting does not consult this file - and then printed by the report with no description, which is the sort of gap that only shows up in the output rather than in an error."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the transaction types, copied into the VSAM cluster by `JOB-TRANTYPE` with `REPRO INFILE(TRANTYPE) OUTFILE(TTYPVSAM)` (`app/jcl/TRANTYPE.jcl:54-61`). Seven records is the entire type vocabulary: a transaction whose type code is not one of them is posted by the batch - posting does not consult this file - and then printed by the report with no description, which is the sort of gap that only shows up in the output rather than in an error."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS",
@@ -333,7 +333,7 @@
       "size": "50-byte fixed records; `KEYLEN` 17, `AVGLRECL` 50 and `CISIZE` 18432 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(17 0) RECORDSIZE(50 50)` (`app/jcl/TCATBALF.jcl:36-49`); the record count is not established",
       "writers": 1,
       "cls": "financial",
-      "what": "The running balance for each account, transaction type and transaction category - the store that makes interest calculable, because interest is charged per category rather than per transaction. **`PGM-CBTRN02C` is the only program that changes it**: posting adds the transaction amount to the matching balance and creates the balance record when the account has never seen that category before (`OPEN I-O TCATBAL-FILE` at `app/cbl/CBTRN02C.cbl:329`, `WRITE` at `:510`, `REWRITE` at `:528`). `PGM-CBACT04C` reads it to price interest, and `JOB-TCATBALF` loads it once from `FIL-AWS.M2.CARDDEMO.TCATBALF.PS`."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The running balance for each account, transaction type and transaction category - the store that makes interest calculable, because interest is charged per category rather than per transaction. **`PGM-CBTRN02C` is the only program that changes it**: posting adds the transaction amount to the matching balance and creates the balance record when the account has never seen that category before (`OPEN I-O TCATBAL-FILE` at `app/cbl/CBTRN02C.cbl:329`, `WRITE` at `:510`, `REWRITE` at `:528`). `PGM-CBACT04C` reads it to price interest, and `JOB-TCATBALF` loads it once from `FIL-AWS.M2.CARDDEMO.TCATBALF.PS`."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.PS",
@@ -344,7 +344,7 @@
       "size": "50 records of 50 characters in `app/data/ASCII/tcatbal.txt`, 2,550 bytes, the repository copy of this data set; `FB` with `LRECL` 50 (`README.md:80`)",
       "writers": 0,
       "cls": "financial",
-      "what": "The upload image of the category balances, copied into the VSAM cluster by `JOB-TCATBALF` with `REPRO INFILE(TCATBAL) OUTFILE(TCATBALV)` (`app/jcl/TCATBALF.jcl:54-61`). It is a **snapshot of a derived quantity**, not a source of truth: every one of its 50 records is the sum of transactions the application itself posted, so a migration that starts from this file inherits a balance it cannot recompute unless it also takes the transactions behind it."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the category balances, copied into the VSAM cluster by `JOB-TCATBALF` with `REPRO INFILE(TCATBAL) OUTFILE(TCATBALV)` (`app/jcl/TCATBALF.jcl:54-61`). It is a **snapshot of a derived quantity**, not a source of truth: every one of its 50 records is the sum of transactions the application itself posted, so a migration that starts from this file inherits a balance it cannot recompute unless it also takes the transactions behind it."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.BKUP",
@@ -355,7 +355,7 @@
       "size": "50-byte-record generations, `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl:42-46`); 5 generations are catalogued (`app/catlg/LISTCAT.txt`)",
       "writers": 0,
       "cls": "financial",
-      "what": "The unloaded backup of the category balances, taken by `JOB-PRTCATBL` through the `REPROC` procedure immediately before it prints them (`app/jcl/PRTCATBL.jcl:29-39`). **No program writes it** - the write is an `IDCAMS` `REPRO` - and it exists so the printed report can be reproduced from a known copy rather than from a file that posting may change while the report runs. Its five generations are the only history of a balance the application otherwise overwrites in place."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The unloaded backup of the category balances, taken by `JOB-PRTCATBL` through the `REPROC` procedure immediately before it prints them (`app/jcl/PRTCATBL.jcl:29-39`). **No program writes it** - the write is an `IDCAMS` `REPRO` - and it exists so the printed report can be reproduced from a known copy rather than from a file that posting may change while the report runs. Its five generations are the only history of a balance the application otherwise overwrites in place."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS",
@@ -366,7 +366,7 @@
       "size": "80-byte fixed records; `KEYLEN` 8, `AVGLRECL` 80 and `CISIZE` 8192 in the catalog snapshot (`app/catlg/LISTCAT.txt`); `KEYS(8,0) RECORDSIZE(80,80) TRACKS(45,15) FREESPACE(10,15) CISZ(8192)` (`app/jcl/DUSRSECJ.jcl:64-73`)",
       "writers": 3,
       "cls": "PII, credential",
-      "what": "The user security file and **the store that decides whether anyone can work at all**: user id, first and last name, password and user type, the type being `A` for an administrator or `U` for everyone else. `PGM-COSGN00C` reads it to authenticate (`app/cbl/COSGN00C.cbl:211`) and every menu and administration screen reads it too; three programs change it - `PGM-COUSR01C` adds a user (`EXEC CICS WRITE` at `app/cbl/COUSR01C.cbl:240`), `PGM-COUSR02C` rewrites a password or a type (`:322`, `:360`) and `PGM-COUSR03C` deletes a user (`:307`). **The password is held in clear text in the record** (`SEC-USR-PWD PIC X(08)`, `app/cpy/CSUSR01Y.cpy:21`), which no source comments on and which a target must not carry forward."
+      "what": "[[disp|Rehost]] — `WAVE-B1`. The user security file and **the store that decides whether anyone can work at all**: user id, first and last name, password and user type, the type being `A` for an administrator or `U` for everyone else. `PGM-COSGN00C` reads it to authenticate (`app/cbl/COSGN00C.cbl:211`) and every menu and administration screen reads it too; three programs change it - `PGM-COUSR01C` adds a user (`EXEC CICS WRITE` at `app/cbl/COUSR01C.cbl:240`), `PGM-COUSR02C` rewrites a password or a type (`:322`, `:360`) and `PGM-COUSR03C` deletes a user (`:307`). **The password is held in clear text in the record** (`SEC-USR-PWD PIC X(08)`, `app/cpy/CSUSR01Y.cpy:21`), which no source comments on and which a target must not carry forward."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.USRSEC.PS",
@@ -377,7 +377,7 @@
       "size": "10 records of 57 characters written from an in-stream list into a file allocated `DCB=(LRECL=80,RECFM=FB,DSORG=PS)` (`app/jcl/DUSRSECJ.jcl:34-49`), so `IEBGENER` pads each to the 80-byte record; the repository holds no ASCII copy",
       "writers": 0,
       "cls": "PII, credential",
-      "what": "The intermediate the security file is built from: `JOB-DUSRSECJ` writes ten records here with `IEBGENER` from data held inline in the job - five `ADMIN` users and five `USER` users, each with a password the job prints in clear - then `REPRO`s it into the VSAM cluster. **Each line is 57 characters, exactly the five named fields of the record with the 23-byte `FILLER` absent**, so the file depends on `IEBGENER` padding it to 80 and would not load through a copy that did not (`app/jcl/DUSRSECJ.jcl:32-88`). **No program writes it**, and because the job deletes and rebuilds it on every run, any user an administrator added online is lost the next time the job runs. Its file is documented in `README.md:69` as coming from `DEFUSR01.jcl`, a member that does not exist; the member that holds the data is `DUSRSECJ.jcl`."
+      "what": "[[disp|Rehost]] — `WAVE-B1`. The intermediate the security file is built from: `JOB-DUSRSECJ` writes ten records here with `IEBGENER` from data held inline in the job - five `ADMIN` users and five `USER` users, each with a password the job prints in clear - then `REPRO`s it into the VSAM cluster. **Each line is 57 characters, exactly the five named fields of the record with the 23-byte `FILLER` absent**, so the file depends on `IEBGENER` padding it to 80 and would not load through a copy that did not (`app/jcl/DUSRSECJ.jcl:32-88`). **No program writes it**, and because the job deletes and rebuilds it on every run, any user an administrator added online is lost the next time the job runs. Its file is documented in `README.md:69` as coming from `DEFUSR01.jcl`, a member that does not exist; the member that holds the data is `DUSRSECJ.jcl`."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.SECURITY.PS",
@@ -388,7 +388,7 @@
       "size": "not established: the catalog snapshot records its existence and nothing records its format, its record length or its record count",
       "writers": 0,
       "cls": "",
-      "what": "A sequential data set that **exists in the catalog and is named by nothing else in the checkout**: no `DD` statement in `app/jcl` or `app/proc` allocates it, no program opens it, `README.md` does not list it in its data set table, and it has no copybook. It is recorded rather than omitted because a migration that takes the catalog as its inventory will meet it, and it is left with no classification and no fields because nothing establishes what it holds - guessing `PII` from its name would be exactly the kind of inference this document refuses. The single mention is `app/catlg/LISTCAT.txt`; the question is in [[ref|OG||document 10]]."
+      "what": "[[disp|Rehost]] — `WAVE-B1`. A sequential data set that **exists in the catalog and is named by nothing else in the checkout**: no `DD` statement in `app/jcl` or `app/proc` allocates it, no program opens it, `README.md` does not list it in its data set table, and it has no copybook. It is recorded rather than omitted because a migration that takes the catalog as its inventory will meet it, and it is left with no classification and no fields because nothing establishes what it holds - guessing `PII` from its name would be exactly the kind of inference this document refuses. The single mention is `app/catlg/LISTCAT.txt`; the question is in [[ref|OG||document 10]]."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.DATEPARM",
@@ -399,7 +399,7 @@
       "size": "80-byte records, one record (`FD FD-DATEPARM-REC PIC X(80)`, `app/cbl/CBTRN03C.cbl:87-88`); the catalog snapshot holds it as a single catalogued data set with no generations",
       "writers": 0,
       "cls": "",
-      "what": "The parameters the transaction report runs to: **a start date and an end date, and nothing else that the code reads**. `PGM-CBTRN03C` opens it, reads one record and moves the two dates into the report header (`0500-DATEPARM-OPEN` at `app/cbl/CBTRN03C.cbl:466`, `0550-DATEPARM-READ` at `:221`, `MOVE WS-START-DATE TO REPT-START-DATE` at `:277`); the record is declared as `WS-START-DATE X(10)`, a one-byte gap and `WS-END-DATE X(10)` inside the 80-byte record (`:122-125`). **No program and no job writes it**, so its content is set by hand before a run, and the sort in `JOB-TRANREPT` filters on date literals of its own (`app/proc/TRANREPT.prc:41-42`) rather than on what this file holds."
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The parameters the transaction report runs to: **a start date and an end date, and nothing else that the code reads**. `PGM-CBTRN03C` opens it, reads one record and moves the two dates into the report header (`0500-DATEPARM-OPEN` at `app/cbl/CBTRN03C.cbl:466`, `0550-DATEPARM-READ` at `:221`, `MOVE WS-START-DATE TO REPT-START-DATE` at `:277`); the record is declared as `WS-START-DATE X(10)`, a one-byte gap and `WS-END-DATE X(10)` inside the 80-byte record (`:122-125`). **No program and no job writes it**, so its content is set by hand before a run, and the sort in `JOB-TRANREPT` filters on date literals of its own (`app/proc/TRANREPT.prc:41-42`) rather than on what this file holds."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.REPT",
@@ -410,7 +410,7 @@
       "size": "40-byte records, `DCB=(LRECL=40,RECFM=FB,BLKSIZE=0)` (`app/jcl/PRTCATBL.jcl:59-63`); the repository holds no copy of it",
       "writers": 0,
       "cls": "financial",
-      "what": "The printed category-balance report: a `DFSORT` step reformats each 50-byte balance record into a 40-byte line - account id, type, category, the balance edited to nine digits with two decimal places, and blank padding - and writes it here (`app/jcl/PRTCATBL.jcl:43-63`). **No program writes it**, and no copybook describes it: its field list is the `SYMNAMES` and `OUTREC` control cards alone (`:46-56`), which is why the report's format is a fact about the JCL rather than about any COBOL in the estate. The job deletes the data set before writing it (`:21-25`), so it holds one run's output."
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The printed category-balance report: a `DFSORT` step reformats each 50-byte balance record into a 40-byte line - account id, type, category, the balance edited to nine digits with two decimal places, and blank padding - and writes it here (`app/jcl/PRTCATBL.jcl:43-63`). **No program writes it**, and no copybook describes it: its field list is the `SYMNAMES` and `OUTREC` control cards alone (`:46-56`), which is why the report's format is a fact about the JCL rather than about any COBOL in the estate. The job deletes the data set before writing it (`:21-25`), so it holds one run's output."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANREPT",
@@ -421,7 +421,7 @@
       "size": "133-byte print lines, the length of `FD FD-REPTFILE-REC PIC X(133)` (`app/cbl/CBTRN03C.cbl:84-85`); **the generation limit is stated twice and differently** - `LIMIT(5) SCRATCH` in `app/jcl/DEFGDGB.jcl:36-40` and `LIMIT(10)` in `app/jcl/REPTFILE.jcl:25-29`; 5 generations are catalogued (`app/catlg/LISTCAT.txt`)",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "The transaction detail report the business asks for: `PGM-CBTRN03C` opens it as output and writes one 133-byte line per detail row, total line and page break (`OPEN OUTPUT REPORT-FILE` at `app/cbl/CBTRN03C.cbl:396`, `WRITE FD-REPTFILE-REC` at `:345`), and the print lines it writes are shaped by the `CVTRA07Y` report copybook that `app/cpy` holds. It is produced by `JOB-TRANREPT` from the batch side and by the same program when a user asks for a report from the transaction-report screen, which submits the job itself. **The two definitions of its generation limit disagree, and the catalog matches neither**: five generations are held where one member says five and another says ten."
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The transaction detail report the business asks for: `PGM-CBTRN03C` opens it as output and writes one 133-byte line per detail row, total line and page break (`OPEN OUTPUT REPORT-FILE` at `app/cbl/CBTRN03C.cbl:396`, `WRITE FD-REPTFILE-REC` at `:345`), and the print lines it writes are shaped by the `CVTRA07Y` report copybook that `app/cpy` holds. It is produced by `JOB-TRANREPT` from the batch side and by the same program when a user asks for a report from the transaction-report screen, which submits the job itself. **The two definitions of its generation limit disagree, and the catalog matches neither**: five generations are held where one member says five and another says ten."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.STATEMNT.PS",
@@ -432,7 +432,7 @@
       "size": "80-byte records, `DCB=(LRECL=80,BLKSIZE=8000,RECFM=FB)` (`app/jcl/CREASTMT.JCL:87-91`), the length of `FD FD-STMTFILE-REC PIC X(80)` (`app/cbl/CBSTM03A.CBL:44-45`); the record count depends on how many cards the cross-reference holds",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "The customer statement in plain text, written line by line by `PGM-CBSTM03A` for every card in the cross-reference file (`OPEN OUTPUT STMT-FILE HTML-FILE` at `app/cbl/CBSTM03A.CBL:293`, `WRITE FD-STMTFILE-REC` throughout `:435-721`). **It is the estate's principal outbound artifact and nothing in the application delivers it**: `JOB-CREASTMT` writes it and the checkout holds no step that prints, mails or transmits it, so whatever collects it is outside the application and unnamed. The job deletes it before each run (`:49-58`), so it holds one run's statements and no history."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The customer statement in plain text, written line by line by `PGM-CBSTM03A` for every card in the cross-reference file (`OPEN OUTPUT STMT-FILE HTML-FILE` at `app/cbl/CBSTM03A.CBL:293`, `WRITE FD-STMTFILE-REC` throughout `:435-721`). **It is the estate's principal outbound artifact and nothing in the application delivers it**: `JOB-CREASTMT` writes it and the checkout holds no step that prints, mails or transmits it, so whatever collects it is outside the application and unnamed. The job deletes it before each run (`:49-58`), so it holds one run's statements and no history."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.STATEMNT.HTML",
@@ -443,7 +443,7 @@
       "size": "100-byte records, `DCB=(LRECL=100,BLKSIZE=800,RECFM=FB)` (`app/jcl/CREASTMT.JCL:92-96`), the length of `FD FD-HTMLFILE-REC PIC X(100)` (`app/cbl/CBSTM03A.CBL:46-47`)",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "The same customer statement again, as HTML, written by the same program in the same pass: `PGM-CBSTM03A` keeps both files open and writes each line twice, once as text and once as markup (`WRITE FD-HTMLFILE-REC` at `app/cbl/CBSTM03A.CBL:440-452`, `:509-511`). **Two renderings of one statement is a requirement the target has to keep deliberately**, because a channel that takes only the HTML output and a channel that takes only the text output must not disagree; nothing in the code derives one from the other, they are written side by side from the same in-memory lines."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The same customer statement again, as HTML, written by the same program in the same pass: `PGM-CBSTM03A` keeps both files open and writes each line twice, once as text and once as markup (`WRITE FD-HTMLFILE-REC` at `app/cbl/CBSTM03A.CBL:440-452`, `:509-511`). **Two renderings of one statement is a requirement the target has to keep deliberately**, because a channel that takes only the HTML output and a channel that takes only the text output must not disagree; nothing in the code derives one from the other, they are written side by side from the same in-memory lines."
     }
   ],
   "layouts": {

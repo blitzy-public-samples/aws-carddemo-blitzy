@@ -1,0 +1,315 @@
+{
+  "informs": "What happens to the code and the data of each wave, how old and new run side by side while it happens, how the data is converted, and how to get back out — the execution half of the move order document 7 sets.",
+  "intro": [
+    "This document disposes of the five waves [[ref|7|recommended_wave_sequence|document 7]] fixes. It defines no identifier of its own: every `WAVE-Bn`, `CLU-nn`, `SEAM-nn`, `IFC-nn`, `TS-nn`, `JOB-`, `PGM-`, `TXN-`, `MAP-`, `TBL-` and `FIL-` it names is defined in document 7, 2, 9, 4, 5 or 3, and this document only says what becomes of it. The one exception is the risk tag in the last section — `R-01` to `R-09` are local labels, defined here and nowhere else, because no other document in the set holds a risk register.",
+    "Its one act on another file is the write-back. **Each unit's disposition now stands on the row that defines it**: a `[[disp|…]]` badge prefixes all 39 store rows of [[ref|3|data_stores|document 3]], every job and batch-program row of [[ref|4|workflows|document 4]] and every transaction item of [[ref|5|workflows|document 5]] — 96 rows covering the 130 units those three documents define; the 131st, the date routine `PGM-CSUTLDTC`, is defined by document 1 and is disposed of in the `WAVE-B1` row below. A reader who arrives at a unit's definition therefore sees its fate without opening this document, and this document does not restate the unit's facts: it says what will happen to them.",
+    "What the reader gets, wave by wave: the pattern the move uses, how the old and the new coexist while it runs, and how to get back out; the bridges that make coexistence possible and the point at which each is retired; the conversion hazards in the data; the go/no-go inputs and the rollback for each wave; and the risks the sources themselves evidence. **Nothing here carries a date, a duration, a blackout window, a cost or a staffing estimate.** No source in the checkout holds one — there is no scheduler definition, no run book and no run history — so a value that would need one is left to a gap in [[ref|OG||document 10]] rather than invented."
+  ],
+  "sections": {
+    "summary": {
+      "text": "CardDemo leaves the mainframe in **five waves, and only the last one moves money**. `WAVE-B0` settles the definitions and rebuilds the load path in place; `WAVE-B1` lifts sign-on, the menus and user administration off, with the shared date routine reimplemented behind them; `WAVE-B2` turns the read side into the comparison evidence every later cutover is judged on; `WAVE-B3` takes the card cluster, and with it the estate's PCI scope, behind a read bridge; `WAVE-B4` moves the ten programs of capture, posting, interest and account maintenance. **The order is back-loaded on purpose**: `10,098` of the `19,254` lines of COBOL and every store that money is written to sit in `WAVE-B4`, so nothing risky moves until the earlier waves can be proved against the store the business already uses.",
+      "kpis": [
+        {
+          "value": "5",
+          "label": "waves, in the dependency order document 7 fixes",
+          "tone": "ok"
+        },
+        {
+          "value": "131",
+          "label": "units disposed of: 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps"
+        },
+        {
+          "value": "96",
+          "label": "rows in documents 3, 4 and 5 that now carry a `[[disp|…]]` badge",
+          "tone": "ok"
+        },
+        {
+          "value": "52%",
+          "label": "of the COBOL (`10,098` of `19,254` lines) moves in the last wave",
+          "tone": "hi"
+        },
+        {
+          "value": "7",
+          "label": "bridges, each with the point at which it is retired"
+        },
+        {
+          "value": "7",
+          "label": "conversion hazards recorded, one of which (packed decimal) does not arise",
+          "tone": "md"
+        },
+        {
+          "value": "0",
+          "label": "dates, durations, windows or staffing estimates, because no source holds one",
+          "tone": "hi"
+        }
+      ],
+      "list": [
+        "**No unit changes hands until its evidence exists.** A `Retire` disposition takes effect only once the `TS-` suite that covers the unit passes against the target, which is why the retire half of `WAVE-B2` follows its comparison instead of leading it.",
+        "**The balance gets one owner before any of its clusters leaves.** `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` has four writers spread over three clusters (`app/cbl/COACTUPC.cbl:4066`, `app/cbl/COBIL00C.cbl:379`, `app/cbl/CBTRN02C.cbl:554` and `app/cbl/CBACT04C.cbl:356`), so `CLU-01`, `CLU-03` and `CLU-04` share one wave and one bridge.",
+        "**Every back-out names the artifact it restores** — a member that deletes and redefines its own object, a cluster rebuilt from its extract, a generation that still exists. A back-out that cannot name one is a hope, not a plan.",
+        "**The first wave is a cleanup, not a move.** `WAVE-B0` changes no program and no screen: it retires the objects nothing reads and settles the three places where the sources contradict each other.",
+        "**Where the checkout cannot answer, the answer is a gap.** The missing program behind `TXN-CDV1`, the absent scheduler definition, the unparsed EBCDIC fixtures and the anonymised catalog are carried in [[ref|OG||document 10]], not smoothed over here."
+      ]
+    },
+    "transition_strategy": {
+      "text": "The disposition of each wave is the one document 7 set in its wave table, repeated here unchanged and matched to the badges written onto the unit rows. The pattern, the coexistence story and the back-out are derived from what the sources make possible: the member that can be re-run, the cluster that can be rebuilt, the object that still exists after the wave. **Every back-out below names what it restores and where the source puts it**, because an instruction that cannot be executed from the checkout is not a rollback. **The evidence tags are declared once, here: every pattern, coexistence story and back-out below is `Inferred`, because each is derived from the members, stores and limits the sources name, while every fact one of them cites — a `LIMIT(5)`, a deleted cluster, a line number — is `Observed` in the file the citation names.**",
+      "table": [
+        {
+          "wave": "`WAVE-B0`",
+          "disposition": "[[disp|Retain]], [[disp|Retire]]",
+          "pattern": "Clean up in place: no program and no screen moves. Sixteen of the wave's seventeen jobs stay on the mainframe exactly as they run today (`Retain`) and the two objects nothing reads are switched off (`Retire`).",
+          "how_old_and_new_coexist": "Nothing coexists, because nothing leaves. The wave's effect is that the data estate becomes well defined before any later wave reads it: `JOB-TRANIDX` defines the transaction alternate index and its path (`app/jcl/TRANIDX.jcl:25-44`) and `JOB-DEFGDGB` defines the seven generation bases the later waves write into (`app/jcl/DEFGDGB.jcl:24-58`). `JOB-DEFCUST` is the object that does not belong: it deletes `AWS.CCDA.CUSTDATA.CLUSTER` and defines `AWS.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:25`, `:35`), so it leaves behind the cluster it was meant to replace, and both it and `TBL-AWS.CUSTDATA.CLUSTER` are `Retire`.",
+          "back_out": "Revert the member, because every job in the wave is idempotent by construction: each one deletes its object and defines it again in the same member — `JOB-ACCTFILE` deletes and redefines `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and then repros the extract into it (`app/jcl/ACCTFILE.jcl:22-61`) — so re-running the previous version restores the previous definition. The retired cluster needs no back-out at all: nothing in the estate reads it."
+        },
+        {
+          "wave": "`WAVE-B1`",
+          "disposition": "[[disp|Rehost]], [[disp|Replace]]",
+          "pattern": "Strangler by session, one entry point at a time. The seven sign-on, menu and user-administration screens are lifted and recompiled unchanged (`Rehost`, `CLU-05`), while the shared layer behind them is reimplemented (`Replace`, `CLU-09`) — document 7's own seam row says the date routine is reimplemented once in the target rather than carried across (`SEAM-09`).",
+          "how_old_and_new_coexist": "The mainframe keeps the dispatcher and the `COMMAREA` contract until the target carries both. Every online program leaves through `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` and `COPY COCOM01Y` is in all 17 of them, so the two sides coexist through two bridges: one answers the `USRSEC` read for the mainframe sign-on, the other reproduces the transfer for the screens that have not moved (`SEAM-08`). The security data itself needs no extract — `JOB-DUSRSECJ` builds the file from ten records held inside the JCL member (`app/jcl/DUSRSECJ.jcl:32-44`).",
+          "back_out": "Switch the bridges off and leave the session on the mainframe. `USRSEC` is rebuilt from the same inline records by re-running `JOB-DUSRSECJ` (`app/jcl/DUSRSECJ.jcl:32-44`), and `TXN-CC00` on `MAP-COSGN00` resumes as the only entry point. No other cluster has moved and no store of another cluster was written, so nothing else has to be put back."
+        },
+        {
+          "wave": "`WAVE-B2`",
+          "disposition": "[[disp|Refactor]], [[disp|Retire]]",
+          "pattern": "Compare, then retire the readers. The two report programs are refactored to run against the store the business now uses, and the five superseded readers are switched off only after their captures are taken.",
+          "how_old_and_new_coexist": "The report is the evidence. `JOB-TRANREPT` and `JOB-PRTCATBL` run on both sides over the same input and are compared line for line, and only then are `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` with their four listing programs and `PGM-CBTRN01C` retired — the four listing jobs superseded by any target query on the same master, `PGM-CBTRN01C` by nothing at all, since no job in the estate runs it. Until that comparison passes the mainframe reports keep running, and a target report request still has to write JCL to the `JOBS` transient data queue that `TXN-CR00` writes, because that is how the report is submitted (`app/cbl/CORPT00C.cbl:517`, `IFC-25`).",
+          "back_out": "Re-run the mainframe report against the mainframe stores, which is always possible because both report jobs read only: `JOB-TRANREPT` writes a fresh `TRANREPT` generation (`FIL-AWS.M2.CARDDEMO.TRANREPT`) and `JOB-PRTCATBL` deletes and rewrites its own report base before it reads anything (`app/jcl/PRTCATBL.jcl:21-29`, `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`). **The point of no return is retiring the four listing jobs and `PGM-CBTRN01C`**: before that the comparison can be repeated, after it the estate has no cross-master check at all."
+        },
+        {
+          "wave": "`WAVE-B3`",
+          "disposition": "[[disp|Refactor]]",
+          "pattern": "Strangler by store behind a read bridge. Four card-side stores leave with three screens and four transactions, and the rest of the estate keeps reaching them through a lookup service (`SEAM-03`).",
+          "how_old_and_new_coexist": "Three of `CLU-03`'s five programs and two of `CLU-04`'s read the card cross reference before they will move money or write a transaction — `PGM-COTRN02C`, `PGM-CBTRN02C`, `PGM-COBIL00C`, `PGM-CBACT04C` and `PGM-CBSTM03B` — so the account-to-card lookup over `CARDXREF` and its alternate-index path must answer for the mainframe while the card cluster is on the target. One transaction cannot be assessed at all: `TXN-CDV1` is bound to a program `COCRDSEC` that the CSD defines (`app/csd/CARDDEMO.CSD:211-218`, `:388-398`) and that no member of `app/cbl` holds, so it moves on its name alone and the question is recorded as a gap.",
+          "back_out": "Rebuild the two card clusters from their extracts and point the lookup back. `JOB-CARDFILE` deletes and redefines `CARDDAT` and `CARDAIX` and repros `AWS.M2.CARDDEMO.CARDDATA.PS` into them, closing and reopening the two files inside its own run (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`), and `JOB-XREFFILE` does the same for `CARDXREF` and its path — so the back-out is a rerun rather than a restore. **The point of no return is retiring the validation in `PGM-COCRDUPC`**: 1,560 lines and 282 decision points that the target screen has to reproduce before the card screens can be judged equivalent."
+        },
+        {
+          "wave": "`WAVE-B4`",
+          "disposition": "[[disp|Refactor]]",
+          "pattern": "One owner for the balance, then parallel-run. The three balance-writing clusters move together behind an account service (`SEAM-01`) and the mainframe keeps posting until the target's numbers match over a full cycle.",
+          "how_old_and_new_coexist": "Old and new cannot both write the account master, because it has four writers across three clusters (`app/cbl/COACTUPC.cbl:4066`, `app/cbl/COBIL00C.cbl:379`, `app/cbl/CBTRN02C.cbl:554`, `app/cbl/CBACT04C.cbl:356`), so the account service takes a payment, a posting adjustment and an interest accrual as operations while the mainframe stays the only writer, and a target cluster takes one operation at a time. The category balance is the second contract: posting updates it in `2700-UPDATE-TCATBAL` (`app/cbl/CBTRN02C.cbl:467`) and interest reads it a cycle later, so both ends of that contract move in this wave or neither does.",
+          "back_out": "Restore the two masters and replay the cycle. The account cluster is rebuilt from `AWS.M2.CARDDEMO.ACCTDATA.PS` by re-running `JOB-ACCTFILE`, which deletes and redefines the cluster before reproing the extract into it (`app/jcl/ACCTFILE.jcl:22-61`); the transaction master is restored from the newest of the five generations `JOB-TRANBKP` writes into `TRANSACT.BKUP` (`LIMIT(5)`, `app/jcl/DEFGDGB.jcl:24-29`) and reloaded by `JOB-COMBTRAN`; the reject generation is disposable and is rewritten by the rerun of `JOB-POSTTRAN`. **The point of no return is retiring `PGM-CBTRN02C`**: from that moment the only implementation of the posting rule is the target's, and there is nothing left to compare against."
+        }
+      ],
+      "principles_steps": [
+        "Settle the three defects `WAVE-B0` inherits before anything else moves: which member owns the transaction alternate index, since `JOB-TRANFILE` defines it at `app/jcl/TRANFILE.jcl:82-110` and `JOB-TRANIDX` defines it again at `app/jcl/TRANIDX.jcl:25-54`; what the report generation limit is, `LIMIT(5)` at `app/jcl/DEFGDGB.jcl:36-40` against `LIMIT(10)` at `app/jcl/REPTFILE.jcl:25-29`; and that `JOB-DALYREJS` must have defined the reject generation before `JOB-POSTTRAN` writes `(+1)` into it (`app/jcl/POSTTRAN.jcl:34-38`), which neither run order in `README.md` says.",
+        "Freeze the captures first. `TS-01` records what each batch program writes for fixed input before any program is recompiled, because after the first rebuild there is no untouched system to compare against.",
+        "Move in the dependency order document 7 fixes, and do not open a wave until the one before it has passed its go/no-go inputs — the comparison `WAVE-B2` produces is what every later cutover is judged on.",
+        "Give each store one writer before the cluster that owns it leaves, and let the bridge be that writer while both sides are live. No wave in this plan relies on two systems writing the same record.",
+        "Write each unit's disposition back where the unit is defined, which is what the badges on documents 3, 4 and 5 now do, so the plan cannot drift away from the rows it describes without the drift being visible on those rows.",
+        "Carry every unestablished value into the gap register rather than into the plan. No budget, calendar or staffing figure appears in this document because no source holds one, and a conversion detail the checkout cannot settle is a gap rather than an assumption."
+      ]
+    },
+    "bridges_and_coexistence": {
+      "text": "A bridge exists only while two systems both need the same answer, and each one below names the units it stands between and the point at which it is retired. **Seven are needed**, five of them for the length of a single wave; the two that outlive their wave — the navigation bridge and the transaction-master lifecycle — last until the last online cluster and the transaction store have both left.",
+      "table": [
+        {
+          "bridge": "Account service on the mainframe (`SEAM-01`)",
+          "used_by": "`WAVE-B4`",
+          "what_it_does": "Takes a payment, a posting adjustment and an interest accrual as operations against the account master, so `CLU-01`, `CLU-03` and `CLU-04` can leave one operation at a time without two writers. It stands between `PGM-COACTUPC`, `PGM-COBIL00C`, `PGM-CBTRN02C` and `PGM-CBACT04C` and the record all four rewrite.",
+          "retired_when": "`WAVE-B4` closes, when the last of the three clusters writes through the target's own store",
+          "risk": "Double posting while both sides can take a payment; the mitigation is a posting key plus the daily count `TS-04` reconciles, and the trigger to stop is a single duplicate."
+        },
+        {
+          "bridge": "Account-to-card lookup over `CARDXREF` and its alternate-index path (`SEAM-03`)",
+          "used_by": "`WAVE-B3`, and `WAVE-B4` for as long as posting runs on the mainframe",
+          "what_it_does": "Answers the account-to-card and card-to-account read that `PGM-COTRN02C`, `PGM-CBTRN02C`, `PGM-COBIL00C`, `PGM-CBACT04C` and `PGM-CBSTM03B` make before they will move money or write a transaction. It stands between `CLU-02` and those five programs.",
+          "retired_when": "The last of `CLU-03` and `CLU-04` stops reading the cross reference",
+          "risk": "Latency on the payment path rather than a double write, because all eight links across the seam are read-only. A lookup that answers for one of the two paths and not the other is the failure to watch for."
+        },
+        {
+          "bridge": "Identity bridge for the `USRSEC` sign-on read",
+          "used_by": "`WAVE-B1`",
+          "what_it_does": "Answers the read `PGM-COSGN00C` makes against `USRSEC` (`app/cbl/COSGN00C.cbl:212`, the name resolved through `WS-USRSEC-FILE` at `:39`) while `CLU-01`, `CLU-02`, `CLU-03` and `CLU-08` are still on the mainframe. It stands between `CLU-05` and the sign-on program.",
+          "retired_when": "`WAVE-B1` closes, because the target identity store then answers the read itself",
+          "risk": "A user type the target cannot carry: `PGM-COSGN00C` sends type `A` to the administration menu and everyone else to the operator menu (`app/cbl/COSGN00C.cbl:231`, `:236`), so the identity source has to hold the type and not only the credential."
+        },
+        {
+          "bridge": "Navigation bridge reproducing the `XCTL` dispatcher (`SEAM-08`)",
+          "used_by": "`WAVE-B1` onwards, while any online cluster is still on the mainframe",
+          "what_it_does": "Reproduces `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` and the `CARDDEMO-COMMAREA` that `COPY COCOM01Y` declares, so a screen on one side can hand the session to a screen on the other. It stands between `CLU-05` and the four online clusters it dispatches to.",
+          "retired_when": "`WAVE-B4` closes and the last online cluster has left",
+          "risk": "The `COMMAREA` is the session contract and its size is the caller's, so a target that assumes a fixed structure truncates or over-reads it; 16 of the estate's 25 `XCTL` commands also name their target in working storage, so the bridge has to follow a data name and not a literal."
+        },
+        {
+          "bridge": "Report query against the target store (`SEAM-04`)",
+          "used_by": "`WAVE-B2`",
+          "what_it_does": "Runs the queries of `JOB-TRANREPT` and `JOB-PRTCATBL` against the store the business now uses, so the comparison that judges every later wave is made against the target and not against a replica. It stands between `CLU-08` and the five clusters whose masters it reads.",
+          "retired_when": "`WAVE-B2` closes, when the mainframe report jobs and the four listing jobs are retired",
+          "risk": "Comparing two different answers: a report run against a replica proves nothing about the target, which is why the seam is wrapped only after the stores it reads have an owner."
+        },
+        {
+          "bridge": "Transaction-master lifecycle as one idempotent operation (`SEAM-02`)",
+          "used_by": "`WAVE-B0`, and every cycle until `WAVE-B4` closes",
+          "what_it_does": "Turns the unload, delete, redefine, index rebuild and reload that `JOB-TRANBKP` and `JOB-COMBTRAN` perform across five steps into one operation, and adds the rebuild that is missing today: `JOB-TRANBKP` deletes `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` and `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` (`app/jcl/TRANBKP.jcl:40`, `:43`) and redefines only the base cluster at `:54`, so the alternate index is gone after the first cycle. It stands between `CLU-06` and the four clusters that write the transaction master.",
+          "retired_when": "`WAVE-B4` closes and the target owns the transaction store",
+          "risk": "Every path over the transaction master is broken between the delete and the next run of `JOB-TRANIDX` or `JOB-TRANFILE`, so a rehearsal that does not rebuild the index measures a system the estate never runs."
+        },
+        {
+          "bridge": "Availability contract in place of the console handshake (`SEAM-07`)",
+          "used_by": "`WAVE-B0`, and every cycle until the stores stop being shared",
+          "what_it_does": "Replaces the five `CEMT SET FIL(...) CLO` and `OPE` commands that `JOB-CLOSEFIL` and `JOB-OPENFIL` issue (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) with an availability contract the scheduler honours. It stands between `CLU-06` and the three online clusters that share those five files, and it is the estate's only concurrency control (`IFC-26`).",
+          "retired_when": "The last online cluster stops sharing a file with a batch job",
+          "risk": "Nothing reads the result of the commands — the `SDSF` step ends on the condition code of the command interface, not of the `CEMT` — so a target bridge cannot know the file was actually closed. `CARDDAT` and `CARDAIX` are not in the pair at all: `JOB-CARDFILE` closes and reopens those two itself (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`)."
+        }
+      ],
+      "coexistence_rules_list": [
+        "**One writer per store at a time.** A store has either a mainframe writer or a target writer and never both; where a bridge fronts it, the bridge is the single writer and the mainframe becomes a caller.",
+        "**No unit is switched off before its evidence exists**, and a `Retire` that removes the last implementation of a rule needs an SME's agreement as well as a passing suite.",
+        "**A generation base has one definition.** Each GDG base is defined in one member with one limit; the second definition of the report base with a different limit is a defect to settle, not a choice to make twice.",
+        "**Batch keeps the window until the target has an availability contract.** The close-and-open pair stays in the run order for as long as any CICS region shares a file with a batch job.",
+        "**Data moves forwards only.** Once a store is converted the mainframe copy is a backup and not a second source of truth: a reconciliation compares the two, it never merges them."
+      ]
+    },
+    "data_migration": {
+      "table": [
+        {
+          "data": "The nine fixed-width master and reference extracts — `acctdata.txt`, `carddata.txt`, `custdata.txt`, `cardxref.txt`, `dailytran.txt`, `discgrp.txt`, `tcatbal.txt`, `trancatg.txt` and `trantype.txt` under `app/data/ASCII`",
+          "conversion_issues": "**EBCDIC to ASCII is the first hazard and the sources only half answer it.** The nine fixtures are the ASCII reference copies of the twelve binary members under `app/data/EBCDIC`, and those members are unparsed, so **whether the ASCII copy carries the same content is not established** — it is a gap. The two sets do not even agree on names: the EBCDIC folder holds `AWS.M2.CARDDEMO.ACCDATA.PS`, misspelling the `ACCTDATA.PS` that `JOB-ACCTFILE` reads (`app/jcl/ACCTFILE.jcl:22-61`). **`cardxref.txt` is 36 characters wide against a 50-byte record**: `CARD-XREF-RECORD` is `X(16)`, `9(09)`, `9(11)` and `X(14)` (`app/cpy/CVACT03Y.cpy:4-8`) and `README.md:73` declares the data set `FB` at `LRECL` 50, so a load built from the fixture has to pad 14 bytes per record — the EBCDIC member is 2,500 bytes for 50 records, which is 50 bytes each, so the binary copy is the full record and the ASCII one is not. **No packed decimal reaches any store**: `COMP-3` appears only in working storage (`app/cbl/CBTRN03C.cbl:131`, `app/cbl/CBSTM03A.CBL:64`, `app/cbl/COACTUPC.cbl:62`) and in no copybook of `app/cpy`, so the effort belongs on the zoned-decimal sign overpunch and the fixed widths instead of on packed fields.",
+          "wave": "`WAVE-B0`",
+          "approach": "Load through the target's own loader with a per-record check rather than by `IDCAMS REPRO`: the current path deletes the cluster, redefines it and copies records in with no validation beyond the key (`app/jcl/ACCTFILE.jcl:22-61`), so a corrupt extract reaches every later wave silently. Reconcile each load by count, by key order and by the sum of its amount fields (`TS-03`), and check `LRECL` at the boundary (`TS-06`)."
+        },
+        {
+          "data": "The account and customer masters — `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`",
+          "conversion_issues": "**The customer record is declared twice.** `CUSTOMER-RECORD` is declared by `app/cpy/CUSTREC.cpy:4` and again by `app/cpy/CVCUS01Y.cpy:4`, both 500 bytes, and the two differ in the name of the date-of-birth field — `CUST-DOB-YYYYMMDD` at `CUSTREC.cpy:19` against `CUST-DOB-YYYY-MM-DD` at `CVCUS01Y.cpy:19` — so a conversion keyed on names has two answers while one keyed on positions has one. The account amounts are zoned decimals with the sign overpunched into the last digit and the record is 300 bytes of fixed width ending in a 178-byte `FILLER`, so a conversion that drops the filler shortens every record and changes what the next `REPRO` produces.",
+          "wave": "`WAVE-B4`",
+          "approach": "Bulk load at the wave and then apply deltas from the last cycle, converting from `CVCUS01Y` as the authoritative member because `README.md:72` names it as the data set's layout. Reconcile by count, by the sum of the account balance and by sample, and re-run one customer's statement as the check a person can read (`TS-05`)."
+        },
+        {
+          "data": "The card master and the card cross reference with their two alternate-index paths — `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`",
+          "conversion_issues": "**This is the PCI boundary and the conversion crosses it.** The card master holds the CVV and the embossed name and is classified `PCI, PII` in [[ref|3|data_stores|document 3]], so masked test data cannot be checked against the screens and unmasked data cannot leave the boundary: the conversion needs a decision about which side of it the target keeps. **The two paths are derived objects, not data** — each is a path over an alternate index, rebuilt from its base cluster — so loading them as tables would store the card data twice outside any path the application controls. `CARDAIX` is also closed and reopened only inside `JOB-CARDFILE` (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`), not by the window's close-and-open pair, so a conversion that reuses that pair leaves the index open to the region.",
+          "wave": "`WAVE-B3`",
+          "approach": "Convert the two base clusters and rebuild both indexes in the target from the converted data, carrying the key order and key length from the `DEFINE` statements rather than from the copybook field order. Reconcile by count and by a sampled join across the cross reference and the account master, then walk one card through both directions of the browse (`TS-09`)."
+        },
+        {
+          "data": "The transaction master, its alternate-index path and the three generation bases it moves through — `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP`, `FIL-AWS.M2.CARDDEMO.TRANSACT.DALY` and `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED`",
+          "conversion_issues": "**`TRANSACT.VSAM.AIX.PATH` is created by `JOB-TRANIDX` and exposed by no CICS `FILE`.** `DEFINE ALTERNATEINDEX` and `DEFINE PATH` create it (`app/jcl/TRANIDX.jcl:25-44`), the catalog lists it (`app/catlg/LISTCAT.txt:3541`), and the CSD's eight `FILE` definitions name the base cluster and never the path (`app/csd/CARDDEMO.CSD:76-87`) — so a target built from what CICS names loses an index the catalog holds, and nothing in the application would notice. **The alternate-index key is positional**: `KEYS(26 304)` over a 350-byte record (`app/jcl/TRANIDX.jcl:27`, `:30`), so moving the processed-timestamp field by one byte invalidates it. **The generations must collapse to their bases**: each `GnnnnVnn` generation is history of one base rather than a store of its own, and migrating generations individually would create a store per night.",
+          "wave": "`WAVE-B4`",
+          "approach": "Load the newest generation of each base as the store's starting state, keep the retention rule as a target policy rather than as five data sets, and rebuild the alternate index from the converted base. Reconcile the merge against the newest backup generation (`TS-04`) and check that the rebuilt index answers in the key order the report's filter step expects."
+        },
+        {
+          "data": "The category balances, the system transactions interest writes, and the statement outputs of `CLU-04` — `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.SYSTRAN`, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS` and `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`",
+          "conversion_issues": "**The statement files are documents rather than data.** `STATEMNT.PS` and `STATEMNT.HTML` hold 80- and 100-byte printed lines and nothing marks a heading from a detail line, so a target that parses them back reconstructs data it should read from the transaction store. **The category balance is a contract with two ends**: posting updates it in `2700-UPDATE-TCATBAL` (`app/cbl/CBTRN02C.cbl:467`) and interest reads it a cycle later, so a conversion that splits the two stores across waves breaks that contract silently. The packed counters that drive page and line breaks (`app/cbl/CBTRN03C.cbl:129-131`) are working storage and carry no data across.",
+          "wave": "`WAVE-B4`",
+          "approach": "Convert the category balance with the account master it is read against, and rebuild the statement from the transaction store rather than from the print file. Verify that a statement re-run reproduces the same totals and the same page breaks for the same input (`TS-05`) before the print path is retired."
+        },
+        {
+          "data": "The user security file `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` and its two load images, `FIL-AWS.M2.CARDDEMO.USRSEC.PS` and `FIL-AWS.M2.CARDDEMO.SECURITY.PS`",
+          "conversion_issues": "**There is no extract to convert.** The file's ten records live inside a JCL member — `JOB-DUSRSECJ` writes them from `SYSUT1` in the member itself (`app/jcl/DUSRSECJ.jcl:32-44`) — at 80 bytes each (`README.md:70`), so the target takes its starting state from that member or from `USRSEC.PS` and not from a data set an operator transfers. The records carry the password in clear text and the user type that decides which menu the sign-on program sends, so a target that stores a hash must also keep the type; the store is classified `PII, credential`.",
+          "wave": "`WAVE-B1`",
+          "approach": "Load the ten records, carry the user type as a first-class attribute, and replace the clear-text password with the target's own credential mechanism as part of the wave rather than after it. Reconcile by replaying `TXN-CC00` for one administrator and one operator (`TS-09`)."
+        },
+        {
+          "data": "The catalog itself — the names, volumes and attributes carried by the `LISTCAT` snapshot",
+          "conversion_issues": "**The snapshot is anonymised.** `CATALOG.XXXXXXXX.YYYY` and `VOLSER------------YYYYTU` (`app/catlg/LISTCAT.txt:6`, `:19`) are placeholders, so the snapshot corroborates structure — record sizes, key lengths, membership, alternate-index keys — and establishes nothing about placement, capacity or naming that a target could be sized from. It is also the only evidence outside the member that creates it that `TRANSACT.VSAM.AIX.PATH` exists at all, which makes it the one source that would notice the loss named in the row above.",
+          "wave": "All waves",
+          "approach": "Use the snapshot only for the structural facts document 3 derives from it, and take every capacity figure from a measurement on the real catalog. Treat each catalog and volume name in it as a placeholder rather than as a value to reproduce."
+        }
+      ],
+      "text": "Source stores for each row are in the [[ref|3|data_stores|data store register]] and are not repeated here. **Reconciliation is by count, by sum and by sample at every step** — `TS-03` for the nine loads, `TS-04` for posting, interest and merge, `TS-05` for the statements and reports — because a conversion checked only by eye at the end does not say which step changed a number. The row that names no wave is estate-wide and applies to all five. **No row carries a volume, a length of time or a cutover window**: the checkout holds neither a run history nor a scheduler, so those questions are in [[ref|OG||document 10]], and a figure invented here would be the one thing in the set that is not evidence. **Every hazard above is `Observed` in the source it cites; the one thing this section cannot establish — whether the ASCII fixtures carry the same content as the unparsed EBCDIC members — is `Needs SME` and is carried as a gap rather than assumed.**"
+    },
+    "cutover_and_rollback": {
+      "table": [
+        {
+          "wave": "`WAVE-B0`",
+          "go_no_go_inputs": "`TS-03` for the nine loads, `TS-06` for the file boundaries at their declared `DCB` attributes, `TS-07` for the console commands, `TS-08` for both documented run orders and `TS-10` for a rerun of a step carrying `DISP=(NEW,CATLG,DELETE)`.",
+          "rollback_trigger": "Any load whose record count, key order or sum differs from its extract, and any step that ends on a condition code the run order does not expect.",
+          "rollback_action": "Re-run the member: each load deletes and redefines its cluster before it repros, so the rerun is the restore (`app/jcl/ACCTFILE.jcl:22-61`); for a definition job, restore the previous member text.",
+          "point_of_no_return": "None. Every object the wave creates is deleted and defined again by the member that creates it, and the one object it retires is read by nothing."
+        },
+        {
+          "wave": "`WAVE-B1`",
+          "go_no_go_inputs": "`TS-02` for the date verdict and the 45 copybook layouts, `TS-09` for the seven transactions this wave moves, and `TS-08` for the cycle.",
+          "rollback_trigger": "A date refused that the mainframe accepts, a map field of the wrong length or attribute, or a session that cannot carry the `COMMAREA`.",
+          "rollback_action": "Point the identity bridge back at `USRSEC` and rebuild the file by re-running `JOB-DUSRSECJ` from its inline records (`app/jcl/DUSRSECJ.jcl:32-44`); `TXN-CC00` on the mainframe resumes as the entry point.",
+          "point_of_no_return": "Retiring the mainframe sign-on program behind `TXN-CC00`: after that there is no way back into the menus without the bridge."
+        },
+        {
+          "wave": "`WAVE-B2`",
+          "go_no_go_inputs": "`TS-05` for the statement and report output at the same record lengths and totals, `TS-07` for the `JOBS` queue submission, `TS-01` for the report programs' captures and `TS-08` for the cycle.",
+          "rollback_trigger": "A report total that differs from the frozen capture, or a report that turns out to have been run against a replica rather than the target store.",
+          "rollback_action": "Re-run `JOB-TRANREPT` and `JOB-PRTCATBL` on the mainframe against the mainframe stores. Both read only, and `JOB-PRTCATBL` deletes and rewrites its own report base before it reads (`app/jcl/PRTCATBL.jcl:21-29`).",
+          "point_of_no_return": "Retiring `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF` and `PGM-CBTRN01C`. The four listing jobs are replaced by a target query, but `PGM-CBTRN01C` is the estate's only cross-master check and no job runs it."
+        },
+        {
+          "wave": "`WAVE-B3`",
+          "go_no_go_inputs": "`TS-09` for the four card transactions, `TS-10` for a rerun of the two card loads, and `TS-08` for the cycle.",
+          "rollback_trigger": "A card screen that returns a different message or refuses a field the mainframe accepts, or a lookup that answers for one path and not the other.",
+          "rollback_action": "Rebuild the two card clusters from their extracts — `JOB-CARDFILE` for `CARDDAT` and `CARDAIX`, `JOB-XREFFILE` for `CARDXREF` and its path — and point the lookup service back at them (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`).",
+          "point_of_no_return": "Retiring the validation in `PGM-COCRDUPC`, after which the mainframe no longer holds the rule the screen enforces."
+        },
+        {
+          "wave": "`WAVE-B4`",
+          "go_no_go_inputs": "`TS-04` for posting, interest and merge, `TS-05` for the statements, `TS-09` for the six transactions, `TS-01` for the ten programs' captures, and `TS-08` with `TS-10` for the cycle and its reruns.",
+          "rollback_trigger": "Any account or category balance that differs from the mainframe's for the same cycle, a transaction posted twice, a reject that became a partial update, or a statement total that differs.",
+          "rollback_action": "Restore the account master by re-running `JOB-ACCTFILE` from `AWS.M2.CARDDEMO.ACCTDATA.PS` (`app/jcl/ACCTFILE.jcl:22-61`), restore the transaction master from the newest generation in `TRANSACT.BKUP` and reload it with `JOB-COMBTRAN`, then replay `JOB-POSTTRAN`, which rewrites the reject generation.",
+          "point_of_no_return": "Retiring `PGM-CBTRN02C`, which holds the posting rule for the whole estate: until the target reproduces it there is a system to compare against."
+        }
+      ],
+      "note": [
+        "**No wave carries a date, a duration, a blackout window or a staffing estimate.** The checkout holds no scheduler definition, no run book and no run history, so a plan that named one would be the only unevidenced figure in the set. The questions are in [[ref|OG||document 10]].",
+        "The `TS-` inputs above are `Inferred` in their design and `Observed` in the units they exercise, as [[ref|9|test_suite_catalog|document 9]] says of itself, so a go/no-go input is a plan decision and not a measurement.",
+        "Every rollback action above assumes the extract a load consumes is current. `FIL-AWS.M2.CARDDEMO.DATEPARM` is the counter-example: it exists in the catalog and no member in the checkout creates it, which is why the report of `WAVE-B2` cannot be rehearsed from the repository alone.",
+        "The restores are bounded by retention rather than by design. Where the only copy is a generation with `LIMIT(5) SCRATCH` behind it (`app/jcl/DEFGDGB.jcl:24-29`), the fifth-oldest backup is the oldest state the estate can reach, and that bound travels into the target as a requirement rather than as a rollback plan.",
+        "**Every go/no-go input and every rollback action is `Inferred`**: the suites are a plan decision, as document 9 says of itself, and each restore is derived from the member that deletes and redefines its object rather than from a run of it. A rollback nothing has executed is a design, and it is tagged as one."
+      ]
+    },
+    "technical_risks": {
+      "table": [
+        {
+          "id": "R-01",
+          "risk": "`TXN-CDV1` cannot be assessed. Its program `COCRDSEC` is defined to CICS (`app/csd/CARDDEMO.CSD:211-218`) and bound to the transaction (`:388-398`), and no member of `app/cbl` holds it, so its behaviour, inputs, outputs, files and error paths are unknown.",
+          "wave": "`WAVE-B3`",
+          "mitigation": "Treat the transaction as unassessed: carry no behaviour into the target, retire it only on an SME's word, and close the gap by obtaining the member or a load-module listing."
+        },
+        {
+          "id": "R-02",
+          "risk": "`PGM-CBSTM03B` is called by `PGM-CBSTM03A` and run by no job: no member of `app/jcl` contains `PGM=CBSTM03B`.",
+          "wave": "`WAVE-B4`",
+          "mitigation": "Characterise it through its caller, `JOB-CREASTMT`, and keep it in `TS-01`'s capture set; a target that inlines the statement build has to reproduce the same output before `PGM-CBSTM03A` is retired."
+        },
+        {
+          "id": "R-03",
+          "risk": "Three copybooks are copied by no program — `CSSTRPFY`, `CSUTLDWY` and `UNUSED1Y` — so nothing in the estate verifies their content.",
+          "wave": "`WAVE-B1`",
+          "mitigation": "Do not convert a copybook nothing copies: prove the 45 units `TS-02` names and record these three as unreferenced. A re-run reproduces their identifiers because each one is the member name."
+        },
+        {
+          "id": "R-04",
+          "risk": "The transaction alternate index is deleted every cycle and rebuilt by no step. `JOB-TRANBKP` deletes `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` (`app/jcl/TRANBKP.jcl:43`) and redefines only the base cluster (`:54`), so between that step and the next run of `JOB-TRANIDX` or `JOB-TRANFILE` there is no path over the transaction master.",
+          "wave": "`WAVE-B0`, `WAVE-B4`",
+          "mitigation": "Add the rebuild to the lifecycle before any rehearsal, and treat the path as a derived object in the target rather than as data to migrate; a rehearsal that skips it measures a system the estate never runs."
+        },
+        {
+          "id": "R-05",
+          "risk": "No scheduler definition and no run book exists in the checkout. The order is stated only by two hand-written lists in `README.md` (`:86-98`, `:167-183`) and the two disagree: the full-batch order runs `TRANBKP` twice and starts `JOB-DALYREJS` nowhere, though `JOB-POSTTRAN` writes `(+1)` into the generation it defines.",
+          "wave": "All waves",
+          "mitigation": "Take the order from `README.md`, record the disagreement as a gap, and make the reject generation definition an explicit prerequisite of the posting step. No wave here depends on a calendar, so the absent schedule delays nothing written in this document."
+        },
+        {
+          "id": "R-06",
+          "risk": "The catalog snapshot is anonymised — `CATALOG.XXXXXXXX.YYYY` (`app/catlg/LISTCAT.txt:6`) and `VOLSER------------YYYYTU` (`:19`) — so record sizes and key lengths are usable and volumes, placement and catalog names are not.",
+          "wave": "All waves",
+          "mitigation": "Use the snapshot only for the structural facts document 3 derives from it, and size the target from a measurement taken on the real catalog."
+        },
+        {
+          "id": "R-07",
+          "risk": "`cardxref.txt` is 36 characters wide where the record is 50 bytes (`app/data/ASCII/cardxref.txt` against `app/cpy/CVACT03Y.cpy:4-8` and `README.md:73`), so a load built from the fixture pads or truncates 14 bytes per record and the mistake is silent because the key sits inside the first 36.",
+          "wave": "`WAVE-B0`, `WAVE-B3`",
+          "mitigation": "Load from the 50-byte EBCDIC member or pad the fixture explicitly, and check the `LRECL` at the boundary (`TS-06`) as well as the record count (`TS-03`), because a padding fault passes a count check."
+        },
+        {
+          "id": "R-08",
+          "risk": "`PGM-CBSTM03A` modifies its own control flow: four `ALTER` statements retarget `8100-FILE-OPEN` to one of four open paragraphs (`app/cbl/CBSTM03A.CBL:300-309`), so the statement program's flow cannot be read from its text.",
+          "wave": "`WAVE-B4`",
+          "mitigation": "Capture its output for fixed input (`TS-01`) and treat the capture, not the source, as the specification of the flow; the four `ALTER` paths have to be exercised one at a time, because a single run tests only the path it selected."
+        },
+        {
+          "id": "R-09",
+          "risk": "Two copybooks declare the same record. `CUSTOMER-RECORD` is declared by `app/cpy/CUSTREC.cpy:4` and by `app/cpy/CVCUS01Y.cpy:4`, both 500 bytes, and the date-of-birth field is spelled `CUST-DOB-YYYYMMDD` in one (`:19`) and `CUST-DOB-YYYY-MM-DD` in the other (`:19`).",
+          "wave": "`WAVE-B4`",
+          "mitigation": "Convert by position from `CVCUS01Y`, which `README.md:72` names as the data set's layout, and record the difference so that a target model does not inherit two definitions of one entity."
+        }
+      ]
+    }
+  }
+}
