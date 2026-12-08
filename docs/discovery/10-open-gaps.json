@@ -46,9 +46,9 @@
     {
       "id": "OG-03",
       "kind": "Needs confirmation",
-      "gap": "**Three copybooks are compiled by nothing.** No `COPY` statement in any member of `app/cbl` names `CSSTRPFY`, `CSUTLDWY` or `UNUSED1Y`, so the checkout cannot show whether they belong to a program that was never committed, are obsolete members still in the library, or are used by a build outside the repository (`app/cpy/CSSTRPFY.cpy`, `app/cpy/CSUTLDWY.cpy`, `app/cpy/UNUSED1Y.cpy`).",
-      "known": "Their content: `CSSTRPFY` is a procedure snippet mapping attention keys to PF keys, `CSUTLDWY` is the working storage the date-editing paragraphs need, and `UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy` under different names, field for field.",
-      "close": "A compiler listing for the online programs, or a copybook usage report from the source library, showing whether any module expands these three members.",
+      "gap": "**One copybook is compiled by nothing.** No `COPY` statement in any member of `app/cbl` names `UNUSED1Y`, so the checkout cannot show whether it belongs to a program that was never committed, is an obsolete member still in the library, or is used by a build outside the repository (`app/cpy/UNUSED1Y.cpy`).",
+      "known": "Its content: `UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy` under different names, field for field. The two members that look unused are not part of this gap, because each is copied: `CSSTRPFY`, a procedure snippet mapping attention keys to PF keys, at five sites (`app/cbl/COACTUPC.cbl:4199`, `app/cbl/COCRDSLC.cbl:855`, `app/cbl/COACTVWC.cbl:913`, `app/cbl/COCRDUPC.cbl:1528`, `app/cbl/COCRDLIC.cbl:1416`), and `CSUTLDWY`, the working storage the date-editing paragraphs need, at one (`app/cbl/COACTUPC.cbl:166`).",
+      "close": "A compiler listing for the online programs, or a copybook usage report from the source library, showing whether any module expands `UNUSED1Y`.",
       "documents": [
         "1",
         "7"

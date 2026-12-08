@@ -57,8 +57,8 @@
         {
           "wave": "`WAVE-B0`",
           "disposition": "[[disp|Retain]], [[disp|Retire]]",
-          "pattern": "Clean up in place: no program and no screen moves. Sixteen of the wave's seventeen jobs stay on the mainframe exactly as they run today (`Retain`) and the two objects nothing reads are switched off (`Retire`).",
-          "how_old_and_new_coexist": "Nothing coexists, because nothing leaves. The wave's effect is that the data estate becomes well defined before any later wave reads it: `JOB-TRANIDX` defines the transaction alternate index and its path (`app/jcl/TRANIDX.jcl:25-44`) and `JOB-DEFGDGB` defines the seven generation bases the later waves write into (`app/jcl/DEFGDGB.jcl:24-58`). `JOB-DEFCUST` is the object that does not belong: it deletes `AWS.CCDA.CUSTDATA.CLUSTER` and defines `AWS.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:25`, `:35`), so it leaves behind the cluster it was meant to replace, and both it and `TBL-AWS.CUSTDATA.CLUSTER` are `Retire`.",
+          "pattern": "Correct and retire in place: no program and no screen moves. Sixteen of the wave's seventeen jobs stay on the mainframe exactly as they run today (`Retain`) and the two objects nothing reads are switched off (`Retire`).",
+          "how_old_and_new_coexist": "Nothing coexists, because nothing leaves. The wave's effect is that the data estate becomes well defined before any later wave reads it: `JOB-TRANIDX` defines the transaction alternate index and its path (`app/jcl/TRANIDX.jcl:25-44`), `JOB-DEFGDGB` defines six of the seven generation bases the later waves write into (`app/jcl/DEFGDGB.jcl:24-58`) and `JOB-DALYREJS` defines the seventh, `AWS.M2.CARDDEMO.DALYREJS` (`app/jcl/DALYREJS.jcl:24-28`). `JOB-DEFCUST` is the object that does not belong: it deletes `AWS.CCDA.CUSTDATA.CLUSTER` and defines `AWS.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:25`, `:35`), so it leaves behind the cluster it was meant to replace, and both it and `TBL-AWS.CUSTDATA.CLUSTER` are `Retire`.",
           "back_out": "Revert the member, because every job in the wave is idempotent by construction: each one deletes its object and defines it again in the same member — `JOB-ACCTFILE` deletes and redefines `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and then repros the extract into it (`app/jcl/ACCTFILE.jcl:22-61`) — so re-running the previous version restores the previous definition. The retired cluster needs no back-out at all: nothing in the estate reads it."
         },
         {
@@ -100,7 +100,7 @@
       ]
     },
     "bridges_and_coexistence": {
-      "text": "A bridge exists only while two systems both need the same answer, and each one below names the units it stands between and the point at which it is retired. **Seven are needed**, five of them for the length of a single wave; the two that outlive their wave — the navigation bridge and the transaction-master lifecycle — last until the last online cluster and the transaction store have both left.",
+      "text": "A bridge exists only while two systems both need the same answer, and each one below names the units it stands between and the point at which it is retired. **Seven are needed**, three of them for the length of a single wave: the account service on the mainframe, which serves `WAVE-B4`; the identity bridge for the `USRSEC` sign-on read in `WAVE-B1`; and the report query against the target store in `WAVE-B2`. The other four span or outlive their wave — the account-to-card lookup over `CARDXREF` in `WAVE-B3` and `WAVE-B4` for as long as posting runs on the mainframe; the navigation bridge from `WAVE-B1` onwards; the transaction-master lifecycle across `WAVE-B0` to `WAVE-B4`; and the availability contract from `WAVE-B0` until the stores stop being shared. Of those, the navigation bridge and the transaction-master lifecycle last until the last online cluster and the transaction store have both left.",
       "table": [
         {
           "bridge": "Account service on the mainframe (`SEAM-01`)",
@@ -128,7 +128,7 @@
           "used_by": "`WAVE-B1` onwards, while any online cluster is still on the mainframe",
           "what_it_does": "Reproduces `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` and the `CARDDEMO-COMMAREA` that `COPY COCOM01Y` declares, so a screen on one side can hand the session to a screen on the other. It stands between `CLU-05` and the four online clusters it dispatches to.",
           "retired_when": "`WAVE-B4` closes and the last online cluster has left",
-          "risk": "The `COMMAREA` is the session contract and its size is the caller's, so a target that assumes a fixed structure truncates or over-reads it; 16 of the estate's 25 `XCTL` commands also name their target in working storage, so the bridge has to follow a data name and not a literal."
+          "risk": "The `COMMAREA` is the session contract and its size is the caller's, so a target that assumes a fixed structure truncates or over-reads it; 23 of the estate's 25 `XCTL` commands also name their target in working storage, so the bridge has to follow a data name and not a literal."
         },
         {
           "bridge": "Report query against the target store (`SEAM-04`)",
@@ -194,7 +194,7 @@
         },
         {
           "data": "The user security file `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` and its two load images, `FIL-AWS.M2.CARDDEMO.USRSEC.PS` and `FIL-AWS.M2.CARDDEMO.SECURITY.PS`",
-          "conversion_issues": "**There is no extract to convert.** The file's ten records live inside a JCL member — `JOB-DUSRSECJ` writes them from `SYSUT1` in the member itself (`app/jcl/DUSRSECJ.jcl:32-44`) — at 80 bytes each (`README.md:70`), so the target takes its starting state from that member or from `USRSEC.PS` and not from a data set an operator transfers. The records carry the password in clear text and the user type that decides which menu the sign-on program sends, so a target that stores a hash must also keep the type; the store is classified `PII, credential`.",
+          "conversion_issues": "**There is no extract to convert.** The file's ten records live inside a JCL member — `JOB-DUSRSECJ` writes them from `SYSUT1` in the member itself (`app/jcl/DUSRSECJ.jcl:32-44`) — at 80 bytes each (`README.md:69`), so the target takes its starting state from that member or from `USRSEC.PS` and not from a data set an operator transfers. The records carry the password in clear text and the user type that decides which menu the sign-on program sends, so a target that stores a hash must also keep the type; the store is classified `PII, credential`.",
           "wave": "`WAVE-B1`",
           "approach": "Load the ten records, carry the user type as a first-class attribute, and replace the clear-text password with the target's own credential mechanism as part of the wave rather than after it. Reconcile by replaying `TXN-CC00` for one administrator and one operator (`TS-09`)."
         },
@@ -269,9 +269,9 @@
         },
         {
           "id": "R-03",
-          "risk": "Three copybooks are copied by no program — `CSSTRPFY`, `CSUTLDWY` and `UNUSED1Y` — so nothing in the estate verifies their content.",
+          "risk": "One copybook is copied by no program — `UNUSED1Y` — so nothing in the estate verifies its content.",
           "wave": "`WAVE-B1`",
-          "mitigation": "Do not convert a copybook nothing copies: prove the 45 units `TS-02` names and record these three as unreferenced. A re-run reproduces their identifiers because each one is the member name."
+          "mitigation": "Convert every copybook a program compiles against: `CSSTRPFY` is copied by five online programs (`app/cbl/COACTUPC.cbl:4199`, `app/cbl/COCRDSLC.cbl:855`, `app/cbl/COACTVWC.cbl:913`, `app/cbl/COCRDUPC.cbl:1528`, `app/cbl/COCRDLIC.cbl:1416`) and `CSUTLDWY` by `app/cbl/COACTUPC.cbl:166`, so both keep their layouts in the conversion, while proving the 45 units `TS-02` names and recording `UNUSED1Y` alone as unreferenced. A re-run reproduces their identifiers because each one is the member name."
         },
         {
           "id": "R-04",

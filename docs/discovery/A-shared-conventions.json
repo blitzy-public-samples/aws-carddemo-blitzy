@@ -179,8 +179,8 @@
         {
           "id": "G10",
           "kind": "Present but unreferenced",
-          "asset": "`CSSTRPFY`, `CSUTLDWY` and `UNUSED1Y` — three copybooks no program copies",
-          "effect": "They are library rows in document 1 with no use site, kept because they exist. Recorded as `OG-03`",
+          "asset": "`UNUSED1Y` — the one copybook no program copies, while `CSSTRPFY` is copied at five sites and `CSUTLDWY` at one",
+          "effect": "It is a library row in document 1 with no use site, kept because it exists. Recorded as `OG-03`",
           "severity": "Medium"
         },
         {
@@ -205,7 +205,7 @@
           "severity": "Low"
         }
       ],
-      "referenced_but_missing_and_present_but_unref_text": "**Present but unreferenced is not the same as unused, and neither is the same as absent.** The three copybooks no program copies and the ten jobs in no run order are still documented, because a unit that exists in the checkout belongs in the inventory whatever calls it; what the gap register adds is the fact that nothing calls it. A referenced-but-missing asset is the mirror image: `TXN-CDV1` keeps its transaction row in [[ref|5|workflows|document 5]], but the only facts on that row are the ones the CSD states, because the program behind it has no source. Each row above names the `OG-nn` entry that carries the detail, and the register is where the question is asked and where the answer that would close it is stated."
+      "referenced_but_missing_and_present_but_unref_text": "**Present but unreferenced is not the same as unused, and neither is the same as absent.** The copybook no program copies and the ten jobs in no run order are still documented, because a unit that exists in the checkout belongs in the inventory whatever calls it; what the gap register adds is the fact that nothing calls it. A referenced-but-missing asset is the mirror image: `TXN-CDV1` keeps its transaction row in [[ref|5|workflows|document 5]], but the only facts on that row are the ones the CSD states, because the program behind it has no source. Each row above names the `OG-nn` entry that carries the detail, and the register is where the question is asked and where the answer that would close it is stated."
     },
     "id_scheme": {
       "text": "Every unit the set documents has one identifier, and **each identifier type is defined in exactly one document** — the one that owns that kind of unit — so a reader who follows a unit from one document into another never meets two definitions and never has to choose between them. Fourteen prefixes are in use, and the table below states for each what it names, the rule its suffix follows, one real example from this application and the document that defines it. **No estate-level identifier was inherited**, because the checkout contains no estate dependency map (recorded as `OG-33`); every identifier here was created by this run, which is why the table of inherited estate identifiers that a schema of this shape provides is left out rather than shown empty. An identifier built from the repository's own name — a member, a job, a transaction, a mapset or a catalogued data set — is reproduced by re-reading the repository, and the seven that carry a sequence — `IFC-`, `NFR-`, `CLU-`, `SEAM-`, `WAVE-Bn`, `TS-` and `OG-` — are numbered in the order their owner registers them.",
@@ -396,7 +396,7 @@
         },
         {
           "term": "`XCTL`",
-          "meaning": "`EXEC CICS XCTL`: hand control to another program without returning, which is how the menus chain. CardDemo names the next program in working storage for 16 of its 25 `XCTL` commands, so the chain cannot be read from the command alone."
+          "meaning": "`EXEC CICS XCTL`: hand control to another program without returning, which is how the menus chain. CardDemo names the next program in working storage for 23 of its 25 `XCTL` commands, so the chain cannot be read from the command alone."
         },
         {
           "term": "`LINK`",

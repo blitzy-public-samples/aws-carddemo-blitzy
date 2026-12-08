@@ -37,7 +37,7 @@
       ],
       "list": [
         "**One language, one compiler level.** Every program is COBOL compiled by `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63`, online programs with `PARM=(CICS,NODYNAM,RENT,NOSEQ)` and batch programs with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)`; there is no Assembler, 4GL interpreted or Java source in `app/` (`samples/proc/BUILDONL.prc:39`, `samples/proc/BUILDBAT.prc:35`).",
-        "**The online dialect is CICS, and the navigation itself is a CICS call.** 170 `EXEC CICS` commands run through the 17 online programs, 25 of them `XCTL`, and 16 of those name the next program in a working-storage field rather than in the source (`app/cbl/COMEN01C.cbl:153`).",
+        "**The online dialect is CICS, and the navigation itself is a CICS call.** 170 `EXEC CICS` commands run through the 17 online programs, 25 of them `XCTL`, and 23 of those name the next program in a working-storage field rather than in the source (`app/cbl/COMEN01C.cbl:153`).",
         "**One program has no entry point of its own.** `CBSTM03B` is called by `CBSTM03A` and run by no job, so its place in the estate is a `CALL`, not a schedule; the job-level facts are in [[ref|4|workflows|document 4]].",
         "**`UNUSED1Y` is the only copybook no program copies.** It declares the same eighty-byte security record as `CSUSR01Y` under different names, and the two members that look unused are not: `CSSTRPFY` is copied by five programs and `CSUTLDWY` by one (`app/cpy/UNUSED1Y.cpy:1`, `app/cbl/COACTUPC.cbl:166`).",
         "**The resource definitions exist twice.** `app/csd/CARDDEMO.CSD` holds the group's `DEFINE` statements and the one `DFHCSDUP` step in the estate, `JOB-CBADMCDJ`, holds another copy inline in its `SYSIN` stream (`app/jcl/CBADMCDJ.jcl:27`); which of the two is installed in the region is not established by the checkout.",
@@ -175,7 +175,7 @@
         },
         {
           "feature": "`EXEC CICS XCTL` with the next program named in working storage",
-          "programs": "11 programs, 16 of the 25 `XCTL` commands",
+          "programs": "16 programs, 23 of the 25 `XCTL` commands",
           "why_it_matters": "The program named on the `PROGRAM` option is data — a menu table entry or the COMMAREA's `CDEMO-TO-PROGRAM` (`app/cbl/COMEN01C.cbl:153`) — so a call graph built from literals understates the online estate, and a target platform needs an equivalent dispatcher rather than 17 hard-wired links.",
           "evidence": "Observed"
         },
