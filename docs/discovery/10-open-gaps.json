@@ -1,0 +1,773 @@
+{
+  "informs": "Tells a modernization team which facts the discovery set could not establish, what would close each one, which documents and clusters depend on it, and how bad it is — the question list to clear before a wave is planned or a cutover committed.",
+  "intro": [
+    "Every question this discovery set could not answer is recorded here, once, with an identifier the other documents cite. **The register holds 45 gaps: 9 missing sources, 13 conflicts of evidence, 17 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.**",
+    "Each entry carries the same eight facts: the identifier, its kind, what is missing or unclear, what the analysis could establish anyway and how, the single item that would close it, the documents whose content rests on it, the clusters it affects and the impact. **A gap never removes a unit from its owner document.** The unit stays in the inventory with the facts that were established, and the gap states which fact could not be.",
+    "The four kinds are used strictly, not as shades of doubt. **Missing source** means the source that would answer the question is not in the repository at all. **Conflicting evidence** means two sources state different things; both readings are kept with their references and neither is chosen, because choosing one silently would make an unverified fact look verified. **Needs confirmation** means the source exists and answers in part. **Needs runtime evidence** means only executing the application could establish the fact, so no reading of the checkout can.",
+    "A gap whose missing source has a name names it in the text of the gap, because the register has no field for it. A gap that touches the whole estate rather than named clusters carries `all` in its clusters. Identifiers run in the order the gaps were recorded, by the document that raised them, and a later discovery is appended rather than inserted, so a citation once written stays valid. The other twelve documents refer to this register as a whole rather than by entry, so the identifiers below are its own ordering; a document that needs to point at one question can cite the identifier that already describes it."
+  ],
+  "role": "The single register of every open gap in this discovery set. No other document defines a gap; the other twelve refer to an identifier defined here. Each entry states what is missing or unclear, what the analysis could establish anyway, the one item that would close it, the documents whose content rests on it, the clusters it affects and its impact.",
+  "gaps": [
+    {
+      "id": "OG-01",
+      "kind": "Missing source",
+      "gap": "**Nothing in the checkout says when the cycle runs.** `README.md` gives the job order by hand in two places — the setup order at `README.md:82-98` and the full-batch order at `README.md:163-183` — and no scheduler definition, calendar, run book or job history exists in `app/jcl`, `app/proc` or `samples/`. **The missing sources are a scheduler definition for the CardDemo jobs and the installation run book**; neither is in the repository, so the cycle's time of day, its frequency and the calendar it runs to cannot be stated.",
+      "known": "The order the two `README.md` tables fix, and every data dependency the JCL itself states: `JOB-CLOSEFIL` closes five VSAM files before the cycle, `JOB-POSTTRAN` needs the reject generation that `JOB-DALYREJS` defines, `JOB-COMBTRAN` merges what `JOB-INTCALC` writes, and `JOB-OPENFIL` returns the files afterwards. Those edges are read from the members and recorded job by job in document 4.",
+      "close": "A scheduler definition (or its export) plus the installation run book for the CardDemo jobs, naming each job's time, frequency and predecessor.",
+      "documents": [
+        "0",
+        "2",
+        "4",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-02",
+      "kind": "Conflicting evidence",
+      "gap": "**The sample build procedures declare procedure names that do not match their member names.** `samples/proc/BUILDBAT.prc:24` declares `//BLDBAT PROC`, `samples/proc/BUILDBMS.prc:23` declares `//BUILDBMS PROC` although its member is `BUILDMS`, and `samples/proc/BUILDONL.prc:25` declares `//BLDONL PROC`. A job written `EXEC BUILDMS` therefore matches no `PROC` statement, and one written `EXEC BUILDBMS` reaches a member whose name differs from the one a reader would open. Both readings are kept.",
+      "known": "The compile parameters each procedure passes — `COBLIB`, `LOADLIB`, `LISTING` and the `PARM=` string — read from the three members, and the fact that the three build jobs in `samples/jcl` name them by member.",
+      "close": "The installed procedure library's member list, showing which of `BUILDMS` and `BUILDBMS` it holds.",
+      "documents": [
+        "1",
+        "4"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-03",
+      "kind": "Needs confirmation",
+      "gap": "**Three copybooks are compiled by nothing.** No `COPY` statement in any member of `app/cbl` names `CSSTRPFY`, `CSUTLDWY` or `UNUSED1Y`, so the checkout cannot show whether they belong to a program that was never committed, are obsolete members still in the library, or are used by a build outside the repository (`app/cpy/CSSTRPFY.cpy`, `app/cpy/CSUTLDWY.cpy`, `app/cpy/UNUSED1Y.cpy`).",
+      "known": "Their content: `CSSTRPFY` is a procedure snippet mapping attention keys to PF keys, `CSUTLDWY` is the working storage the date-editing paragraphs need, and `UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy` under different names, field for field.",
+      "close": "A compiler listing for the online programs, or a copybook usage report from the source library, showing whether any module expands these three members.",
+      "documents": [
+        "1",
+        "7"
+      ],
+      "clusters": [
+        "CLU-09"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-04",
+      "kind": "Missing source",
+      "gap": "**`README.md` names RACF among the technologies and the checkout holds no security definition.** Line 37 lists RACF, and no class, profile, group, rule or `SETROPTS` statement exists anywhere in the repository, so which resources are protected, at what level, by which user ids and with what password rules cannot be established (`README.md:37`).",
+      "known": "The application's own security model, which lives in the code: the user security file decides who may sign on, and its type `A` sends a user to the administration menu. No program in `app/cbl` consults an external security manager, so the RACF protections are the platform's rather than the application's.",
+      "close": "The RACF profile, group and class definitions for the CICS region and the `AWS.M2.*` data sets, exported from the security database.",
+      "documents": [
+        "0",
+        "1",
+        "6"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-05",
+      "kind": "Missing source",
+      "gap": "**The CICS-supplied copybooks the online programs compile against are not in the checkout.** `COPY DFHAID` and `COPY DFHBMSCA` appear in the online programs and `COPY DFHATTR` in `app/cbl/COSGN00C.cbl` and `app/cbl/COUSR01C.cbl`; `app/cpy` holds none of the three, so the attention-identifier literals and screen-attribute byte values they define cannot be read from the repository (`app/cbl/COSGN00C.cbl`, `app/cbl/COUSR01C.cbl`). Document 1 names two of the three.",
+      "known": "Which members each program copies, from the `COPY` statements, and the attributes each map declares, from the `ATTRB=` values in `app/bms` — which is what the missing attribute bytes encode. The three members are the only unresolved external dependency of the online build.",
+      "close": "The three CICS-supplied copybooks from the CICS release installed in the region, or a compiler listing that expands them.",
+      "documents": [
+        "1",
+        "5",
+        "7"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-06",
+      "kind": "Conflicting evidence",
+      "gap": "**The group's resource definitions exist in two places.** `app/csd/CARDDEMO.CSD` holds the `DEFINE` statements, and `app/jcl/CBADMCDJ.jcl:27` carries another copy inline in its `SYSIN` stream. Nothing states which of the two is installed in the region, or whether the copies still agree, so a reader cannot tell which file, transaction and program attributes are live (`app/csd/CARDDEMO.CSD`, `app/jcl/CBADMCDJ.jcl:27`). Both readings are kept.",
+      "known": "That both are `CARDDEMO` group definitions of the same eighteen transactions, seventeen mapsets, eighteen programs and eight files, and that the CSD member is the fuller of the two; the online catalog in document 5 is written from the CSD member.",
+      "close": "A `DFHCSDUP LIST GROUP(CARDDEMO)` output from the production region, showing the attributes actually installed.",
+      "documents": [
+        "1",
+        "5",
+        "7"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-07",
+      "kind": "Needs confirmation",
+      "gap": "**The CICS release is inferred, not stated.** The CSD records a change agent and a release number but no product version, and the only version evidence in the checkout is the data-set name the sample online build procedure allocates — `OEM.CICSTS.V05R06M0.CICS.SDFHLOAD` with its `SDFHCOB` member (`samples/proc/BUILDONL.prc:28`). Whether the installed region is that release is not established.",
+      "known": "The CICS features the code and the CSD actually use: quasi-rentrant programs with `EXECKEY(USER)` and `DATALOCATION(ANY)`, no record-level sharing, `LSRPOOLNUM(1)`, `READINTEG(UNCOMMITTED)` and `DSNSHARING(ALLREQS)` on the files, and `CEDF(YES)` on the programs.",
+      "close": "The region's `CEMT INQUIRE SYSTEM` output or its CICS start-up parameters, naming the release actually installed.",
+      "documents": [
+        "1"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-08",
+      "kind": "Needs confirmation",
+      "gap": "**No source states which procedure compiles the date utility.** `PGM-CSUTLDTC` is a callable subprogram with three `PIC X` parameters, no `EXEC CICS` command and no file of its own (`app/cbl/CSUTLDTC.cbl:88`), and neither `samples/proc/BUILDBAT.prc` nor `samples/proc/BUILDONL.prc` lists the members it compiles, so whether it is built with the batch parameters or the online ones is not stated anywhere.",
+      "known": "Its interface, `PROCEDURE DIVISION USING` three `PIC X` parameters, and the two programs that call it, `PGM-CORPT00C` and `PGM-COSGN00C`, which require it in the same load library as themselves.",
+      "close": "The build job that compiles `CSUTLDTC`, or the load library's member list showing which procedure last produced it.",
+      "documents": [
+        "1",
+        "7"
+      ],
+      "clusters": [
+        "CLU-09"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-09",
+      "kind": "Conflicting evidence",
+      "gap": "**The CSD and the catalog describe different sets of stores.** The eight `DEFINE FILE` statements expose six clusters — `ACCTDAT`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `TRANSACT` and `USRSEC` — and two alternate-index paths, `CARDAIX` and `CXACAIX` (`app/csd/CARDDEMO.CSD:1-99`), while the catalog snapshot holds ten clusters, three alternate-index paths and seven GDG bases (`app/catlg/LISTCAT.txt`). `DISCGRP`, `TCATBALF`, `TRANCATG` and `TRANTYPE` are catalogued and exposed to CICS by nothing, and the path `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, which `app/jcl/TRANIDX.jcl:42-44` creates, is exposed by no `FILE` definition. Both readings are kept and neither is chosen.",
+      "known": "Every store's identity, key length, record size and control-interval size, from the catalog entries and the `DEFINE CLUSTER` parameters of the load jobs; and which of them CICS can reach, from the CSD `FILE` definitions.",
+      "close": "A production `LISTCAT` of the `AWS.M2.CARDDEMO` high-level qualifier together with the installed `CARDDEMO` group's file definitions, taken at the same moment.",
+      "documents": [
+        "1",
+        "3",
+        "5",
+        "7"
+      ],
+      "clusters": [
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-07"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-10",
+      "kind": "Conflicting evidence",
+      "gap": "**Two copybooks declare the same record under the same name.** `app/cpy/CUSTREC.cpy:4` and `app/cpy/CVCUS01Y.cpy:4` both declare `01 CUSTOMER-RECORD`, so a program that copied both would redefine it, and nothing in the checkout states which of the two is current (`app/cpy/CUSTREC.cpy:4`, `app/cpy/CVCUS01Y.cpy:4`). Both members are recorded separately so that a reader can compare them, and neither is treated as the master.",
+      "known": "Their field lists and lengths, recorded as two layouts in document 3; which member the documented load uses, `README.md:73` naming `CVCUS01Y` as the layout of `AWS.M2.CARDDEMO.CUSTDATA.PS`; and that `CPY-CUSTREC` is copied by no program the acceptance sample names.",
+      "close": "The `COPY` statement of the customer program in the source library, or a compiler listing showing which member expands into the customer module.",
+      "documents": [
+        "1",
+        "3"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-09"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-11",
+      "kind": "Needs confirmation",
+      "gap": "**The catalog snapshot's own identifiers are masked.** Its catalog name reads `CATALOG.XXXXXXXX.YYYY` and its volume serials read `VOLSER------------YYYYTU` (`app/catlg/LISTCAT.txt:6`), so nothing can be concluded from the catalog's name or from which volume a data set sits on, and its allocation figures cannot be read as a production sizing.",
+      "known": "Everything the snapshot states about the data sets themselves — names, key lengths, average and maximum record lengths, control-interval sizes and each data set's association with its path — which is what the store register in document 3 uses it for, corroborated against the `DEFINE CLUSTER` parameters of the load jobs.",
+      "close": "An unmasked `LISTCAT` of the `AWS.M2.CARDDEMO` high-level qualifier, or the storage administrator's confirmation of the volumes in use.",
+      "documents": [
+        "3",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-12",
+      "kind": "Needs confirmation",
+      "gap": "**Twelve binary members were not parsed.** `app/data/EBCDIC` holds twelve members and a `.gitkeep`; their bytes are EBCDIC rather than the fixed-width ASCII the analysis covers, so what they hold is not established, and whether the nine ASCII fixtures in `app/data/ASCII` carry the same content as their binary counterparts is assumed rather than shown (`app/data/EBCDIC/AWS.M2.CARDDEMO.ACCDATA.PS`).",
+      "known": "Which nine ASCII fixtures exist, their record widths and their line counts; and that the binary folder does not agree on names — it holds `AWS.M2.CARDDEMO.ACCDATA.PS` where `app/jcl/ACCTFILE.jcl:22-61` reads `ACCTDATA.PS`.",
+      "close": "The twelve EBCDIC members converted to text, or a record-for-record comparison of each against its ASCII counterpart.",
+      "documents": [
+        "1",
+        "3",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-13",
+      "kind": "Needs confirmation",
+      "gap": "**The date-parameter record is described by no copybook and only partly by the code that reads it.** `PGM-CBTRN03C` declares the file as one 80-byte record (`FD DATE-PARMS-FILE`, `01 FD-DATEPARM-REC PIC X(80)`) and reads two ten-character dates and a one-byte filler from it, leaving 59 bytes that no source describes; the copybook for this record is not in `app/cpy` (`app/cbl/CBTRN03C.cbl#FD-DATEPARM-REC`).",
+      "known": "The record's length, its two date fields and their offsets, read from the working-storage view at `app/cbl/CBTRN03C.cbl:122-125` and moved into the report header at `:277-278`; and that no program and no job writes the file, so its content is set by hand before a run.",
+      "close": "The copybook for the date-parameter record, or a listing of one run's parameter file.",
+      "documents": [
+        "2",
+        "3",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-14",
+      "kind": "Needs confirmation",
+      "gap": "**The category-balance report record is described only by the sort that writes it.** No copybook in `app/cpy` describes the 40-byte record: its field list is the `SYMNAMES` and `OUTREC` control cards of the `DFSORT` step, which define 38 bytes, while the output `DCB` declares 40, so the two padding bytes are established by the difference alone (`app/jcl/PRTCATBL.jcl#OUTREC`).",
+      "known": "The four fields' names, positions and formats from `app/jcl/PRTCATBL.jcl:47-50`, their order and editing from the `OUTREC` at `:53-56`, and the record they project, whose source fields at offsets 1 to 28 match `R-CVTRA01Y` exactly.",
+      "close": "A printout of one generation of `AWS.M2.CARDDEMO.TCATBALF.REPT`, from which its four fields and its two padding bytes can be read.",
+      "documents": [
+        "2",
+        "3",
+        "4"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-15",
+      "kind": "Needs confirmation",
+      "gap": "**The statement's transaction file is described only by the sort that builds it.** No copybook in `app/cpy` describes the 350-byte record: its shape is the `OUTREC` of the statement build, which takes 16 bytes from offset 263, follows them with the first 262 bytes and then copies 50 bytes from offset 279 (`app/jcl/CREASTMT.JCL:54`). That defines 328 bytes in a 350-byte record and stops the trailing timestamp two characters short, so a record read as a transaction record will lose those two characters.",
+      "known": "The key, `KEYS(32 0)` on the cluster that receives it (`app/jcl/CREASTMT.JCL:30-41`), the `DCB` length of 350, and the fact that `PGM-CBSTM03B` reads the file back for the statement build.",
+      "close": "The copybook for the statement transaction file, or a hex dump of one generation of `AWS.M2.CARDDEMO.TRXFL`.",
+      "documents": [
+        "3",
+        "4"
+      ],
+      "clusters": [
+        "CLU-04"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-16",
+      "kind": "Needs confirmation",
+      "gap": "**The reject file's 80-byte trailer has no documented layout.** The posting program writes a 350-byte rejected transaction followed by an 80-byte validation trailer, and no copybook, working-storage declaration or comment in the estate describes those 80 bytes field by field, so what a reject actually says cannot be read from the repository (`app/cbl/CBTRN02C.cbl#FD-REJS-RECORD`).",
+      "known": "The record's total length of 430 and the boundary between its two parts, from the `FD` at `app/cbl/CBTRN02C.cbl:81-84` and from `DCB=(RECFM=F,LRECL=430)` on the allocation at `app/jcl/POSTTRAN.jcl:34-38`; and that no job or program in the estate reads the file back.",
+      "close": "A listing of one generation of `AWS.M2.CARDDEMO.DALYREJS`, or the program change that wrote the trailer.",
+      "documents": [
+        "2",
+        "3",
+        "4"
+      ],
+      "clusters": [
+        "CLU-03"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-17",
+      "kind": "Conflicting evidence",
+      "gap": "**Two fixtures do not match the record they are declared to hold.** Every line of `app/data/ASCII/cardxref.txt` is 36 characters wide against the 50-byte record declared at `app/cpy/CVACT03Y.cpy:4-8` and the `LRECL` of 50 in `README.md:73`, because the trailing `FILLER` is absent from the fixture; and `app/data/ASCII/discgrp.txt` holds 51 records where every other master fixture holds 50, with no duplicate 16-byte key among them (`app/data/ASCII/cardxref.txt`, `app/data/ASCII/discgrp.txt`). Both readings are kept.",
+      "known": "The exact width and line count of all nine fixtures; the field of `R-CVACT03Y` that the missing 14 bytes correspond to; and that the disclosure-group fixture's 51st record is a real disclosure group rather than a repeated row, since its key is unique.",
+      "close": "The EBCDIC originals of the two fixtures, or the input the load jobs are given in the environment the images were taken from.",
+      "documents": [
+        "3",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "CLU-07",
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-18",
+      "kind": "Conflicting evidence",
+      "gap": "**One job defines a customer cluster under a third name and deletes a fourth.** `app/jcl/DEFCUST.jcl:25` deletes `AWS.CCDA.CUSTDATA.CLUSTER`, and the statement after it creates `AWS.CUSTDATA.CLUSTER` — outside the application's high-level qualifier and with a ten-byte key where the customer master uses nine — so the member does not delete what it defines, and nothing then names the result (`app/jcl/DEFCUST.jcl:25`).",
+      "known": "The key length and record size the definition fixes, `KEYS(10 0) RECORDSIZE(500 500)` at `app/jcl/DEFCUST.jcl:35-38`, and that no job, program or CICS file definition reads the cluster afterwards, so what it holds is not established and its classification is left empty rather than guessed.",
+      "close": "A catalog lookup of both qualifiers, showing which cluster exists and whether anything ever wrote it.",
+      "documents": [
+        "3",
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-07"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-19",
+      "kind": "Needs confirmation",
+      "gap": "**One data set exists in the catalog and nowhere else.** `AWS.M2.CARDDEMO.SECURITY.PS` appears once in the whole checkout, as a catalog entry; no `DD` statement allocates it, no program opens it, `README.md` does not list it, and no copybook describes it, so what it holds, who writes it and whether it is still used are all open (`app/catlg/LISTCAT.txt#AWS.M2.CARDDEMO.SECURITY.PS`).",
+      "known": "That it is a catalogued non-VSAM data set in the application's high-level qualifier, recorded in document 3 as a store with no field list rather than with a guessed one.",
+      "close": "A catalog entry showing its record length and last-reference date, or the job that writes it.",
+      "documents": [
+        "3",
+        "7"
+      ],
+      "clusters": [
+        "CLU-05"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-20",
+      "kind": "Conflicting evidence",
+      "gap": "**Two members define one generation data group with different limits.** `app/jcl/DEFGDGB.jcl:26-56` defines six generation data groups with `LIMIT(5)`, and `app/jcl/REPTFILE.jcl:27` defines the report group again with `LIMIT(10)`; which limit is in force depends on which member ran last, and no source says which that was (`app/jcl/DEFGDGB.jcl:26`, `app/jcl/REPTFILE.jcl:27`). Both readings are kept.",
+      "known": "The seven generation-based data sets the catalog holds, and that five generations is the limit every other group carries; the retention section of document 3 records the disagreement rather than choosing a limit.",
+      "close": "A `LISTCAT GDG` output showing the limit actually in force on the report generation base.",
+      "documents": [
+        "3",
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-21",
+      "kind": "Missing source",
+      "gap": "**Nothing in the checkout states a retention period.** The only numbers are the generation limits in the job definitions, which belong to the members rather than to a policy, and no source says how long a transaction must be retrievable, how long a statement must be reproducible or how long a user's access history must survive. **The missing source is the application's data-retention and records-management policy**, which is not in the repository.",
+      "known": "The generation limits themselves, and the direction of the estate's practice: the transaction record and the balance are kept for five cycles or not at all, while the ten-record user security file is rebuilt every run.",
+      "close": "The application's retention and records-management policy, or the auditor's statement of the periods the business must meet.",
+      "documents": [
+        "3",
+        "6",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-22",
+      "kind": "Conflicting evidence",
+      "gap": "**The member's job card names a different job from the member.** `app/jcl/OPENFIL.jcl:1` carries `//OEPNFIL JOB 'Open files in CICS'` while the member is `OPENFIL` and both `README.md` run orders name `OPENFIL`, so a listing or a scheduler entry keyed on the job card would not match the name the documentation uses (`app/jcl/OPENFIL.jcl:1`).",
+      "known": "That the member does the work its name says — it reopens the same five VSAM files the close job closes — which is established from its steps rather than from its job card.",
+      "close": "The JCL as it is installed on the mainframe, or the scheduler's job entry, showing the name it actually runs under.",
+      "documents": [
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-06"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-23",
+      "kind": "Conflicting evidence",
+      "gap": "**Two members declare the same procedure name, and a third name resolves to both.** `app/proc/REPROC.prc:1` and `app/proc/TRANREPT.prc:1` both declare `//REPROC PROC`, so the member called `TRANREPT` defines a procedure called `REPROC`; a job invoking `REPROC` has two candidate members, a job invoking `TRANREPT` matches no `PROC` statement at all, and `app/jcl/TRANREPT.jcl` exists under that name as well (`app/proc/REPROC.prc:1`, `app/proc/TRANREPT.prc:1`). Both readings are kept.",
+      "known": "The steps inside both members — one `IDCAMS`, one `SORT` and one application program between them — and the fact that the report job is the only documented run of the report.",
+      "close": "The installed procedure library's member list, showing which member a submitted `EXEC PROC=TRANREPT` reaches.",
+      "documents": [
+        "1",
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-24",
+      "kind": "Missing source",
+      "gap": "**A member that the README names does not exist.** `README.md:69` gives the user-security sample as `See DEFUSR01.jcl (inline)`, and no member of that name is in `app/jcl`; the only load of the user security file in the checkout is the inline one inside `app/jcl/DUSRSECJ.jcl`, so the sample's provenance and contents cannot be read from the file the README points at (`README.md:69`).",
+      "known": "The records the security load builds, read from the inline data in `app/jcl/DUSRSECJ.jcl`, and the layout they follow, `CPY-CSUSR01Y`; also that the passwords it writes are fixed literals, which no source comments on.",
+      "close": "The `DEFUSR01.jcl` member, or operations' statement that the security load job superseded it.",
+      "documents": [
+        "1",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-05",
+        "CLU-07"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-25",
+      "kind": "Needs confirmation",
+      "gap": "**Two programs have no entry point in any JCL member.** No member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc` contains `EXEC PGM=CBSTM03B` or `EXEC PGM=CBTRN01C`: `CBSTM03B` is reached only through a `CALL` from `CBSTM03A`, and `CBTRN01C` is reached by nothing at all, so whether either was ever run — by hand or by a scheduler outside the checkout — is not established.",
+      "known": "Both programs' code, files and error paths, all recorded in document 4; `CBTRN01C` verifies a day's transactions against every master they refer to.",
+      "close": "The scheduler's job list, or a month of SMF records, showing whether either program was executed.",
+      "documents": [
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-04",
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-26",
+      "kind": "Needs confirmation",
+      "gap": "**The posting job allocates a generation of a group that only an unscheduled member creates.** The posting step writes into the `DALYREJS` generation base, and that base is defined only by `app/jcl/DALYREJS.jcl:24-28`, a member neither `README.md` order runs; as the documented orders stand, the posting step allocates a generation of a group that may not exist. Both readings are kept: the catalog holds five generations, so the group exists in the environment the snapshot came from.",
+      "known": "The base name, the `DISP=(NEW,CATLG,DELETE)` allocation on the posting step at `app/jcl/POSTTRAN.jcl:34-38`, and the five generations the catalog snapshot shows.",
+      "close": "Operations' statement that the reject-definition job runs before the cycle, or its addition to the run order.",
+      "documents": [
+        "2",
+        "4",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-27",
+      "kind": "Needs confirmation",
+      "gap": "**The statement build member as committed cannot be submitted.** The allocation for the statement file carries a corrupted continuation line, so the member fails at submit time; what the author intended can be read from the neighbouring statement file's allocation, but not from this member (`app/jcl/CREASTMT.JCL`).",
+      "known": "Every other step of the member, including the `SORT` that builds the statement's transaction file at `app/jcl/CREASTMT.JCL:54` and the two output allocations with record lengths of 80 and 100 at `:87-96`.",
+      "close": "The member as it exists on the mainframe, or the correction from the source repository's own commit history.",
+      "documents": [
+        "2",
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-04"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-28",
+      "kind": "Conflicting evidence",
+      "gap": "**The transaction alternate index is created by two members and destroyed by a third.** `app/jcl/TRANFILE.jcl:82-111` and `app/jcl/TRANIDX.jcl:25-52` both define `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX`, its path and its `BLDINDEX`, with no `COND=` and no delete first, so a second run of either fails at the define; and the backup job deletes the index and redefines only the base cluster, leaving CICS file `CXACAIX` pointing at nothing until the rebuild runs (`app/jcl/TRANIDX.jcl:25`). Both readings are kept.",
+      "known": "Which member runs where in the two documented orders — the load job in the setup order, the index job in the full-batch order — and that the delete-and-redefine gap is covered only by the close and open jobs that bracket the cycle.",
+      "close": "Operations' statement of which member owns the index, and confirmation of whether the rebuild is part of the nightly cycle.",
+      "documents": [
+        "2",
+        "3",
+        "4",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-06",
+        "CLU-07"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-29",
+      "kind": "Needs runtime evidence",
+      "gap": "**Whether the ten jobs that no run order names have ever run is a runtime fact.** Ten members appear in neither `README.md` order and are started by nothing in the estate, and the only evidence of their use is that they are committed (`README.md:82-98`, `README.md:163-183`).",
+      "known": "What each of the ten does, step by step, and which of them are load-bearing: the reject-definition job defines a base the posting step writes to, and the category-balance print is the only report of the category balances.",
+      "close": "Scheduler history or SMF records covering one month, showing which of the ten jobs were submitted.",
+      "documents": [
+        "0",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-07",
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-30",
+      "kind": "Conflicting evidence",
+      "gap": "**Two program definitions claim the same transaction id.** `TRANSID(CC00)` appears on `DEFINE PROGRAM(COCRDLIC)` (`app/csd/CARDDEMO.CSD:207`) and again on `DEFINE PROGRAM(COSGN00C)` (`app/csd/CARDDEMO.CSD:253`), while `DEFINE TRANSACTION(CC00)` binds `PROGRAM(COSGN00C)` (`app/csd/CARDDEMO.CSD:378-379`). Both readings are kept: by the transaction definition the id reaches the sign-on program, and the card-list program carries an initial-transaction attribute that contradicts it.",
+      "known": "Which program each transaction binds, from the `DEFINE TRANSACTION` statements; which screen each map draws; and that `CC00` is the entry point every session starts from, named in `README.md` and in the sign-on flow of document 5.",
+      "close": "A `CEMT INQUIRE PROGRAM(COCRDLIC)` and `CEMT INQUIRE TRANSACTION(CC00)` from the region, showing the attributes actually installed.",
+      "documents": [
+        "5",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "CLU-02",
+        "CLU-05"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-31",
+      "kind": "Conflicting evidence",
+      "gap": "**One installed transaction is missing from the documented inventory.** `DEFINE TRANSACTION(CDV1)` installs `DEVELOPER TRANSACTION - 1` with `STATUS(ENABLED)` (`app/csd/CARDDEMO.CSD:388-398`), while the online inventory in `README.md` lists seventeen transactions and does not name it (`README.md:209-231`). Both readings are kept: the region holds eighteen, the documentation describes seventeen.",
+      "known": "The transaction's id, its program binding and its installed status from the CSD, and the seventeen rows the README inventory holds.",
+      "close": "The installer's intent for the developer transaction — a statement that it is a scratch transaction to be removed, or a correction to the inventory.",
+      "documents": [
+        "0",
+        "5",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-32",
+      "kind": "Missing source",
+      "gap": "**A program the region may run has no source in the repository.** `DEFINE PROGRAM(COCRDSEC)` installs a program described as `CREDIT CARD SEARCH` (`app/csd/CARDDEMO.CSD:211-218`) and transaction `CDV1` binds it, but `app/cbl` holds no member called `COCRDSEC`, so its behaviour, inputs, outputs, files and error paths cannot be documented at all. The card-search program that does exist is `COCRDSLC`, bound to transaction `CCDL`.",
+      "known": "That the program is installed and its transaction enabled, and that no member of `app/cbl` or `app/cpy` refers to it. Two readings are stated in document 5 and neither is chosen: an older copy of the card-search program, or a developer's scratch copy.",
+      "close": "The `COCRDSEC` member, or a load-module listing for it, showing what the installed program does.",
+      "documents": [
+        "0",
+        "5",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-33",
+      "kind": "Missing source",
+      "gap": "**No estate dependency map exists in the checkout.** Every one of the 26 interfaces in document 2 is marked as new because there is no map to cite an estate identifier from, so which neighbouring application supplies the daily transaction file, who receives the statements and how this application sits in the estate cannot be stated from the repository (`app/jcl/POSTTRAN.jcl:22-26`).",
+      "known": "Every crossing the repository itself evidences: nine file feeds in, the statement and report files out, the 3270 sessions, the job-to-job hand-overs and the submitted-job queue, each with the statement that evidences it.",
+      "close": "The estate's dependency map, or the interface register of the programme that owns it.",
+      "documents": [
+        "2",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-34",
+      "kind": "Missing source",
+      "gap": "**Nothing in the checkout says who receives the output files.** No step prints, mails or transfers the reject file, the category-balance report, the transaction detail report or the two statement files; they are written and left on the volume, and no recipient, service level or transmission medium appears anywhere (`app/jcl/PRTCATBL.jcl:59-63`).",
+      "known": "That the files are produced, in what format and with what record length, and that the reject file has no reader at all in the estate.",
+      "close": "The distribution list or transfer job for the four outputs, and the operations run book that names where each goes.",
+      "documents": [
+        "2",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-04",
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-35",
+      "kind": "Missing source",
+      "gap": "**The application reads a daily transaction file that nothing in the repository writes.** The posting job reads `AWS.M2.CARDDEMO.DALYTRAN.PS` and posts it, and no member of `app/jcl` creates or writes that data set, so whatever produces it lies outside the application and is named nowhere in the checkout (`app/jcl/POSTTRAN.jcl:22-26`).",
+      "known": "The file's record layout, `CPY-CVTRA06Y` at 350 bytes, and the validation the posting program applies to every record: a keyed read of the card cross reference followed by a read of the account master.",
+      "close": "The interface specification of the system that sends the daily transaction file, or a sample of the file from a production day.",
+      "documents": [
+        "0",
+        "2",
+        "4"
+      ],
+      "clusters": [
+        "CLU-03"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-36",
+      "kind": "Conflicting evidence",
+      "gap": "**The report's date window is stated three incompatible ways.** The `SORT` in `app/proc/TRANREPT.prc:41-42` filters on its own date literals, `PGM-CBTRN03C` reads a start and an end date from `AWS.M2.CARDDEMO.DATEPARM`, and `PGM-CORPT00C` builds inline cards from what a user types on the report screen. Which one governs a given run is not established, and in the path the procedure documents the sort's literals override the parameter file (`app/proc/TRANREPT.prc:41-42`). All three readings are kept.",
+      "known": "All three mechanisms and the member that carries each, plus the fact that no member creates or maintains the parameter file, so its content is set by hand before a run.",
+      "close": "A production run of the report with its submitted JCL, showing which of the three supplied the dates.",
+      "documents": [
+        "2",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-37",
+      "kind": "Needs confirmation",
+      "gap": "**The close and open jobs check nothing.** Neither member reads the result of the `CEMT` command it issues, so a refused close or a refused open is invisible until a later step fails on a data set; and whether the pair is ever skipped — leaving the files closed to CICS for a whole cycle or open to it during batch — is not established (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`).",
+      "known": "Which five files the pair closes and reopens — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` — and that the other three file definitions are never closed.",
+      "close": "The console log or CICS job output of one cycle, showing the `CEMT` response codes.",
+      "documents": [
+        "2",
+        "4"
+      ],
+      "clusters": [
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-38",
+      "kind": "Needs runtime evidence",
+      "gap": "**No elapsed time is published anywhere in the checkout.** There is no SMF record, no CICS statistics report, no scheduler history and no run log, so how long the nightly cycle takes, how long any step within it takes and what response times the online transactions achieve are all unmeasured. The only boundary any source states is the one the close and open jobs define (`app/jcl/CLOSEFIL.jcl`).",
+      "known": "The shape of the work: which steps must finish before which, how much each reads and writes, and where the window opens and closes — recorded in the performance section of document 6 in place of a figure.",
+      "close": "One month of SMF type 30 records and CICS statistics covering the cycle and the online day.",
+      "documents": [
+        "0",
+        "6",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-39",
+      "kind": "Needs runtime evidence",
+      "gap": "**No record count, growth rate or production file size appears anywhere in the checkout.** The fixtures hold fifty records per master and the catalog snapshot records allocations rather than populations, so the size of the account, card, customer and transaction masters, the daily transaction file's volume and the growth a target must size for are all unestablished (`app/data/ASCII/acctdata.txt`).",
+      "known": "The layout and fixed length of every master, the allocations the definition jobs request, and the fixtures' line counts — everything except how many records the live files hold.",
+      "close": "A volume report or a catalog listing with record counts for the production masters, taken on a median day and on a peak day.",
+      "documents": [
+        "0",
+        "3",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-40",
+      "kind": "Needs runtime evidence",
+      "gap": "**Processor use is unmeasured.** No SMF 70 or 72 record, capacity report or capacity plan exists in the checkout, so the processor time the application consumes at the nightly peak, at the month-end peak and during the online day cannot be established, and neither can the share each workload takes (`app/jcl/INTCALC.jcl`).",
+      "known": "The relative weight of the workloads from their code and their file traffic — the interest accrual reads four files and writes a fifth, the statement build reads three more — which is what the scalability section of document 6 uses in place of a figure.",
+      "close": "Twelve months of SMF type 70 and 72 records for the machine, or the capacity plan that summarises them.",
+      "documents": [
+        "6",
+        "7"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-41",
+      "kind": "Needs runtime evidence",
+      "gap": "**What happens online while batch holds the files is a runtime fact.** Five of the eight CICS file definitions are closed for the window, so a sign-on attempt cannot read the user security file and each transaction answers through its own not-found or error branch; but how long the window lasts, what a user actually sees, and how locking behaves if a file is left open are stated by no source (`app/jcl/CLOSEFIL.jcl`).",
+      "known": "Which files are closed, which branch of each transaction answers during the window, read from the programs' response evaluations, and the five file names from the close and open jobs.",
+      "close": "A CICS log and a set of SMF records covering one batch window, showing what users were refused and for how long.",
+      "documents": [
+        "0",
+        "5",
+        "6"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-05",
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-42",
+      "kind": "Needs runtime evidence",
+      "gap": "**No source describes how a failed job is restarted.** The index job defines an index without deleting it first and the security load writes fixed passwords, so neither can be run twice as written; the posting step leaves a reject generation behind on failure and the statement build deletes its output before writing it. What operators actually do after a failure — restart, rerun or restore — is in no member and in no run book (`app/jcl/TRANIDX.jcl:25`).",
+      "known": "Which steps are not rerunnable and why, from each member's own statements, and the generation and delete conventions each relies on.",
+      "close": "The operations run book's restart procedure, or a scheduler restart history covering one failed cycle.",
+      "documents": [
+        "6",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-04",
+        "CLU-06",
+        "CLU-07"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-43",
+      "kind": "Needs confirmation",
+      "gap": "**A map copybook's typed facts have no field of their own, so they live in a note.** The generated map copybooks declare two 01-levels — the input view and its `REDEFINES` output view — with a field per screen field, and document 1's library table has fixed columns and no field array, so each member's 01-levels, its `Length:` and its `Used by:` are carried in that row's notes rather than in typed fields (`app/cpy-bms/COSGN00.CPY#COSGN0AO`). A consumer that expects them in a field array will not find them there.",
+      "known": "Each map layout's 01-levels, field names and pictures and its buffer length, read from the member and reconciled against the `DFHMDF` lengths of its map source; the sign-on map's output view is the one cited here.",
+      "close": "No source is missing: the confirmation needed is that a consumer reads the notes column for these facts.",
+      "documents": [
+        "1",
+        "5"
+      ],
+      "clusters": [
+        "CLU-09"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-44",
+      "kind": "Needs confirmation",
+      "gap": "**A job's facts have no array of their own, so they live in a free-form table block.** Document 4 carries each job's steps, data-set allocations and failure behaviour as element-and-detail rows beneath a band naming the job identifier, because that document's definition has no per-job array; a consumer that reads only typed columns sees no job facts at all (`app/jcl/POSTTRAN.jcl#EXEC PGM=CBTRN02C`).",
+      "known": "All 29 job rows and the 10 program rows exist, each banded by its unit identifier and each carrying its steps, allocations and error behaviour, which is how the coverage check reads them.",
+      "close": "No source is missing: the confirmation needed is that a consumer resolves each band to its job identifier and reads the rows beneath it.",
+      "documents": [
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-06",
+        "CLU-07",
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-45",
+      "kind": "Needs confirmation",
+      "gap": "**The map field table asked for cannot carry its four headers, so each field's facts are labelled parts of one row.** The requirement is a table with the columns Field, Length, Attribute and Source, and the online catalog's transaction tables accept only an element and a detail, so each field is one row whose detail carries `Length:`, `Attribute:` and `Source:`. All four facts are present, but a consumer looking for a four-column table will not find one (`app/bms/COSGN00.bms#DFHMDF`).",
+      "known": "Every field of all seventeen maps with its length, its input-or-protected attribute and the line of the map source that declares it, inside the transaction item that sends the map.",
+      "close": "No source is missing: the confirmation needed is that a consumer parses the labelled parts of each field row.",
+      "documents": [
+        "5"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Low"
+    }
+  ]
+}
