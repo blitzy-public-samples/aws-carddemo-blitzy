@@ -3,7 +3,7 @@
   "intro": [
     "This is the test plan for CardDemo as it stands. **The mainframe is the specification**: where a document in this set is silent, incomplete or contradicted, the behaviour the current system records for the same input is the expected result, and a suite fails when the target disagrees with that record.",
     "Every suite is drawn from units other documents own — the `JOB-` units of [[ref|4|workflows|document 4]], the `TXN-` units of [[ref|5|workflows|document 5]], the stores and fixtures of [[ref|3|data_stores|document 3]], the boundaries of [[ref|2|interface_register|document 2]] and the waves of [[ref|7|recommended_wave_sequence|document 7]]. A suite that named no unit of those documents would have nothing to test, so none exists here without one.",
-    "The plan is deliberately thin on numbers. The checkout holds no scheduler history, no SMF or CICS statistics and no production extract, so **no suite carries a volume, a response time, a test-window duration or a coverage percentage**. What cannot be established from the sources is held as a gap in [[ref|OG||document 10]] rather than estimated into a target."
+    "The plan is deliberately thin on numbers. The checkout holds no scheduler history, no SMF or CICS statistics and no production extract, so **no suite carries a volume, a response time, a test-window duration or a coverage percentage**. What cannot be established from the sources is held as a gap (`OG-38`, `OG-39`) in [[ref|OG||document 10]] rather than estimated into a target."
   ],
   "sections": {
     "summary": {
@@ -43,7 +43,7 @@
       "table": [
         {
           "level": "Program",
-          "what_is_tested": "One in-house batch program against fixed input, and the bytes it writes: `PGM-CBTRN02C` posting `app/data/ASCII/dailytran.txt` in `JOB-POSTTRAN`, `PGM-CBACT04C` accruing in `JOB-INTCALC`, `PGM-CBSTM03A` with `PGM-CBSTM03B` in `JOB-CREASTMT`, `PGM-CBTRN03C` reporting in `JOB-TRANREPT`, and the four listing programs `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C` and `PGM-CBCUS01C` behind the four read jobs. `PGM-CBTRN01C` is characterised as well although no job runs it, and `PGM-CSUTLDTC` is characterised through its two callers.",
+          "what_is_tested": "One in-house batch program against fixed input, and the bytes it writes: `PGM-CBTRN02C` posting `app/data/ASCII/dailytran.txt` in `JOB-POSTTRAN`, `PGM-CBACT04C` accruing in `JOB-INTCALC`, `PGM-CBSTM03A` with `PGM-CBSTM03B` in `JOB-CREASTMT`, `PGM-CBTRN03C` reporting in `JOB-TRANREPT`, and the four listing programs `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C` and `PGM-CBCUS01C` behind the four read jobs. `PGM-CBTRN01C` is characterised as well although no job runs it, and `PGM-CSUTLDTC` is characterised through its three callers.",
           "source_of_expected_result": "The current program's own output for the same input, captured before anything changes: the printed listing, the 80-byte text and 100-byte HTML lines `PGM-CBSTM03A` writes, the reject records `PGM-CBTRN02C` builds in `2500-WRITE-REJECT-REC` (`app/cbl/CBTRN02C.cbl#2500-WRITE-REJECT-REC`) and the abend code `PGM-CBACT01C` sets at `app/cbl/CBACT01C.cbl#9999-ABEND-PROGRAM`. Where the documents are silent the recorded behaviour of the current program stands as the expected result.",
           "where_it_runs": "A mainframe copy or emulator that can run the COBOL as it stands, with its own load library and the same fixed input on both sides.",
           "suites": "`TS-01`, `TS-02`"
@@ -89,7 +89,7 @@
         "Run the same fixed input on both sides. The nine fixtures in `app/data/ASCII` are that input wherever a load or a posting step is exercised, and the expected output is the current system's output for exactly those bytes.",
         "Reconcile by count, by key and by sum after every load and every posting pass, and stop the wave on the first mismatch. A count that differs means the conversion either lost a record or invented one, and no later suite can be believed on top of it.",
         "Keep every test artefact outside the `AWS.M2` qualifier, and take a backup generation before a rehearsal that posts: the load jobs delete and redefine their clusters (`app/jcl/ACCTFILE.jcl:22-61`) and `JOB-TRANBKP` empties the transaction master.",
-        "Block rather than pass on an unsettled rule. A case whose expected result depends on a fact the documents cannot establish — which source governs the report's date window, what `COCRDSEC` actually does — is recorded against [[ref|OG||document 10]] and reported as blocked, never as a pass.",
+        "Block rather than pass on an unsettled rule. A case whose expected result depends on a fact the documents cannot establish — which source governs the report's date window, what `COCRDSEC` actually does — is recorded against [[ref|OG||document 10]] (`OG-36`, `OG-32`) and reported as blocked, never as a pass.",
         "Re-run an earlier suite on whatever a later wave touches. The suites are cumulative, so a wave that changes a program re-runs that program's characterisation before its own suites run.",
         "Invent nothing that was not measured. Volumes, response times, test-window durations and coverage percentages do not exist in the sources, so they do not exist in this plan: a suite states the input it uses, not how large the production input is."
       ]
@@ -112,7 +112,7 @@
           "id": "TS-02",
           "suite": "Shared date service and copybook conformance",
           "purpose": "Prove that `PGM-CSUTLDTC` returns the same verdict for the same date input it is called with today, and that every record and map layout the estate compiles against is reproduced field for field at the same byte positions.",
-          "scope": "`TXN-CT02` and `TXN-CR00`, the two transactions whose programs call the date service (`app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS` and `app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY`), together with the 45 `CPY-` units of [[ref|1||document 1]] and [[ref|3|data_layouts|document 3]].",
+          "scope": "`TXN-CT02`, `TXN-CR00` and `TXN-CAUP`, the three transactions whose programs reach the date service (`app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS`, `app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY` and `app/cpy/CSUTLDPY.cpy#EDIT-DATE-LE` behind `PGM-COACTUPC`), together with the 45 `CPY-` units of [[ref|1||document 1]] and [[ref|3|data_layouts|document 3]].",
           "level": "Program",
           "waves": "`WAVE-B1`",
           "mode": "Automated, with a person reviewing the date cases that cross a leap year and a month end"
@@ -163,7 +163,7 @@
           "id": "TS-07",
           "suite": "Job submission and operator console interface",
           "purpose": "Prove the two halves of the operating interface that no application program controls: the `JOBS` transient data queue that carries the JCL `TXN-CR00` submits to the internal reader, and the five `CEMT SET FIL` close and open commands the batch window issues around the online region.",
-          "scope": "`TXN-CR00` through `PGM-CORPT00C` (`EXEC CICS WRITEQ TD QUEUE('JOBS')`, `app/cbl/CORPT00C.cbl:85-125`) submitting `JOB-TRANREPT`, and `JOB-CLOSEFIL` with `JOB-OPENFIL` (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) — the boundaries `IFC-25` and `IFC-26`.",
+          "scope": "`TXN-CR00` through `PGM-CORPT00C` (`EXEC CICS WRITEQ TD QUEUE('JOBS')`, `app/cbl/CORPT00C.cbl:517-518`) submitting a job that runs `//STEP10 EXEC PROC=TRANREPT` (`app/cbl/CORPT00C.cbl:94`), and `JOB-CLOSEFIL` with `JOB-OPENFIL` (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) — the boundaries `IFC-25` and `IFC-26`.",
           "level": "Interface",
           "waves": "`WAVE-B0`, `WAVE-B2`",
           "mode": "Manual-assisted: the console command's result is not machine-readable, so a person confirms the `CEMT` response for each file"
@@ -184,7 +184,7 @@
           "id": "TS-09",
           "suite": "Online transaction regression",
           "purpose": "Prove that all eighteen transactions still behave as their programs and maps say they do: the same map is sent, the same fields are accepted and refused, the same message is returned and the same next transaction is reached from the same key.",
-          "scope": "`TXN-CC00`, `TXN-CM00`, `TXN-CA00`, `TXN-CAVW`, `TXN-CAUP`, `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`, `TXN-CT00`, `TXN-CT01`, `TXN-CT02`, `TXN-CR00`, `TXN-CB00`, `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03` and `TXN-CDV1` — every `TXN-` unit of [[ref|5|workflows|document 5]].",
+          "scope": "`TXN-CC00` (`MAP-COSGN00`), `TXN-CM00` (`MAP-COMEN01`), `TXN-CA00` (`MAP-COADM01`), `TXN-CAVW` (`MAP-COACTVW`), `TXN-CAUP` (`MAP-COACTUP`), `TXN-CCLI` (`MAP-COCRDLI`), `TXN-CCDL` (`MAP-COCRDSL`), `TXN-CCUP` (`MAP-COCRDUP`), `TXN-CT00` (`MAP-COTRN00`), `TXN-CT01` (`MAP-COTRN01`), `TXN-CT02` (`MAP-COTRN02`), `TXN-CR00` (`MAP-CORPT00`), `TXN-CB00` (`MAP-COBIL00`), `TXN-CU00` (`MAP-COUSR00`), `TXN-CU01` (`MAP-COUSR01`), `TXN-CU02` (`MAP-COUSR02`), `TXN-CU03` (`MAP-COUSR03`) and `TXN-CDV1`, which has no map of its own — every `TXN-` and `MAP-` unit of [[ref|5|workflows|document 5]].",
           "level": "Online regression",
           "waves": "`WAVE-B1`, `WAVE-B3`, `WAVE-B4`",
           "mode": "Scripted 3270 sessions replayed against a test region, with a person walking one path per transaction by hand"
@@ -222,7 +222,7 @@
         },
         {
           "data_set": "`app/data/ASCII/cardxref.txt`",
-          "contents": "50 cross-reference records of **36** characters each, read against a **50**-byte record and an `FB` `LRECL` of 50 (`README.md:73`, layout `R-CVACT03Y`). The 14-byte shortfall is the one conversion question inside the fixture set: **Needs SME** until it is settled, and carried as a gap in [[ref|OG||document 10]].",
+          "contents": "50 cross-reference records of **36** characters each, read against a **50**-byte record and an `FB` `LRECL` of 50 (`README.md:73`, layout `R-CVACT03Y`). The 14-byte shortfall is the one conversion question inside the fixture set: **Needs SME** until it is settled, and carried as a gap (`OG-17`) in [[ref|OG||document 10]].",
           "used_by": "`TS-03`, `TS-06`, `TS-08`"
         },
         {
@@ -273,7 +273,7 @@
         },
         {
           "data_set": "`FIL-AWS.M2.CARDDEMO.DATEPARM` — **must be built**",
-          "contents": "One 80-byte record carrying the date window the transaction report filters on (`FD FD-DATEPARM-REC PIC X(80)`, `app/cbl/CBTRN03C.cbl:87-88`). No member in `app/jcl` creates it, and the same window is also written as two `SYMNAMES` literals (`app/proc/TRANREPT.prc:41-42`) and inline by `PGM-CORPT00C` (`app/cbl/CORPT00C.cbl:116-125`), so **which source governs has to be settled before this row can be used**. The delivery team must build the record once it is, and the question is recorded in [[ref|OG||document 10]].",
+          "contents": "One 80-byte record carrying the date window the transaction report filters on (`FD FD-DATEPARM-REC PIC X(80)`, `app/cbl/CBTRN03C.cbl:87-88`). No member in `app/jcl` creates it, and the same window is also written as two `SYMNAMES` literals (`app/proc/TRANREPT.prc:41-42`) and inline by `PGM-CORPT00C` (`app/cbl/CORPT00C.cbl:116-125`), so **which source governs has to be settled before this row can be used**. The delivery team must build the record once it is, and the question is recorded (`OG-13`, `OG-36`) in [[ref|OG||document 10]].",
           "used_by": "`TS-05`, `TS-08`"
         },
         {

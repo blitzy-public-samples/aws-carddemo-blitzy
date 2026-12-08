@@ -8,7 +8,7 @@
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo is **one CICS application and one batch cycle over six VSAM clusters and a small set of sequential files**. Eighteen transactions are installed in the CICS group `CARDDEMO` behind seventeen BMS mapsets; seventeen COBOL programs serve them online, ten more run in batch, and the twenty-eighth is a date-validation routine that two of the online programs call. Twenty-nine JCL members make up the batch estate: the two run orders in `README.md` between them name nineteen of them, and the other ten appear in no documented sequence. There is no database and no messaging middleware — every record the application keeps is a VSAM data set or a fixed-width file, and the only queue in it is the CICS transient data queue that submits a batch job from an online screen (`README.md#Technologies used`).",
+      "text": "CardDemo is **one CICS application and one batch cycle over six VSAM clusters and a small set of sequential files**. Eighteen transactions are installed in the CICS group `CARDDEMO` behind seventeen BMS mapsets; seventeen COBOL programs serve them online, ten more run in batch, and the twenty-eighth is a date-validation routine that three of the online programs reach — two of them directly (`app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY`, `app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS`) and a third through the `CSUTLDPY` copybook, whose `EDIT-DATE-LE` paragraph issues the call (copied at `app/cbl/COACTUPC.cbl:4232`; `app/cpy/CSUTLDPY.cpy#EDIT-DATE-LE`). Twenty-nine JCL members make up the batch estate: the two run orders in `README.md` between them name nineteen of them, and the other ten appear in no documented sequence. There is no database and no messaging middleware — every record the application keeps is a VSAM data set or a fixed-width file, and the only queue in it is the CICS transient data queue that submits a batch job from an online screen (`README.md#Technologies used`).",
       "kpis": [
         {
           "value": "18",
@@ -37,7 +37,7 @@
         "**One transaction the documented inventory does not list.** `TXN-CDV1` is installed as `DEVELOPER TRANSACTION - 1` and bound to a program with no source member, so the estate holds eighteen transactions where `README.md#Application Inventory` shows seventeen (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CDV1)`).",
         "**The batch side is sequenced by hand.** The only statement of run order anywhere in the checkout is the two tables in `README.md`; there is no scheduler definition, no calendar and no run book (`README.md#Running full batch`).",
         "**The batch window is defined by two jobs, not by a clock.** `JOB-CLOSEFIL` closes five VSAM files to the CICS region and `JOB-OPENFIL` reopens them, with the reload and posting work in between (`app/jcl/CLOSEFIL.jcl#CLCIFIL`, `app/jcl/OPENFIL.jcl#OPCIFIL`).",
-        "**Nothing about volume, timing or cost is measured here.** No user count, response time, record count or run duration is published in the sources, so none is stated; each of those questions is a runtime-evidence gap in [[ref|OG||document 10]]."
+        "**Nothing about production volume, timing or cost is measured here.** No user count, response time or run duration is published in the sources, so none is stated, and no growth rate is; the record counts the checkout does hold are the catalog snapshot's point-in-time `REC-TOTAL` per VSAM component and the record counts of the `app/data/ASCII` load images, neither of which is a production volume, and document 3 registers them store by store. Each of those questions is a runtime-evidence gap (`OG-38`, `OG-39`, `OG-40`) in [[ref|OG||document 10]]."
       ]
     },
     "what_bil_is_for": {
@@ -45,7 +45,7 @@
       "table": [
         {
           "business_function": "Sign on and be sent to the right menu",
-          "in_business_terms": "A clerk or an administrator identifies themselves with a user id and password. The application checks the pair against the user security file `USRSEC`, then opens the menu the user's role entitles them to: account, credit card, transaction, report and bill-payment functions for a back-office user, user administration for an administrator.",
+          "in_business_terms": "A clerk or an administrator identifies themselves with a user id and password. The application checks the pair against its own user security records, then opens the menu the user's role entitles them to: account, credit card, transaction, report and bill-payment functions for a back-office user, user administration for an administrator.",
           "a_failure_looks_like": "Nobody can start work, and every function behind the sign-on screen is lost for as long as it lasts; or a user reaches functions their role should never have had. An unknown user id and a wrong password are both refused on the sign-on screen with a message (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`)."
         },
         {
@@ -101,7 +101,7 @@
         {
           "stream": "**Statements and reports** — `JOB-CREASTMT`, `JOB-TRANREPT`",
           "business_function": "Bill the customer and report on activity",
-          "what_it_does_for_the_business": "`JOB-CREASTMT` builds the customer statement by joining the transaction master with the account, cross-reference and customer files, and writes it twice — as text and as HTML — for whatever collects and mails it (`app/jcl/CREASTMT.JCL#STEP040`). `JOB-TRANREPT` produces the transaction detail report for a date range from the transaction backup generation (`app/proc/TRANREPT.prc#STEP10R`), and the same report can be asked for from an online screen, which submits the job itself (`app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ`)."
+          "what_it_does_for_the_business": "`JOB-CREASTMT` builds the customer statement by joining the transaction master with the account, cross-reference and customer files, and writes it twice — as text and as HTML — for whatever collects and mails it (`app/jcl/CREASTMT.JCL#STEP040`). `JOB-TRANREPT` produces the transaction detail report for a date range from the transaction backup generation (`app/proc/TRANREPT.prc#STEP10R`), and the same report can be asked for from an online screen, which submits a job of its own that runs `EXEC PROC=TRANREPT` (`app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ`)."
         },
         {
           "stream": "**Backup, combination and the batch window** — `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-CLOSEFIL`, `JOB-OPENFIL`",
@@ -111,7 +111,7 @@
         {
           "stream": "**On-demand read, print and definition jobs** — `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`, `JOB-PRTCATBL`, `JOB-CBADMCDJ`, `JOB-DEFCUST`, `JOB-DALYREJS`, `JOB-REPTFILE`",
           "business_function": "Check, print and define on request",
-          "what_it_does_for_the_business": "Four jobs read one master file and print its contents, so that a dispute or a data question can be checked against the file itself (`JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`); `JOB-PRTCATBL` prints the category balances; three define data sets and generations the documented run orders assume but never create (`JOB-DEFCUST`, `JOB-DALYREJS`, `JOB-REPTFILE`); and `JOB-CBADMCDJ` installs the CICS resource definitions held in the CSD. **Nothing schedules them**, so when and whether they run is a runtime-evidence gap in [[ref|OG||document 10]]."
+          "what_it_does_for_the_business": "Four jobs read one master file and print its contents, so that a dispute or a data question can be checked against the file itself (`JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`); `JOB-PRTCATBL` prints the category balances; three define data sets and generations the documented run orders assume but never create (`JOB-DEFCUST`, `JOB-DALYREJS`, `JOB-REPTFILE`); and `JOB-CBADMCDJ` installs the CICS resource definitions held in the CSD. **Nothing schedules them**, so when and whether they run is a runtime-evidence gap (`OG-29`) in [[ref|OG||document 10]]."
         }
       ],
       "online_screens_table": [
@@ -119,17 +119,17 @@
           "_group": "Sign-on and the two menus"
         },
         {
-          "screen": "`TXN-CC00` Sign on — `PGM-COSGN00C`, mapset `COSGN00`",
+          "screen": "`TXN-CC00` Sign on — `PGM-COSGN00C`, mapset `MAP-COSGN00`",
           "business_function": "Sign on",
           "what_it_does_for_the_business": "The entry point to everything else. It takes a user id and a password, checks the pair against the user security file, and passes the user to the administration menu or the main menu according to the user type held in their security record. An unknown user id, a wrong password and a failure to read the file are each refused on the same screen with their own message (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`)."
         },
         {
-          "screen": "`TXN-CM00` Main menu — `PGM-COMEN01C`, mapset `COMEN01`",
+          "screen": "`TXN-CM00` Main menu — `PGM-COMEN01C`, mapset `MAP-COMEN01`",
           "business_function": "Back-office functions",
           "what_it_does_for_the_business": "Presents the ten functions a back-office user may choose, each as a numbered option bound to one program: account view, account update, credit card list, credit card view, credit card update, transaction list, transaction view, transaction add, transaction reports and bill payment (`app/cpy/COMEN02Y.cpy#CDEMO-MENU-OPTIONS-DATA`). Choosing an option passes control to that program with the session carried forward."
         },
         {
-          "screen": "`TXN-CA00` Administration menu — `PGM-COADM01C`, mapset `COADM01`",
+          "screen": "`TXN-CA00` Administration menu — `PGM-COADM01C`, mapset `MAP-COADM01`",
           "business_function": "User administration",
           "what_it_does_for_the_business": "Presents the four administration functions — user list, user add, user update and user delete — as numbered options, and is the menu a user whose security record says `A` reaches directly from sign-on (`app/cpy/COADM02Y.cpy#CDEMO-ADMIN-OPTIONS-DATA`)."
         },
@@ -137,12 +137,12 @@
           "_group": "Account functions behind the main menu"
         },
         {
-          "screen": "`TXN-CAVW` Account view — `PGM-COACTVWC`, mapset `COACTVW`",
+          "screen": "`TXN-CAVW` Account view — `PGM-COACTVWC`, mapset `MAP-COACTVW`",
           "business_function": "Account inquiry",
           "what_it_does_for_the_business": "Displays one account's record for a clerk or a customer on the telephone — account id, active status, current balance, credit limit, cash-credit limit, open, expiration and reissue dates, current-cycle credit and debit, ZIP and account group — together with the cardholder's name, address, telephone numbers, date of birth, government-issued id, EFT account and credit score, read from the customer master in the same conversation. **It reads and never writes** (`app/cpy/CVACT01Y.cpy#ACCOUNT-RECORD`, `app/cpy/CVCUS01Y.cpy#CUSTOMER-RECORD`, `app/cbl/COACTVWC.cbl#9400-GETCUSTDATA-BYCUST`)."
         },
         {
-          "screen": "`TXN-CAUP` Account update — `PGM-COACTUPC`, mapset `COACTUP`",
+          "screen": "`TXN-CAUP` Account update — `PGM-COACTUPC`, mapset `MAP-COACTUP`",
           "business_function": "Account maintenance",
           "what_it_does_for_the_business": "Shows the same account and cardholder record with the fields a service call may alter opened for input, validates every field it accepts — phone number, state, ZIP, SSN, credit score among them — and writes the amended account record back to the account master **and the amended cardholder details back to the customer master in the same update step** (`app/cbl/COACTUPC.cbl#9600-WRITE-PROCESSING`)."
         },
@@ -150,17 +150,17 @@
           "_group": "Credit card functions behind the main menu"
         },
         {
-          "screen": "`TXN-CCLI` Credit card list — `PGM-COCRDLIC`, mapset `COCRDLI`",
+          "screen": "`TXN-CCLI` Credit card list — `PGM-COCRDLIC`, mapset `MAP-COCRDLI`",
           "business_function": "Card inquiry",
           "what_it_does_for_the_business": "Lists the cards that belong to an account, a few at a time with forward and backward paging, and lets the user open one card in full or go on to change it."
         },
         {
-          "screen": "`TXN-CCDL` Credit card view — `PGM-COCRDSLC`, mapset `COCRDSL`",
+          "screen": "`TXN-CCDL` Credit card view — `PGM-COCRDSLC`, mapset `MAP-COCRDSL`",
           "business_function": "Card inquiry",
           "what_it_does_for_the_business": "Displays one card in full — card number, account, CVV, embossed name, expiration date and active status — whether it was reached from the list or by typing a card number on the screen (`app/cpy/CVACT02Y.cpy#CARD-RECORD`)."
         },
         {
-          "screen": "`TXN-CCUP` Credit card update — `PGM-COCRDUPC`, mapset `COCRDUP`",
+          "screen": "`TXN-CCUP` Credit card update — `PGM-COCRDUPC`, mapset `MAP-COCRDUP`",
           "business_function": "Card maintenance",
           "what_it_does_for_the_business": "Changes the mutable fields of one card — active status, expiration date, embossed name and CVV — and writes the card record back, which is how a lost or stolen card is blocked; the account the card belongs to is carried into the write from the record being updated and is not changed here (`app/cbl/COCRDUPC.cbl#9200-WRITE-PROCESSING`)."
         },
@@ -168,17 +168,17 @@
           "_group": "Transaction functions behind the main menu"
         },
         {
-          "screen": "`TXN-CT00` Transaction list — `PGM-COTRN00C`, mapset `COTRN00`",
+          "screen": "`TXN-CT00` Transaction list — `PGM-COTRN00C`, mapset `MAP-COTRN00`",
           "business_function": "Transaction inquiry",
           "what_it_does_for_the_business": "Pages through the transactions recorded against a card and account, showing transaction id, type, category, source, amount and description for each, and lets the user open one to see it in full."
         },
         {
-          "screen": "`TXN-CT01` Transaction view — `PGM-COTRN01C`, mapset `COTRN01`",
+          "screen": "`TXN-CT01` Transaction view — `PGM-COTRN01C`, mapset `MAP-COTRN01`",
           "business_function": "Transaction inquiry",
           "what_it_does_for_the_business": "Shows every field of one transaction read from the transaction file — including the merchant name, city and ZIP, the card number and the original and processed timestamps — so that a query about a charge is answered from the original record (`app/cpy/CVTRA05Y.cpy#TRAN-RECORD`)."
         },
         {
-          "screen": "`TXN-CT02` Transaction add — `PGM-COTRN02C`, mapset `COTRN02`",
+          "screen": "`TXN-CT02` Transaction add — `PGM-COTRN02C`, mapset `MAP-COTRN02`",
           "business_function": "Transaction capture",
           "what_it_does_for_the_business": "Adds a transaction to the online transaction file when one has to be captured by hand: the card, type, category, source, amount and description are validated and written to `TRANSACT`, the file the transaction inquiry screens read (`app/cbl/COTRN02C.cbl#ADD-TRANSACTION`, `app/cbl/COTRN02C.cbl#WS-TRANSACT-FILE`)."
         },
@@ -186,12 +186,12 @@
           "_group": "Reports and payments behind the main menu"
         },
         {
-          "screen": "`TXN-CR00` Transaction reports — `PGM-CORPT00C`, mapset `CORPT00`",
+          "screen": "`TXN-CR00` Transaction reports — `PGM-CORPT00C`, mapset `MAP-CORPT00`",
           "business_function": "Management reporting",
           "what_it_does_for_the_business": "Takes a date range from the screen, validates it, and submits the transaction detail report to run on the batch side by writing the job's JCL to the `JOBS` queue, so the report is produced by the same program a batch run would use (`app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ`, `app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`)."
         },
         {
-          "screen": "`TXN-CB00` Bill payment — `PGM-COBIL00C`, mapset `COBIL00`",
+          "screen": "`TXN-CB00` Bill payment — `PGM-COBIL00C`, mapset `MAP-COBIL00`",
           "business_function": "Bill payment",
           "what_it_does_for_the_business": "Pays an account balance in full from the screen and records a transaction for the payment, so that the money taken and the spending it settles are read from the same history (`app/cbl/COBIL00C.cbl#MAIN-PARA`)."
         },
@@ -199,22 +199,22 @@
           "_group": "User administration behind the administration menu"
         },
         {
-          "screen": "`TXN-CU00` List users — `PGM-COUSR00C`, mapset `COUSR00`",
+          "screen": "`TXN-CU00` List users — `PGM-COUSR00C`, mapset `MAP-COUSR00`",
           "business_function": "User administration",
           "what_it_does_for_the_business": "Lists the security records held in the user security file, with paging, so that an administrator can see who can sign on and with what user type."
         },
         {
-          "screen": "`TXN-CU01` Add user — `PGM-COUSR01C`, mapset `COUSR01`",
+          "screen": "`TXN-CU01` Add user — `PGM-COUSR01C`, mapset `MAP-COUSR01`",
           "business_function": "User administration",
           "what_it_does_for_the_business": "Adds a security record — user id, first and last name, password and user type — so that a new clerk or administrator can sign on (`app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`)."
         },
         {
-          "screen": "`TXN-CU02` Update user — `PGM-COUSR02C`, mapset `COUSR02`",
+          "screen": "`TXN-CU02` Update user — `PGM-COUSR02C`, mapset `MAP-COUSR02`",
           "business_function": "User administration",
           "what_it_does_for_the_business": "Reads one security record and writes it back changed, which is how a password is reset and how a user's type is raised to administrator or taken away."
         },
         {
-          "screen": "`TXN-CU03` Delete user — `PGM-COUSR03C`, mapset `COUSR03`",
+          "screen": "`TXN-CU03` Delete user — `PGM-COUSR03C`, mapset `MAP-COUSR03`",
           "business_function": "User administration",
           "what_it_does_for_the_business": "Deletes a security record, which is how a leaver loses access to card, account and customer data."
         },
@@ -224,7 +224,7 @@
         {
           "screen": "`TXN-CDV1` Developer transaction 1",
           "business_function": "Not established",
-          "what_it_does_for_the_business": "The resource definition installs `TXN-CDV1` as `DEVELOPER TRANSACTION - 1`, bound to the program `COCRDSEC`, and `app/cbl` holds no source member for that program (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CDV1)`, `app/csd/CARDDEMO.CSD#DEFINE PROGRAM(COCRDSEC)`). The documented inventory lists seventeen transactions and omits this one. **What it does for the business cannot be established from the checkout**, and the omission is a conflicting-evidence gap in [[ref|OG||document 10]]."
+          "what_it_does_for_the_business": "The resource definition installs `TXN-CDV1` as `DEVELOPER TRANSACTION - 1`, bound to the program `COCRDSEC`, and `app/cbl` holds no source member for that program (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CDV1)`, `app/csd/CARDDEMO.CSD#DEFINE PROGRAM(COCRDSEC)`). The documented inventory lists seventeen transactions and omits this one. **What it does for the business cannot be established from the checkout**, and the omission is a conflicting-evidence gap (`OG-31`) and the absent source a `Missing source` gap (`OG-32`) in [[ref|OG||document 10]]."
         }
       ]
     },
@@ -254,7 +254,7 @@
         },
         {
           "when": "**After posting**",
-          "what_happens": "`JOB-INTCALC` calculates interest and fees into a system transaction generation, `JOB-TRANBKP` copies the transaction master to a backup and clears it, `JOB-COMBTRAN` merges the system transactions with the day's own, `JOB-CREASTMT` produces the statement files and `JOB-TRANIDX` defines the alternate index on the transaction file.",
+          "what_happens": "`JOB-INTCALC` calculates interest and fees into a system transaction generation, `JOB-TRANBKP` copies the transaction master to a backup and clears it, `JOB-COMBTRAN` merges the system transactions with the day's own, `JOB-CREASTMT` produces the statement files and `JOB-TRANIDX` defines the alternate index on the transaction file (`README.md:178-182`).",
           "business_purpose": "Interest is charged, the day's record is preserved against a later dispute, and the statement the customer receives exists."
         },
         {
@@ -267,7 +267,7 @@
         },
         {
           "when": "**Whenever staff are signed on**",
-          "what_happens": "Users sign on through `TXN-CC00` and work the ten main-menu and four administration functions; the only batch work they can start is the report request from `TXN-CR00`, which writes the job to the `JOBS` queue.",
+          "what_happens": "Users sign on through `TXN-CC00` and work the ten main-menu and four administration functions; the only batch work they can start is the report request from `TXN-CR00`, which writes the job to the `JOBS` queue (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`, `app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`, `app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ`).",
           "business_purpose": "Serve the customer at the counter or on the telephone."
         },
         {
@@ -275,17 +275,13 @@
         },
         {
           "when": "**On demand**",
-          "what_happens": "Ten jobs appear in neither run order. Nine of them belong to no stream above and run only when someone asks for them: `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`, `JOB-PRTCATBL`, `JOB-CBADMCDJ`, `JOB-DEFCUST`, `JOB-DALYREJS` and `JOB-REPTFILE`. The tenth, `JOB-TRANREPT`, produces the transaction report and is started from the online screen rather than by an operator.",
+          "what_happens": "Ten jobs appear in neither of the two run orders (`README.md:84-98`, `README.md:167-183`). Nine of them are the on-demand read, print and definition stream of the capability table above and run only when someone asks for them: `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`, `JOB-PRTCATBL`, `JOB-CBADMCDJ`, `JOB-DEFCUST`, `JOB-DALYREJS` and `JOB-REPTFILE`. The tenth, `JOB-TRANREPT`, produces the transaction detail report from the transaction backup generation (`app/jcl/TRANREPT.jcl#STEP05R`). **The online screen does not run that member**: it submits a job card of its own carrying `//STEP10 EXEC PROC=TRANREPT` (`app/cbl/CORPT00C.cbl:94`), the procedure member whose `STEP10R` runs `PGM-CBTRN03C` (`app/proc/TRANREPT.prc#STEP10R`), while the member `app/jcl/TRANREPT.jcl` itself has no starter anywhere in the checkout. Neither reading is chosen here: the disagreement is registered in [[ref|OG||document 10]].",
           "business_purpose": "Answer a question about the data, print a file, or define a resource or data set that one of the two sequences assumes will already be there."
         }
       ],
-      "text_2": "**There is no calendar in the checkout.** Nothing in `README.md` or in `app/jcl` says how often a cycle runs, at what time, or on which days, so this document records an order and not a frequency. The missing scheduler definition, the missing run book and every unmeasured duration are gaps in [[ref|OG||document 10]], and the job-by-job steps, data sets and dependencies behind this order are in [[ref|4|workflows|document 4]]."
+      "text_2": "**There is no calendar in the checkout.** Nothing in `README.md` or in `app/jcl` says how often a cycle runs, at what time, or on which days, so this document records an order and not a frequency. The missing scheduler definition, the missing run book and every unmeasured duration are gaps (`OG-01`, `OG-38`) in [[ref|OG||document 10]], and the job-by-job steps, data sets and dependencies behind this order are in [[ref|4|workflows|document 4]]."
     },
     "where_bil_fits_in_the_estate": {
-      "diagram": {
-        "caption": "CardDemo between the people who work it, the file that feeds it, the fixtures that load it and the files it leaves behind",
-        "source": "flowchart LR\n    Staff[\"People at 3270 terminals\"]\n    Feed[\"Daily card transaction feed\"]\n    Fixtures[\"Master-file fixtures\"]\n    Online[\"CardDemo online: CICS region, 18 transactions\"]\n    Batch[\"CardDemo batch: 29 JCL members\"]\n    Files[\"VSAM data: 6 clusters, 2 alternate-index paths\"]\n    Out[\"Statement and report data sets\"]\n    Staff -->|sign on and work| Online\n    Online -->|screens and messages| Staff\n    Online --> Files\n    Online -->|submit the report job| Batch\n    Batch --> Files\n    Feed -->|posted overnight| Batch\n    Fixtures -->|loaded at setup| Batch\n    Batch -->|statements and reports| Out\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class Online,Batch core\n    class Files store\n    class Staff,Feed,Fixtures,Out ext"
-      },
       "table": [
         {
           "neighbor": "The people who work the application, at 3270 terminals",
@@ -302,7 +298,7 @@
         {
           "neighbor": "Whatever loads the master-file fixtures",
           "relationship": "Upstream, at installation and on a refresh",
-          "what_bil_gives_or_gets": "CardDemo gets the nine fixed-width fixtures in `app/data/ASCII` — accounts, cards, customers, the card-to-account cross reference, disclosure groups, transaction categories, transaction types, category balances and the daily transactions — and the load jobs turn them into the VSAM data sets the online side reads.",
+          "what_bil_gives_or_gets": "CardDemo gets nine fixed-width fixtures in `app/data/ASCII`. Eight of them — the account, card, customer and card-to-account cross-reference masters, the disclosure groups, the transaction categories, the transaction types and the category balances — are copied into their VSAM stores by the load jobs (`app/jcl/ACCTFILE.jcl#STEP15`), and **four of those stores, `DISCGRP`, `TCATBALF`, `TRANCATG` and `TRANTYPE`, are read only by the batch side**: the CSD exposes `ACCTDAT`, `CARDAIX`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `CXACAIX`, `TRANSACT` and `USRSEC` and nothing else (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`). The ninth, `dailytran.txt`, is loaded by no job at all: it is the day's transaction file the posting program reads (`app/jcl/POSTTRAN.jcl#DALYTRAN`), registered as an interface in [[ref|2|interface_register|document 2]].",
           "connection": "`app/data/ASCII/acctdata.txt`, loaded by `JOB-ACCTFILE` (`app/jcl/ACCTFILE.jcl#STEP05`); the other fixtures are loaded by the other load jobs in the same stream."
         },
         {
@@ -313,7 +309,7 @@
         }
       ],
       "note": [
-        "**No other application appears anywhere in the sources.** The estate edge of CardDemo is made of the people at 3270 terminals, the file that feeds it the day's transactions, the fixtures that load its master files, and the statement and report files it leaves behind. Anything further would have to come from an estate map the checkout does not hold, so it is not claimed here; what remains unestablished about the estate edge is registered in [[ref|OG||document 10]].",
+        "**No other application appears anywhere in the sources.** The estate edge of CardDemo is made of the people at 3270 terminals, the file that feeds it the day's transactions, the fixtures that load its master files, and the statement and report files it leaves behind. Anything further would have to come from an estate map the checkout does not hold, so it is not claimed here; what remains unestablished about the estate edge is registered (`OG-33`, `OG-35`) in [[ref|OG||document 10]].",
         "The online and batch sides are one application, not two: `TXN-CR00` asks for the transaction report by writing the job's JCL to the `JOBS` transient data queue, which the batch reader then runs (`app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`).",
         "The batch window is defined by two jobs rather than by a clock: `JOB-CLOSEFIL` closes five of the eight CICS file definitions — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` — and `JOB-OPENFIL` reopens the same five (`app/jcl/OPENFIL.jcl#OPCIFIL`). That is evidence of an order, not of a time, and no source states what the online users can do while it holds.",
         "Every program runs from one library: the CICS resource definition names `AWS.M2.CARDDEMO.LOADLIB` for both of its libraries, and every batch step that runs a COBOL program puts that same library in its `STEPLIB` (`app/csd/CARDDEMO.CSD#DEFINE LIBRARY(CARDDLIB)`). A migration that leaves the library where it is changes nothing about how the work is bound to its code."

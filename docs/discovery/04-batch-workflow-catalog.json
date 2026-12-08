@@ -1,14 +1,14 @@
 {
   "informs": "Informs every batch decision that follows discovery: which jobs must move together, what each job actually reads and writes, which steps cannot be rerun, which programs have no entry point, and which parts of the documented run order the sources cannot support.",
   "intro": [
-    "This is the batch-side record of CardDemo: **29 batch jobs, one for each member of `app/jcl`**, and the **ten COBOL programs they run**, documented job by job and program by program. Every step, every data-set allocation and every file a program opens is read from the member that declares it, because the reader has no mainframe access and cannot go and look. Where a fact is read from a source it is tagged [[ev|Observed]]; where a purpose is reconstructed from the code's own vocabulary it is [[ev|Inferred]]; where the sources disagree or say nothing the row says so and is tagged [[ev|Needs SME]].",
+    "This is the batch-side record of CardDemo: **29 batch jobs, one for each member of `app/jcl`**, and the **ten COBOL programs they run**, documented job by job and program by program. Every step, every data-set allocation and every file a program opens is read from the member that declares it, because the reader has no mainframe access and cannot go and look. Where a fact is read from a source it is tagged `Observed`; where a purpose is reconstructed from the code's own vocabulary it is `Inferred`; where the sources disagree or say nothing the row says so and is tagged `Needs SME`.",
     "**One identifier per unit, defined here and nowhere else.** A job is `JOB-` plus the member name (`JOB-POSTTRAN` is `app/jcl/POSTTRAN.jcl`); a batch program is `PGM-` plus the member name without its extension (`PGM-CBTRN02C`). The seventeen online programs belong to [[ref|5|workflows|document 5]], the callable date routine to [[ref|1|third_party_and_in_house_libraries|document 1]], and every data set a job touches is defined in [[ref|3|data_stores|document 3]] as a `TBL-` or `FIL-` unit that this document cites and never redefines. The interface register that turns these file movements into boundaries is [[ref|2|interface_register|document 2]].",
     "**What a job row states.** Each `JOB-` unit opens a band; under it sit the steps with the program or procedure each one runs, the data sets read, the data sets written or updated, one sentence on what the job does for the business, what happens when a step fails, and where the job's run is (or is not) documented. A file the job allocates but the program never opens is recorded on the **job** row, not as a file access of the program, and a program's access mode is read from its verbs — `OPEN INPUT` with `READ` is `read`, `OPEN OUTPUT` with `WRITE` is `write`, `OPEN I-O` with `REWRITE` or `DELETE` is `update`.",
-    "**Nothing in this document is a schedule.** The checkout holds no scheduler definition, no run book and no job history: the only statement of order anywhere is the two hand-written lists in `README.md`. This document therefore records the order and the data dependencies the JCL itself establishes and says explicitly where no source fixes a frequency, a time of day or a calendar. Those absences are gaps, and the register that collects them is [[ref|OG||document 10]]."
+    "**Nothing in this document is a schedule.** The checkout holds no scheduler definition, no run book and no job history: the only statement of order anywhere is the two hand-written lists in `README.md`. This document therefore records the order and the data dependencies the JCL itself establishes and says explicitly where no source fixes a frequency, a time of day or a calendar. Those absences are gaps (`OG-01`), and the register that collects them is [[ref|OG||document 10]]."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo's batch side is **29 jobs containing 79 `EXEC` steps**, and it does most of its work through IBM utilities rather than application code: **51 of those steps are `IDCAMS`**, 8 are `SDSF` console commands that close and reopen VSAM files to the CICS region, 4 are `SORT`, 3 are `IEFBR14`, one is `IEBGENER`, one is `DFHCSDUP`, three invoke a procedure, and only **8 steps run one of the ten in-house COBOL programs**. **Two of those ten programs have no entry point at all** — `PGM-CBTRN01C` is run by no job anywhere in `app/jcl`, and `PGM-CBSTM03B` is reached only by `CALL` from `PGM-CBSTM03A`. The jobs divide into **seven streams**: a setup stream that defines the security file, the generation data groups and the transaction alternate index; a nine-job load stream that rebuilds every master and reference file from fixed-width input; **`JOB-POSTTRAN`**, the one job that moves money onto the account balance; **`JOB-INTCALC`**, which accrues interest; a two-job statement and report stream; a four-job backup-and-window stream that closes the CICS files, copies the transaction master and reopens the files; and **nine jobs that appear in neither `README.md` order and are started by nobody documented** (`README.md:86-98`, `README.md:167-183`).",
+      "text": "CardDemo's batch side is **29 jobs containing 79 `EXEC` steps**, and it does most of its work through IBM utilities rather than application code: **51 of those steps are `IDCAMS`**, 8 are `SDSF` console commands that close and reopen VSAM files to the CICS region, 4 are `SORT`, 3 are `IEFBR14`, one is `IEBGENER`, one is `DFHCSDUP`, three invoke a procedure, and only **8 steps run one of the ten in-house COBOL programs**. **Two of those ten programs have no entry point at all** — `PGM-CBTRN01C` is run by no job anywhere in `app/jcl`, and `PGM-CBSTM03B` is reached only by `CALL` from `PGM-CBSTM03A`. The jobs divide into **seven streams**: a setup stream that defines the security file, the generation data groups and the transaction alternate index; a nine-job load stream that rebuilds every master and reference file from fixed-width input; **`JOB-POSTTRAN`**, the one job that moves money onto the account balance; **`JOB-INTCALC`**, which accrues interest; a two-job statement and report stream; a four-job backup-and-window stream that closes the CICS files, copies the transaction master and reopens the files; and **ten jobs that appear in neither `README.md` order and are started by nobody documented** — nine of them in a stream of their own and `JOB-TRANREPT` grouped with the statement job whose report it produces (`README.md:86-98`, `README.md:167-183`).",
       "kpis": [
         {
           "value": "29",
@@ -39,7 +39,8 @@
         "**The load stream is destructive, not incremental.** Nine jobs delete and redefine the VSAM cluster they then load with `REPRO`, so running one of them against live data replaces the master file rather than updating it — for example `JOB-ACCTFILE` deletes `ACCTDATA.VSAM.KSDS` before it defines it (`app/jcl/ACCTFILE.jcl:25-49`).",
         "**One job cannot run as the run order is written.** `JOB-POSTTRAN` writes to `AWS.M2.CARDDEMO.DALYREJS(+1)` (`app/jcl/POSTTRAN.jcl:34`), a generation data group whose base is defined only by `JOB-DALYREJS` — a member that appears in neither `README.md` order (`app/jcl/DALYREJS.jcl:24`).",
         "**Interest is posted but fees are not.** `PGM-CBACT04C` computes interest and writes a system transaction per account, and its fee paragraph is an empty stub carrying only `To be implemented` (`app/cbl/CBACT04C.cbl:518-520`).",
-        "**The member that installs the CICS resources installs a different application than the CSD does.** `JOB-CBADMCDJ` feeds `DFHCSDUP` a resource set of mapsets `COSGN00M`, `COACT00S` and programs `COACT00C`, `COTSTP1C`–`COTSTP4C` that exist nowhere in `app/cbl` or `app/csd`, and defines no file at all (`app/jcl/CBADMCDJ.jcl:50-156` against `app/csd/CARDDEMO.CSD:1-499`)."
+        "**The member that installs the CICS resources installs a different application than the CSD does.** `JOB-CBADMCDJ` feeds `DFHCSDUP` a resource set of mapsets `COSGN00M`, `COACT00S` and programs `COACT00C`, `COTSTP1C`–`COTSTP4C` that exist nowhere in `app/cbl` or `app/csd`, and defines no file at all (`app/jcl/CBADMCDJ.jcl:50-156` against `app/csd/CARDDEMO.CSD:1-499`).",
+        "**The build is three sample members, not a pipeline.** `BATCMP` compiles one batch COBOL program by invoking `BUILDBAT` (`samples/jcl/BATCMP.jcl:42`), which runs `IGYCRCTL` with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)` over the source and copybook libraries its symbolic parameters name (`samples/proc/BUILDBAT.prc:24-39`); `BMSCMP` invokes `BUILDBMS` (`samples/jcl/BMSCMP.jcl:38`), which assembles the map with `ASMA90`, link-edits it with `HEWL`, and then generates the DSECT copybook with a second `ASMA90` step (`samples/proc/BUILDBMS.prc:49`, `:68`, `:78`); and `CICCMP` invokes `BUILDONL` (`samples/jcl/CICCMP.jcl:41`), which compiles CICS COBOL with `PARM=(CICS,NODYNAM,RENT,NOSEQ)` (`samples/proc/BUILDONL.prc:39-40`). **Nothing chains them**: no member of `app/jcl` runs a compile or a link-edit, and the two CICS members put the result into the region themselves with `CEMT SET PROG(...) NEWCOPY` (`samples/jcl/CICCMP.jcl:45-49`, `samples/jcl/BMSCMP.jcl:42-46`)."
       ]
     },
     "batch_landscape": {
@@ -147,7 +148,7 @@
             {
               "type": "diagram",
               "caption": "`BS-01`: the three definition jobs and the objects they create",
-              "source": "flowchart LR\n    USR[\"`JOB-DUSRSECJ`\"] --> USRPS[\"`USRSEC.PS`\"]\n    USRPS --> USRVS[\"`USRSEC.VSAM.KSDS`\"]\n    GDG[\"`JOB-DEFGDGB`\"] --> BKUP[\"`TRANSACT.BKUP`\"]\n    GDG --> DALY[\"`TRANSACT.DALY`\"]\n    GDG --> RPT[\"`TRANREPT` LIMIT 5\"]\n    GDG --> TBK[\"`TCATBALF.BKUP`\"]\n    GDG --> SYS[\"`SYSTRAN`\"]\n    GDG --> CMB[\"`TRANSACT.COMBINED`\"]\n    IDX[\"`JOB-TRANIDX`\"] --> AIX[\"`TRANSACT.VSAM.AIX` + `.AIX.PATH`\"]\n    AIX --> TR[\"`TRANSACT.VSAM.KSDS`\"]\n    USRVS --> SIGNON[\"sign-on `TXN-CC00`\"]\n    BKUP --> T5[\"`JOB-TRANBKP`, `JOB-TRANREPT` write (+1)\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class USR,GDG,IDX core\n    class USRPS,USRVS,BKUP,DALY,RPT,TBK,SYS,CMB,AIX,TR store\n    class T5 warn\n    class SIGNON gray"
+              "source": "flowchart LR\n    USR[\"`JOB-DUSRSECJ`\"] --> USRPS[\"`USRSEC.PS`\"]\n    USRPS --> USRVS[\"`USRSEC.VSAM.KSDS`\"]\n    GDG[\"`JOB-DEFGDGB`\"] --> BKUP[\"`TRANSACT.BKUP`\"]\n    GDG --> DALY[\"`TRANSACT.DALY`\"]\n    GDG --> RPT[\"`TRANREPT LIMIT 5`\"]\n    GDG --> TBK[\"`TCATBALF.BKUP`\"]\n    GDG --> SYS[\"`SYSTRAN`\"]\n    GDG --> CMB[\"`TRANSACT.COMBINED`\"]\n    IDX[\"`JOB-TRANIDX`\"] --> AIX[\"`TRANSACT.VSAM.AIX + .AIX.PATH`\"]\n    AIX --> TR[\"`TRANSACT.VSAM.KSDS`\"]\n    USRVS --> SIGNON[\"sign-on `TXN-CC00`\"]\n    BKUP --> T5[\"`JOB-TRANBKP and JOB-TRANREPT write (+1)`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class USR,GDG,IDX core\n    class USRPS,USRVS,BKUP,DALY,RPT,TBK,SYS,CMB,AIX,TR store\n    class T5 warn\n    class SIGNON gray"
             },
             {
               "type": "table",
@@ -161,14 +162,18 @@
                 },
                 [
                   "Step",
-                  "`STEP01` `EXEC PGM=IEBGENER` (`app/jcl/DUSRSECJ.jcl:32`) writes ten user records, held inline in the member, to `AWS.M2.CARDDEMO.USRSEC.PS` with `LRECL=80,RECFM=FB` (`app/jcl/DUSRSECJ.jcl:34-50`)."
+                  "`PREDEL` `EXEC PGM=IEFBR14` (`app/jcl/DUSRSECJ.jcl:23`) deletes `AWS.M2.CARDDEMO.USRSEC.PS` with `DISP=(MOD,DELETE,DELETE)` (`:25-26`), so the sequential file the load writes is destroyed first and a rerun starts from nothing rather than appending to the previous cycle's records."
                 ],
                 [
                   "Step 2",
-                  "`STEP02` `EXEC PGM=IDCAMS` (`app/jcl/DUSRSECJ.jcl:58`) deletes and defines `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` with `KEYS(8,0)`, `RECORDSIZE(80,80)`, `REUSE`, `TRACKS(45,15)`, `FREESPACE(10,15)` and `CISZ(8192)` (`app/jcl/DUSRSECJ.jcl:62-73`)."
+                  "`STEP01` `EXEC PGM=IEBGENER` (`app/jcl/DUSRSECJ.jcl:32`) writes ten user records, held inline in the member, to `AWS.M2.CARDDEMO.USRSEC.PS` with `LRECL=80,RECFM=FB` (`app/jcl/DUSRSECJ.jcl:34-50`)."
                 ],
                 [
                   "Step 3",
+                  "`STEP02` `EXEC PGM=IDCAMS` (`app/jcl/DUSRSECJ.jcl:58`) deletes and defines `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` with `KEYS(8,0)`, `RECORDSIZE(80,80)`, `REUSE`, `TRACKS(45,15)`, `FREESPACE(10,15)` and `CISZ(8192)` (`app/jcl/DUSRSECJ.jcl:62-73`)."
+                ],
+                [
+                  "Step 4",
                   "`STEP03` `EXEC PGM=IDCAMS` (`app/jcl/DUSRSECJ.jcl:80`) copies the sequential file into the cluster with `REPRO INFILE(IN) OUTFILE(OUT)` (`app/jcl/DUSRSECJ.jcl:87`)."
                 ],
                 [
@@ -181,11 +186,11 @@
                 ],
                 [
                   "What it does",
-                  "**Creates every account that can sign on.** The ten records are five administrators (`ADMIN001` to `ADMIN005`) and five ordinary users (`USER0001` to `USER0005`), each with a first name, a last name, the literal password `PASSWORD` and a user type of `A` or `U` (`app/jcl/DUSRSECJ.jcl:35-44`); the type is what sends a user to the administration menu or the main menu after sign-on. The README tells a reader to sign on with exactly these ids (`README.md:156-158`)."
+                  "**Creates every account that can sign on.** The ten records are five administrators (`ADMIN001` to `ADMIN005`) and five ordinary users (`USER0001` to `USER0005`), each with a first name, a last name, a clear-text password that is one fixed literal for the five administrators and another for the five ordinary users and a user type of `A` or `U` (`app/jcl/DUSRSECJ.jcl:35-44`); the type is what sends a user to the administration menu or the main menu after sign-on. The README tells a reader to sign on with exactly these ids (`README.md:156-158`)."
                 ],
                 [
                   "If it fails",
-                  "No step carries a `COND=`, so `STEP02` failing does not stop `STEP03` and the `REPRO` then runs against a cluster that was never defined; the job ends with the highest condition code and nothing downstream checks it. The ten records are written in clear text, including the password column."
+                  "`PREDEL` runs unconditionally and deletes `AWS.M2.CARDDEMO.USRSEC.PS` before anything rebuilds it, so the job destroys the file first and a failure after that point leaves none. No step carries a `COND=`, so `STEP02` failing does not stop `STEP03` and the `REPRO` then runs against a cluster that was never defined; the job ends with the highest condition code and nothing downstream checks it. The ten records are written in clear text, including the password column."
                 ],
                 [
                   "Documented run",
@@ -263,7 +268,7 @@
                 ],
                 [
                   "If it fails",
-                  "No `COND=` and no delete first, so a second run fails at `STEP20` because the index already exists — **the job is not rerunnable as written**. If the index is missing while the path exists, CICS cannot open `CXACAIX` and the transaction list screen fails, which is why `JOB-CLOSEFIL` and `JOB-OPENFIL` bracket the cycle."
+                  "No `COND=` and no delete first, so a second run fails at `STEP20` because the index already exists — **the job is not rerunnable as written**. If the index or its path is missing the rebuild fails and the catalogued path `TRANSACT.VSAM.AIX.PATH` stands over nothing until it is rebuilt; nothing online breaks, because no `DEFINE FILE` in `app/csd/CARDDEMO.CSD` exposes this path — `CXACAIX`, the one alternate-index file among the five `JOB-OPENFIL` reopens, is defined over `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` (`app/csd/CARDDEMO.CSD:63-65`) and stands on the card cross-reference index the load rebuilds; the estate's other alternate-index path, `TRANSACT.VSAM.AIX.PATH`, has no CICS file at all."
                 ],
                 [
                   "Documented run",
@@ -282,8 +287,7 @@
             {
               "type": "note",
               "paras": [
-                "**Setup is not idempotent and not complete.** Two of these three jobs cannot be run twice as written: `JOB-TRANIDX` defines an index without deleting it first, and `JOB-DUSRSECJ`-loaded passwords are fixed literals. The generation data group `AWS.M2.CARDDEMO.DALYREJS` that `JOB-POSTTRAN` writes into is defined only by `JOB-DALYREJS`, which no run order names — see [[ref|4|dead_and_redundant_jobs|the dead and redundant jobs section]] and the gap register in [[ref|OG||document 10]]."
-              ]
+                "**Setup is not idempotent and not complete.** `JOB-TRANIDX` cannot be run twice as written: it defines an index without deleting it first. `JOB-DUSRSECJ` does rerun — `PREDEL` deletes the sequential file (`app/jcl/DUSRSECJ.jcl:23-26`) and `STEP02` deletes and redefines the cluster (`:62-73`) — but its records are fixed literals, so a rerun resets the security file to them and any password or user type changed online is lost without a message. The generation data group `AWS.M2.CARDDEMO.DALYREJS` that `JOB-POSTTRAN` writes into is defined only by `JOB-DALYREJS`, which no run order names — see [[ref|4|dead_and_redundant_jobs|the dead and redundant jobs section]] and the gap register (`OG-26` for the generation base, `OG-42` for the rerun) in [[ref|OG||document 10]]."              ]
             }
           ]
         },
@@ -292,12 +296,12 @@
           "blocks": [
             {
               "type": "p",
-              "text": "Nine jobs load the account, card, customer and card-to-account cross-reference masters and the five reference files that classify a transaction. **They are refreshes, not merges**: each member deletes the VSAM cluster it is about to define and then copies a sequential file into it with `REPRO`, so anything the online side or an earlier batch wrote to that cluster is gone. Six of the nine are also bracketed by `JOB-CLOSEFIL` and `JOB-OPENFIL` in the sources themselves — `ACCTFILE`, `CARDFILE`, `CUSTFILE`, `TRANFILE`, `XREFFILE` and the rest each begin by issuing `CEMT SET FIL(...) CLO` to the CICS region (`app/jcl/CARDFILE.jcl:22-27`), and the card, customer and transaction members close the loop by reopening the files when they are done (`app/jcl/CARDFILE.jcl:118-123`)."
+              "text": "Nine jobs load the account, card, customer and card-to-account cross-reference masters and the five reference files that classify a transaction. **They are refreshes, not merges**: each member deletes the VSAM cluster it is about to define and then copies a sequential file into it with `REPRO`, so anything the online side or an earlier batch wrote to that cluster is gone. Three of the nine also take the CICS files away from the region themselves: `CARDFILE`, `CUSTFILE` and `TRANFILE` each begin by issuing `CEMT SET FIL(...) CLO` (`app/jcl/CARDFILE.jcl:22-27`, `app/jcl/CUSTFILE.jcl:22-26`, `app/jcl/TRANFILE.jcl:22-27`) and end by reopening what they closed (`app/jcl/CARDFILE.jcl:118-123`), which duplicates the `JOB-CLOSEFIL` and `JOB-OPENFIL` steps around them in both run orders; the other six contain no `CEMT` command at all."
             },
             {
               "type": "diagram",
               "caption": "`BS-02`: the nine load jobs, the input files they read and the clusters they replace",
-              "source": "flowchart LR\n    PS1[\"`ACCTDATA.PS`\"] --> A[\"`JOB-ACCTFILE`\"]\n    PS2[\"`CARDDATA.PS`\"] --> B[\"`JOB-CARDFILE`\"]\n    PS3[\"`CUSTDATA.PS`\"] --> C[\"`JOB-CUSTFILE`\"]\n    PS4[\"`CARDXREF.PS`\"] --> D[\"`JOB-XREFFILE`\"]\n    PS5[\"`DALYTRAN.PS.INIT`\"] --> E[\"`JOB-TRANFILE`\"]\n    PS6[\"`DISCGRP.PS`\"] --> F[\"`JOB-DISCGRP`\"]\n    PS7[\"`TCATBALF.PS`\"] --> G[\"`JOB-TCATBALF`\"]\n    PS8[\"`TRANCATG.PS`\"] --> H[\"`JOB-TRANCATG`\"]\n    PS9[\"`TRANTYPE.PS`\"] --> I[\"`JOB-TRANTYPE`\"]\n    A --> AV[\"`ACCTDATA.VSAM.KSDS`\"]\n    B --> BV[\"`CARDDATA.VSAM.KSDS` + AIX\"]\n    C --> CV[\"`CUSTDATA.VSAM.KSDS`\"]\n    D --> DV[\"`CARDXREF.VSAM.KSDS` + AIX\"]\n    E --> EV[\"`TRANSACT.VSAM.KSDS`\"]\n    F --> FV[\"`DISCGRP.VSAM.KSDS`\"]\n    G --> GV[\"`TCATBALF.VSAM.KSDS`\"]\n    H --> HV[\"`TRANCATG.VSAM.KSDS`\"]\n    I --> IV[\"`TRANTYPE.VSAM.KSDS`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f3f4f6,stroke:#6b7280,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    class A,B,C,D,E,F,G,H,I core\n    class AV,BV,CV,DV,EV,FV,GV,HV,IV store\n    class PS1,PS2,PS3,PS4,PS5,PS6,PS7,PS8,PS9 ext\n    class E crit"
+              "source": "flowchart LR\n    PS1[\"`ACCTDATA.PS`\"] --> A[\"`JOB-ACCTFILE`\"]\n    PS2[\"`CARDDATA.PS`\"] --> B[\"`JOB-CARDFILE`\"]\n    PS3[\"`CUSTDATA.PS`\"] --> C[\"`JOB-CUSTFILE`\"]\n    PS4[\"`CARDXREF.PS`\"] --> D[\"`JOB-XREFFILE`\"]\n    PS5[\"`DALYTRAN.PS.INIT`\"] --> E[\"`JOB-TRANFILE`\"]\n    PS6[\"`DISCGRP.PS`\"] --> F[\"`JOB-DISCGRP`\"]\n    PS7[\"`TCATBALF.PS`\"] --> G[\"`JOB-TCATBALF`\"]\n    PS8[\"`TRANCATG.PS`\"] --> H[\"`JOB-TRANCATG`\"]\n    PS9[\"`TRANTYPE.PS`\"] --> I[\"`JOB-TRANTYPE`\"]\n    A --> AV[\"`ACCTDATA.VSAM.KSDS`\"]\n    B --> BV[\"`CARDDATA.VSAM.KSDS + AIX`\"]\n    C --> CV[\"`CUSTDATA.VSAM.KSDS`\"]\n    D --> DV[\"`CARDXREF.VSAM.KSDS + AIX`\"]\n    E --> EV[\"`TRANSACT.VSAM.KSDS`\"]\n    F --> FV[\"`DISCGRP.VSAM.KSDS`\"]\n    G --> GV[\"`TCATBALF.VSAM.KSDS`\"]\n    H --> HV[\"`TRANCATG.VSAM.KSDS`\"]\n    I --> IV[\"`TRANTYPE.VSAM.KSDS`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f3f4f6,stroke:#6b7280,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    class A,B,C,D,E,F,G,H,I core\n    class AV,BV,CV,DV,EV,FV,GV,HV,IV store\n    class PS1,PS2,PS3,PS4,PS5,PS6,PS7,PS8,PS9 ext\n    class E crit"
             },
             {
               "type": "table",
@@ -358,19 +362,19 @@
                 ],
                 [
                   "Step 2",
-                  "`STEP05` deletes the cluster and the alternate index `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX` (`app/jcl/CARDFILE.jcl:33-41`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster and the alternate index `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX` (`app/jcl/CARDFILE.jcl:33-41`)."
                 ],
                 [
                   "Step 3",
-                  "`STEP10` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(150 150)` (`app/jcl/CARDFILE.jcl:47-63`)."
+                  "`STEP10` `EXEC PGM=IDCAMS` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(150 150)` (`app/jcl/CARDFILE.jcl:47-63`)."
                 ],
                 [
                   "Step 4",
-                  "`STEP15` copies `AWS.M2.CARDDEMO.CARDDATA.PS` into the cluster (`app/jcl/CARDFILE.jcl:68-75`)."
+                  "`STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.CARDDATA.PS` into the cluster (`app/jcl/CARDFILE.jcl:68-75`)."
                 ],
                 [
                   "Step 5",
-                  "`STEP40` defines the alternate index on `KEYS(11 16)`, `NONUNIQUEKEY`, `UPGRADE` (`app/jcl/CARDFILE.jcl:80-92`); `STEP50` defines the path `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` (`app/jcl/CARDFILE.jcl:97-102`); `STEP60` builds it (`app/jcl/CARDFILE.jcl:107-112`)."
+                  "`STEP40` `EXEC PGM=IDCAMS` defines the alternate index on `KEYS(11 16)`, `NONUNIQUEKEY`, `UPGRADE` (`app/jcl/CARDFILE.jcl:80-92`); `STEP50` `EXEC PGM=IDCAMS` defines the path `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` (`app/jcl/CARDFILE.jcl:97-102`); `STEP60` `EXEC PGM=IDCAMS` builds it (`app/jcl/CARDFILE.jcl:107-112`)."
                 ],
                 [
                   "Step 6",
@@ -409,7 +413,7 @@
                 },
                 [
                   "Step",
-                  "`CLCIFIL` closes `FIL(CUSTDAT )` to CICS (`app/jcl/CUSTFILE.jcl:22-26`); `STEP05` deletes the cluster (`:32-37`); `STEP10` defines it with `KEYS(9 0)` and `RECORDSIZE(500 500)` (`:43-59`); `STEP15` copies `AWS.M2.CARDDEMO.CUSTDATA.PS` into it (`:64-71`); `OPCIFIL` reopens the file (`:76-80`)."
+                  "`CLCIFIL` `EXEC PGM=SDSF` closes `FIL(CUSTDAT )` to CICS (`app/jcl/CUSTFILE.jcl:22-26`); `STEP05` `EXEC PGM=IDCAMS` deletes the cluster (`:32-37`); `STEP10` `EXEC PGM=IDCAMS` defines it with `KEYS(9 0)` and `RECORDSIZE(500 500)` (`:43-59`); `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.CUSTDATA.PS` into it (`:64-71`); `OPCIFIL` `EXEC PGM=SDSF` reopens the file (`:76-80`)."
                 ],
                 [
                   "Data sets read",
@@ -444,7 +448,7 @@
                 },
                 [
                   "Step",
-                  "`STEP05` deletes the cluster and the alternate index (`app/jcl/XREFFILE.jcl:22-30`); `STEP10` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(50 50)` (`:36-52`); `STEP15` copies `AWS.M2.CARDDEMO.CARDXREF.PS` into it (`:57-64`); `STEP20` defines the alternate index on `KEYS(11,25)` with `FREESPACE(10,20)`, `STEP25` the path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` and `STEP30` builds it (`:69-102`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster and the alternate index (`app/jcl/XREFFILE.jcl:22-30`); `STEP10` `EXEC PGM=IDCAMS` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(50 50)` (`:36-52`); `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.CARDXREF.PS` into it (`:57-64`); `STEP20` `EXEC PGM=IDCAMS` defines the alternate index on `KEYS(11,25)` with `FREESPACE(10,20)`, `STEP25` `EXEC PGM=IDCAMS` defines the path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` and `STEP30` `EXEC PGM=IDCAMS` builds it (`:69-102`)."
                 ],
                 [
                   "Data sets read",
@@ -479,7 +483,7 @@
                 },
                 [
                   "Step",
-                  "`CLCIFIL` closes `FIL(TRANSACT )` and `FIL(CXACAIX )` (`app/jcl/TRANFILE.jcl:22-27`); `STEP05` deletes the cluster and alternate index (`:32-40`); `STEP10` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(350 350)` (`:46-62`); `STEP15` copies `AWS.M2.CARDDEMO.DALYTRAN.PS.INIT` into it (`:67-74`); `STEP20`, `STEP25` and `STEP30` define and build the alternate index and path (`:79-111`); `OPCIFIL` reopens the files (`:116-121`)."
+                  "`CLCIFIL` `EXEC PGM=SDSF` closes `FIL(TRANSACT )` and `FIL(CXACAIX )` (`app/jcl/TRANFILE.jcl:22-27`); `STEP05` `EXEC PGM=IDCAMS` deletes the cluster and alternate index (`:32-40`); `STEP10` `EXEC PGM=IDCAMS` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(350 350)` (`:46-62`); `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.DALYTRAN.PS.INIT` into it (`:67-74`); `STEP20` `EXEC PGM=IDCAMS`, `STEP25` `EXEC PGM=IDCAMS` and `STEP30` `EXEC PGM=IDCAMS` define and build the alternate index and path (`:79-111`); `OPCIFIL` `EXEC PGM=SDSF` reopens the files (`:116-121`)."
                 ],
                 [
                   "Data sets read",
@@ -514,7 +518,7 @@
                 },
                 [
                   "Step",
-                  "`STEP05` deletes the cluster (`app/jcl/DISCGRP.jcl:22-27`), `STEP10` defines it with `KEYS(16 0)` and `RECORDSIZE(50 50)` (`:33-49`), `STEP15` copies `AWS.M2.CARDDEMO.DISCGRP.PS` into it (`:54-61`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster (`app/jcl/DISCGRP.jcl:22-27`), `STEP10` `EXEC PGM=IDCAMS` defines it with `KEYS(16 0)` and `RECORDSIZE(50 50)` (`:33-49`), `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.DISCGRP.PS` into it (`:54-61`)."
                 ],
                 [
                   "Data sets read",
@@ -549,7 +553,7 @@
                 },
                 [
                   "Step",
-                  "`STEP05` deletes the cluster (`app/jcl/TCATBALF.jcl:22-27`), `STEP10` defines it with `KEYS(17 0)` and `RECORDSIZE(50 50)` (`:33-49`), `STEP15` copies `AWS.M2.CARDDEMO.TCATBALF.PS` into it (`:54-61`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster (`app/jcl/TCATBALF.jcl:22-27`), `STEP10` `EXEC PGM=IDCAMS` defines it with `KEYS(17 0)` and `RECORDSIZE(50 50)` (`:33-49`), `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.TCATBALF.PS` into it (`:54-61`)."
                 ],
                 [
                   "Data sets read",
@@ -584,7 +588,7 @@
                 },
                 [
                   "Step",
-                  "`STEP05` deletes the cluster (`app/jcl/TRANCATG.jcl:22-27`), `STEP10` defines it with `KEYS(6 0)` and `RECORDSIZE(60 60)` (`:33-49`), `STEP15` copies `AWS.M2.CARDDEMO.TRANCATG.PS` into it with `DISP=OLD` on the output (`:54-61`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster (`app/jcl/TRANCATG.jcl:22-27`), `STEP10` `EXEC PGM=IDCAMS` defines it with `KEYS(6 0)` and `RECORDSIZE(60 60)` (`:33-49`), `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.TRANCATG.PS` into it with `DISP=OLD` on the output (`:54-61`)."
                 ],
                 [
                   "Data sets read",
@@ -619,7 +623,7 @@
                 },
                 [
                   "Step",
-                  "`STEP05` deletes the cluster (`app/jcl/TRANTYPE.jcl:22-27`), `STEP10` defines it with `KEYS(2 0)`, `RECORDSIZE(60 60)` and `SHAREOPTIONS(1 4)` (`:33-49`), `STEP15` copies `AWS.M2.CARDDEMO.TRANTYPE.PS` into it (`:54-61`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster (`app/jcl/TRANTYPE.jcl:22-27`), `STEP10` `EXEC PGM=IDCAMS` defines it with `KEYS(2 0)`, `RECORDSIZE(60 60)` and `SHAREOPTIONS(1 4)` (`:33-49`), `STEP15` `EXEC PGM=IDCAMS` copies `AWS.M2.CARDDEMO.TRANTYPE.PS` into it (`:54-61`)."
                 ],
                 [
                   "Data sets read",
@@ -655,7 +659,7 @@
               "type": "note",
               "paras": [
                 "**What the stream costs if it is run out of turn.** Each of these nine members destroys the file it rebuilds. Running `BS-02` after a day's posting discards the posted transactions' effect on the account and category balances, and running `JOB-TRANFILE` after `JOB-POSTTRAN` empties the transaction master. Nothing in the members checks this — the only guard is the order in `README.md`, which is a list of comments in a Markdown table, not a dependency the system enforces.",
-                "**Two members close and reopen the CICS files themselves.** `JOB-CARDFILE`, `JOB-CUSTFILE` and `JOB-TRANFILE` each issue their own `CEMT SET FIL(...) CLO` and `OPE` commands (`app/jcl/CARDFILE.jcl:22`, `app/jcl/CUSTFILE.jcl:22`, `app/jcl/TRANFILE.jcl:22`), which duplicates the `JOB-CLOSEFIL` and `JOB-OPENFIL` steps that bracket them in both run orders."
+                "**Three members close and reopen the CICS files themselves.** `JOB-CARDFILE`, `JOB-CUSTFILE` and `JOB-TRANFILE` each issue their own `CEMT SET FIL(...) CLO` and `OPE` commands (`app/jcl/CARDFILE.jcl:22`, `app/jcl/CUSTFILE.jcl:22`, `app/jcl/TRANFILE.jcl:22`), which duplicates the `JOB-CLOSEFIL` and `JOB-OPENFIL` steps that bracket them in both run orders."
               ]
             }
           ]
@@ -670,7 +674,7 @@
             {
               "type": "diagram",
               "caption": "`BS-03`: what the posting step reads and what it changes",
-              "source": "flowchart LR\n    DT[\"`DALYTRAN.PS`\"] --> POST[\"`JOB-POSTTRAN` \\u2014 `STEP15` `PGM-CBTRN02C`\"]\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> POST\n    POST --> TR[\"`TRANSACT.VSAM.KSDS`\"]\n    POST --> AC[\"`ACCTDATA.VSAM.KSDS`\"]\n    POST --> TB[\"`TCATBALF.VSAM.KSDS`\"]\n    POST --> RJ[\"`AWS.M2.CARDDEMO.DALYREJS(+1)`\"]\n    GDG[\"`JOB-DALYREJS` defines the base\"] -.->|needed first| RJ\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    class POST core\n    class DT,XR,TR,AC,TB store\n    class RJ crit\n    class GDG warn"
+              "source": "flowchart LR\n    DT[\"`DALYTRAN.PS`\"] --> POST[\"`JOB-POSTTRAN — STEP15 PGM-CBTRN02C`\"]\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> POST\n    POST --> TR[\"`TRANSACT.VSAM.KSDS`\"]\n    POST --> AC[\"`ACCTDATA.VSAM.KSDS`\"]\n    POST --> TB[\"`TCATBALF.VSAM.KSDS`\"]\n    POST --> RJ[\"`AWS.M2.CARDDEMO.DALYREJS(+1)`\"]\n    GDG[\"`JOB-DALYREJS defines the base`\"] -.->|needed first| RJ\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    class POST core\n    class DT,XR,TR,AC,TB store\n    class RJ crit\n    class GDG warn"
             },
             {
               "type": "table",
@@ -719,7 +723,7 @@
                 },
                 [
                   "Kind",
-                  "Batch COBOL. Compiled by the sample batch procedure with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)` (`samples/proc/BUILDBAT.prc:35-36`); it issues no `EXEC CICS`, no `EXEC SQL` and no `EXEC DLI`, and it is the only program in the estate that writes the transaction master."
+                  "Batch COBOL. Compiled by the sample batch procedure with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)` (`samples/proc/BUILDBAT.prc:35-36`); it issues no `EXEC CICS`, no `EXEC SQL` and no `EXEC DLI`, and it is one of the two batch programs that write the transaction master through a `DD` of its own, the other being `PGM-CBACT04C`; the remaining two writers reach the same cluster through CICS file control (`EXEC CICS WRITE` at `app/cbl/COTRN02C.cbl:713` and `app/cbl/COBIL00C.cbl:512`)."
                 ],
                 [
                   "Purpose",
@@ -747,7 +751,7 @@
                 ],
                 [
                   "Error paths",
-                  "**Card not in the cross reference** — `INVALID KEY` on `READ XREF-FILE`, reason `100` with text `INVALID CARD NUMBER FOUND` (`app/cbl/CBTRN02C.cbl#1500-A-LOOKUP-XREF`, `:383-390`), handled by `2500-WRITE-REJECT-REC` (`:446`) which writes the record and its trailer to the reject file. **Account not in the master** — reason `101`, `ACCOUNT RECORD NOT FOUND` (`:400-402`), same reject path. **Account rewrite rejected** — reason `109` set from the `INVALID KEY` of `REWRITE FD-ACCTFILE-REC` (`:549-551`). **Any I/O status other than `00` on open, read, write or close** — `9910-DISPLAY-IO-STATUS` prints the two-byte status (`:714`) and `9999-ABEND-PROGRAM` displays `ABENDING PROGRAM` and calls `CEE3ABD`, which cancels the task with a user abend (`:707-712`). **Validation is incomplete by the source's own admission**: the paragraph carries the comment `* ADD MORE VALIDATIONS HERE` (`:377`) and no transaction type, category, amount or date check exists."
+                  "**Card not in the cross reference** — `INVALID KEY` on `READ XREF-FILE`, reason `100` with text `INVALID CARD NUMBER FOUND` (`app/cbl/CBTRN02C.cbl#1500-A-LOOKUP-XREF`, `:383-390`), handled by `2500-WRITE-REJECT-REC` (`:446`) which writes the record and its trailer to the reject file. **Account not in the master** — reason `101`, `ACCOUNT RECORD NOT FOUND` (`:396-399`), same reject path. **Over the credit limit** — reason `102`, `OVERLIMIT TRANSACTION`, set when `ACCT-CREDIT-LIMIT` is below current-cycle credit minus debit plus the transaction amount (`:403-412`), same reject path. **Received after the account expired** — reason `103`, `TRANSACTION RECEIVED AFTER ACCT EXPIRATION`, set when `ACCT-EXPIRAION-DATE` is earlier than `DALYTRAN-ORIG-TS (1:10)` (`:414-419`), same reject path. **Account rewrite rejected** — reason `109` set from the `INVALID KEY` of `REWRITE FD-ACCTFILE-REC` (`:554-558`), and nothing acts on it: the test runs inside `2800-UPDATE-ACCOUNT-REC` after the post has been decided, so no reject record is written, the reason is cleared at the top of the next record (`:208`) and the transaction is still written to the master (`:564`) against an account balance that was never rewritten. **Any I/O status other than `00` on open, read, write or close** — `9910-DISPLAY-IO-STATUS` prints the two-byte status (`:714`) and `9999-ABEND-PROGRAM` displays `ABENDING PROGRAM` and calls `CEE3ABD`, which cancels the task with a user abend (`:707-712`). **Validation is incomplete by the source's own admission**: the paragraph carries the comment `* ADD MORE VALIDATIONS HERE` (`:377`) and beyond the two lookups and the two comparisons above, no check on the transaction type, the category code or the sign of the amount exists."
                 ],
                 [
                   "Evidence",
@@ -778,7 +782,7 @@
             {
               "type": "diagram",
               "caption": "`BS-04`: the interest job and the four files it reads",
-              "source": "flowchart LR\n    TB[\"`TCATBALF.VSAM.KSDS`\"] --> INT[\"`JOB-INTCALC` \\u2014 `STEP15` `PGM-CBACT04C` `PARM=2022071800`\"]\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> INT\n    XA[\"`CARDXREF.VSAM.AIX.PATH`\"] -.->|allocated, never opened| INT\n    DG[\"`DISCGRP.VSAM.KSDS`\"] --> INT\n    AC[\"`ACCTDATA.VSAM.KSDS`\"] --> INT\n    INT --> SY[\"`AWS.M2.CARDDEMO.SYSTRAN(+1)`\"]\n    INT --> AC\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class INT core\n    class TB,XR,DG,AC,SY store\n    class XA warn\n    class DG gray"
+              "source": "flowchart LR\n    TB[\"`TCATBALF.VSAM.KSDS`\"] --> INT[\"`JOB-INTCALC — STEP15 PGM-CBACT04C PARM=2022071800`\"]\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> INT\n    XA[\"`CARDXREF.VSAM.AIX.PATH`\"] -.->|allocated, never opened| INT\n    DG[\"`DISCGRP.VSAM.KSDS`\"] --> INT\n    AC[\"`ACCTDATA.VSAM.KSDS`\"] --> INT\n    INT --> SY[\"`AWS.M2.CARDDEMO.SYSTRAN(+1)`\"]\n    INT --> AC\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class INT core\n    class TB,XR,DG,AC,SY store\n    class XA warn\n    class DG gray"
             },
             {
               "type": "table",
@@ -847,7 +851,7 @@
                 ],
                 [
                   "Files accessed",
-                  "`TCATBAL-FILE:read` (`SELECT TCATBAL-FILE ASSIGN TO TCATBALF` at `app/cbl/CBACT04C.cbl:28`, `OPEN INPUT` at `:236`, `READ` at `:326`); `XREF-FILE:read` (`ASSIGN TO XREFFILE` at `:34`, `OPEN INPUT` at `:254`, `READ` at `:394`); `DISCGRP-FILE:read` (`ASSIGN TO DISCGRP` at `:47`, `OPEN INPUT` at `:272`, `READ` at `:416` and again at `:444` for the default group); `ACCOUNT-FILE:update` (`ASSIGN TO ACCTFILE` at `:41`, `OPEN I-O` at `:291`, `READ` at `:373`, `REWRITE` at `:356`); `TRANSACT-FILE:write` (`ASSIGN TO TRANSACT` at `:53`, `OPEN OUTPUT` at `:309`, `WRITE` at `:505`). **Five distinct files, five `SELECT` clauses.**"
+                  "`TCATBAL-FILE:read` (`SELECT TCATBAL-FILE ASSIGN TO TCATBALF` at `app/cbl/CBACT04C.cbl:28`, `OPEN INPUT` at `:236`, `READ` at `:326`); `XREF-FILE:read` (`ASSIGN TO XREFFILE` at `:34`, `OPEN INPUT` at `:254`, `READ` at `:394`); `DISCGRP-FILE:read` (`ASSIGN TO DISCGRP` at `:47`, `OPEN INPUT` at `:272`, `READ` at `:416` and again at `:444` for the default group); `ACCOUNT-FILE:update` (`ASSIGN TO ACCTFILE` at `:41`, `OPEN I-O` at `:291`, `READ` at `:373`, `REWRITE` at `:356`); `TRANSACT-FILE:write` (`ASSIGN TO TRANSACT` at `:53`, `OPEN OUTPUT` at `:309`, `WRITE` at `:500`). **Five distinct files, five `SELECT` clauses.**"
                 ],
                 [
                   "Copybooks",
@@ -859,7 +863,7 @@
                 ],
                 [
                   "Error paths",
-                  "**Category balance open/read failure** — `ERROR OPENING TRANSACTION CATEGORY BALANCE` or `ERROR READING TRANSACTION CATEGORY FILE`, then `9910-DISPLAY-IO-STATUS` and `9999-ABEND-PROGRAM` (`app/cbl/CBACT04C.cbl:245-248`, `:342-345`). **Cross-reference open failure** — `ERROR OPENING CROSS REF FILE` with the status appended (`:263-266`). **Disclosure-group record missing** — the program prints `DISCLOSURE GROUP RECORD MISSING` and retries with the default group (`:418-419`), then abends with `ERROR READING DEFAULT DISCLOSURE GROUP` if that also fails (`:455-457`). **Account rewrite failure** — `ERROR RE-WRITING ACCOUNT FILE` (`:365-368`). **Transaction write failure** — `ERROR WRITING TRANSACTION RECORD` (`:517-523`). The disclosure-group open message is mislabelled `ERROR OPENING DALY REJECTS FILE` (`:281`), a copy-paste from another program that costs whoever reads the job log five minutes."
+                  "**Category balance open/read failure** — `ERROR OPENING TRANSACTION CATEGORY BALANCE` or `ERROR READING TRANSACTION CATEGORY FILE`, then `9910-DISPLAY-IO-STATUS` and `9999-ABEND-PROGRAM` (`app/cbl/CBACT04C.cbl:245-248`, `:342-345`). **Cross-reference open failure** — `ERROR OPENING CROSS REF FILE` with the status appended (`:263-266`). **Disclosure-group record missing** — the program prints `DISCLOSURE GROUP RECORD MISSING` and retries with the default group (`:418-419`), then abends with `ERROR READING DEFAULT DISCLOSURE GROUP` if that also fails (`:455-457`). **Account rewrite failure** — `ERROR RE-WRITING ACCOUNT FILE` (`:365-368`). **Transaction write failure** — `ERROR WRITING TRANSACTION RECORD` (`:510-513`). The disclosure-group open message is mislabelled `ERROR OPENING DALY REJECTS FILE` (`:281`), a copy-paste from another program that costs whoever reads the job log five minutes."
                 ],
                 [
                   "Evidence",
@@ -885,12 +889,12 @@
           "blocks": [
             {
               "type": "p",
-              "text": "Two jobs both named in `README.md`'s full-batch order, plus one that is in neither: `JOB-CREASTMT` produces the customer statement in text and in HTML; `JOB-TRANREPT` produces the transaction detail report for a date window; and `JOB-TRANREPT` is the one batch job an online transaction can start, because `TXN-CR00` writes a job to the `JOBS` transient data queue (`app/csd/CARDDEMO.CSD:499-505`). The three programs behind them are the only ones in the estate that read more than two files at once, and the only pair that uses a `CALL` to reach its files."
+              "text": "One job named in `README.md`'s full-batch order and one that is in neither: `JOB-CREASTMT` produces the customer statement in text and in HTML, and `JOB-TRANREPT` produces the transaction detail report for a date window. `JOB-TRANREPT` is the tenth member that appears in neither run order — grouped here with the statement work rather than with the on-demand jobs of `BS-07` — and it is the one batch job an online transaction can start, because `TXN-CR00` writes a job to the `JOBS` transient data queue (`app/csd/CARDDEMO.CSD:499-505`). The three programs behind them are the only ones in the estate that read more than two files at once, and the only pair that uses a `CALL` to reach its files."
             },
             {
               "type": "diagram",
               "caption": "`BS-05`: the statement and report paths, including the one an online user starts",
-              "source": "flowchart LR\n    TR[\"`TRANSACT.VSAM.KSDS`\"] --> SORT1[\"`JOB-CREASTMT` `STEP010` `SORT`\"]\n    SORT1 --> TRX[\"`TRXFL.VSAM.KSDS`\"]\n    TRX --> A[\"`PGM-CBSTM03A`\"]\n    B[\"`PGM-CBSTM03B`\"] --> A\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> B\n    CU[\"`CUSTDATA.VSAM.KSDS`\"] --> B\n    AC[\"`ACCTDATA.VSAM.KSDS`\"] --> B\n    A --> PS[\"`STATEMNT.PS`\"]\n    A --> HT[\"`STATEMNT.HTML`\"]\n    TR --> BK[\"`TRANSACT.BKUP(+1)`\"]\n    BK --> R[\"`JOB-TRANREPT` `SORT`\"]\n    R --> DY[\"`TRANSACT.DALY(+1)`\"]\n    DY --> C[\"`PGM-CBTRN03C`\"]\n    C --> RP[\"`TRANREPT(+1)`\"]\n    CR[\"`TXN-CR00` writes job `TRNRPT00`\"] -.->|submits| R\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f3f4f6,stroke:#6b7280,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class A,B,C,SORT1,R core\n    class TR,TRX,XR,CU,AC,PS,HT,BK,DY,RP store\n    class CR gray"
+              "source": "flowchart LR\n    TR[\"`TRANSACT.VSAM.KSDS`\"] --> SORT1[\"`JOB-CREASTMT STEP010 SORT`\"]\n    SORT1 --> TRX[\"`TRXFL.VSAM.KSDS`\"]\n    TRX --> A[\"`PGM-CBSTM03A`\"]\n    B[\"`PGM-CBSTM03B`\"] --> A\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> B\n    CU[\"`CUSTDATA.VSAM.KSDS`\"] --> B\n    AC[\"`ACCTDATA.VSAM.KSDS`\"] --> B\n    A --> PS[\"`STATEMNT.PS`\"]\n    A --> HT[\"`STATEMNT.HTML`\"]\n    TR --> BK[\"`TRANSACT.BKUP(+1)`\"]\n    BK --> R[\"`JOB-TRANREPT SORT`\"]\n    R --> DY[\"`TRANSACT.DALY(+1)`\"]\n    DY --> C[\"`PGM-CBTRN03C`\"]\n    C --> RP[\"`TRANREPT(+1)`\"]\n    CR[\"`TXN-CR00 writes job TRNRPT00`\"] -.->|submits| R\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f3f4f6,stroke:#6b7280,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class A,B,C,SORT1,R core\n    class TR,TRX,XR,CU,AC,PS,HT,BK,DY,RP store\n    class CR gray"
             },
             {
               "type": "table",
@@ -1014,7 +1018,7 @@
                 ],
                 [
                   "Files accessed",
-                  "`STMTFILE:write` (`SELECT STMT-FILE ASSIGN TO STMTFILE` at `app/cbl/CBSTM03A.CBL:39`, `OPEN OUTPUT` at `:293`, `WRITE FD-STMTFILE-REC` at `:435-437` and `:460-503`); `HTMLFILE:write` (`ASSIGN TO HTMLFILE` at `:40`, `OPEN OUTPUT` at `:293`, `WRITE FD-HTMLFILE-REC` at `:440-568`). **Two files of its own**; the four input files are `PGM-CBSTM03B`'s, opened by it on request."
+                  "`STMT-FILE:write` (`SELECT STMT-FILE ASSIGN TO STMTFILE` at `app/cbl/CBSTM03A.CBL:39`, `OPEN OUTPUT` at `:293`, `WRITE FD-STMTFILE-REC` at `:435-437` and `:460-503`); `HTML-FILE:write` (`ASSIGN TO HTMLFILE` at `:40`, `OPEN OUTPUT` at `:293`, `WRITE FD-HTMLFILE-REC` at `:440-568`). **Two files of its own**; the four input files are `PGM-CBSTM03B`'s, opened by it on request."
                 ],
                 [
                   "Copybooks",
@@ -1022,7 +1026,7 @@
                 ],
                 [
                   "Calls",
-                  "`CALL 'CBSTM03B' USING WS-M03B-AREA` at `app/cbl/CBSTM03A.CBL:351`, `:377`, `:401` and in the open/read paragraphs (`:743`, `:818`), and `CALL 'CEE3ABD'` in `9999-ABEND-PROGRAM` (`:922`)."
+                  "`CALL 'CBSTM03B' USING WS-M03B-AREA` at thirteen sites — `app/cbl/CBSTM03A.CBL:351`, `:377`, `:401`, `:734`, `:746`, `:769`, `:787`, `:805`, `:835`, `:860`, `:877`, `:893` and `:909` — and `CALL 'CEE3ABD'` in `9999-ABEND-PROGRAM` (`:923`)."
                 ],
                 [
                   "Error paths",
@@ -1143,7 +1147,7 @@
             {
               "type": "diagram",
               "caption": "`BS-06`: the window, in the order the run order fixes",
-              "source": "flowchart LR\n    CICS[\"CICS region `CICSAWSA`\"] -->|`CEMT SET FIL ... CLO`| CL[\"`JOB-CLOSEFIL`\"]\n    CL --> TR[\"`TRANSACT.VSAM.KSDS`\"]\n    TR --> BK[\"`JOB-TRANBKP` \\u2014 unload, delete, redefine\"]\n    BK --> GEN[\"`TRANSACT.BKUP(+1)`\"]\n    BK --> EMPTY[\"empty `TRANSACT.VSAM.KSDS`\"]\n    GEN --> CB[\"`JOB-COMBTRAN`\"]\n    SYS[\"`SYSTRAN(0)`\"] --> CB\n    CB --> CMB[\"`TRANSACT.COMBINED(+1)`\"]\n    CMB --> TR\n    OP[\"`JOB-OPENFIL`\"] -->|`CEMT SET FIL ... OPE`| CICS\n    TR -.->|AIX deleted, rebuilt by `JOB-TRANIDX`| IDX[\"`JOB-TRANIDX`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class CL,BK,CB,OP core\n    class TR,GEN,SYS,CMB,EMPTY store\n    class IDX warn\n    class CICS gray"
+              "source": "flowchart LR\n    CICS[\"CICS region `CICSAWSA`\"] -->|`CEMT SET FIL ... CLO`| CL[\"`JOB-CLOSEFIL`\"]\n    CL --> TR[\"`TRANSACT.VSAM.KSDS`\"]\n    TR --> BK[\"`JOB-TRANBKP — unload, delete, redefine`\"]\n    BK --> GEN[\"`TRANSACT.BKUP(+1)`\"]\n    BK --> EMPTY[\"empty `TRANSACT.VSAM.KSDS`\"]\n    GEN --> CB[\"`JOB-COMBTRAN`\"]\n    SYS[\"`SYSTRAN(0)`\"] --> CB\n    CB --> CMB[\"`TRANSACT.COMBINED(+1)`\"]\n    CMB --> TR\n    OP[\"`JOB-OPENFIL`\"] -->|`CEMT SET FIL ... OPE`| CICS\n    TR -.->|AIX deleted, rebuilt by `JOB-TRANIDX`| IDX[\"`JOB-TRANIDX`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class CL,BK,CB,OP core\n    class TR,GEN,SYS,CMB,EMPTY store\n    class IDX warn\n    class CICS gray"
             },
             {
               "type": "table",
@@ -1216,7 +1220,7 @@
                 ],
                 [
                   "If it fails",
-                  "**It deletes the alternate index and never rebuilds it**: `STEP05` deletes `TRANSACT.VSAM.AIX` but `STEP10` defines only the cluster, so after this job the path `TRANSACT.VSAM.AIX.PATH` points at nothing and CICS file `CXACAIX` cannot be opened until `JOB-TRANIDX` recreates the index — which is exactly the last row of the full-batch order (`README.md:182`). A failure between `STEP05` and `STEP10` leaves the estate with no transaction master at all, and the only copy is the backup generation."
+                  "**It deletes the alternate index and never rebuilds it**: `STEP05` deletes `TRANSACT.VSAM.AIX` but `STEP10` defines only the cluster, so after this job the path `TRANSACT.VSAM.AIX.PATH` points at an index that no longer exists and nothing recreates it until `JOB-TRANIDX` runs — row 16 of the full-batch order, followed only by `JOB-OPENFIL` (`README.md:182`). No CICS file is affected: no `DEFINE FILE` exposes this path, and the two alternate-index files CICS does hold — `CARDAIX` over `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` and `CXACAIX` over `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` (`app/csd/CARDDEMO.CSD:13-14`, `:63-65`) — stand on other indexes that `JOB-CARDFILE` and `JOB-XREFFILE` rebuild. A failure between `STEP05` and `STEP10` leaves the estate with no transaction master at all, and the only copy is the backup generation."
                 ],
                 [
                   "Documented run",
@@ -1286,7 +1290,7 @@
                 ],
                 [
                   "What it does",
-                  "**Reopens the files the cycle closed**, and is the last row of both run orders. It does not create anything: if the alternate index `CXACAIX` points at was deleted by `JOB-TRANBKP` and not rebuilt by `JOB-TRANIDX`, the open fails and the transaction list screen is unavailable while the region stays up."
+                  "**Reopens the files the cycle closed**, and is the last row of both run orders. It does not create anything: if a cluster or a path one of the five files points at is missing, that file's open is refused and the screens that use it are unavailable while the region stays up. `FIL(CXACAIX)` here is the card cross-reference alternate index path (`app/csd/CARDDEMO.CSD:63-65`), which the transaction backup never touches — the transaction alternate index `JOB-TRANBKP` deletes has no CICS file at all, since no `DEFINE FILE` exposes `TRANSACT.VSAM.AIX.PATH`."
                 ],
                 [
                   "If it fails",
@@ -1316,16 +1320,16 @@
           ]
         },
         {
-          "title": "`BS-07` On-demand read, print and definition — nine jobs no run order schedules",
+          "title": "`BS-07` On-demand read, print and definition — nine of the ten jobs no run order schedules",
           "blocks": [
             {
               "type": "p",
-              "text": "Nine of the 29 members appear in neither `README.md` order and are started by nothing in the estate. Four of them read one master file and print its records, which is how a dispute or a data question gets answered against the file itself; one prints the transaction-category balances through a sort that reformats the amount; three define data sets, generations or a customer cluster that other members assume exist; and one uploads a CICS resource definition to a CSD. **What they have in common is that no source states when or whether they run** — the only evidence of use is that they are committed to the repository at all."
+              "text": "Nine of the 29 members appear in neither `README.md` order and are started by nothing in the estate; the tenth, `JOB-TRANREPT`, is grouped with the statement work it produces in `BS-05`. Four of them read one master file and print its records, which is how a dispute or a data question gets answered against the file itself; one prints the transaction-category balances through a sort that reformats the amount; three define data sets, generations or a customer cluster that other members assume exist; and one uploads a CICS resource definition to a CSD. **What they have in common is that no source states when or whether they run** — the only evidence of use is that they are committed to the repository at all."
             },
             {
               "type": "diagram",
               "caption": "`BS-07`: nine members, each a single read or a single definition",
-              "source": "flowchart LR\n    AC[\"`ACCTDATA.VSAM.KSDS`\"] --> RA[\"`JOB-READACCT`\"]\n    CD[\"`CARDDATA.VSAM.KSDS`\"] --> RC[\"`JOB-READCARD`\"]\n    CU[\"`CUSTDATA.VSAM.KSDS`\"] --> RU[\"`JOB-READCUST`\"]\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> RX[\"`JOB-READXREF`\"]\n    TB[\"`TCATBALF.VSAM.KSDS`\"] --> PC[\"`JOB-PRTCATBL`\"]\n    PC --> RP[\"`TCATBALF.REPT`\"]\n    DF[\"`JOB-DEFCUST`\"] --> CL[\"`AWS.CUSTDATA.CLUSTER`\"]\n    DG[\"`JOB-DALYREJS`\"] --> G1[\"`DALYREJS` GDG\"]\n    RF[\"`JOB-REPTFILE`\"] --> G2[\"`TRANREPT` GDG\"]\n    AD[\"`JOB-CBADMCDJ`\"] --> CSD[\"CICS CSD\"]\n    RA --> SY1[sysout]\n    RC --> SY1\n    RU --> SY1\n    RX --> SY1\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class RA,RC,RU,RX,PC,DF,DG,RF,AD core\n    class AC,CD,CU,XR,TB,RP,CL,G1,G2 store\n    class CSD warn\n    class SY1 gray"
+              "source": "flowchart LR\n    AC[\"`ACCTDATA.VSAM.KSDS`\"] --> RA[\"`JOB-READACCT`\"]\n    CD[\"`CARDDATA.VSAM.KSDS`\"] --> RC[\"`JOB-READCARD`\"]\n    CU[\"`CUSTDATA.VSAM.KSDS`\"] --> RU[\"`JOB-READCUST`\"]\n    XR[\"`CARDXREF.VSAM.KSDS`\"] --> RX[\"`JOB-READXREF`\"]\n    TB[\"`TCATBALF.VSAM.KSDS`\"] --> PC[\"`JOB-PRTCATBL`\"]\n    PC --> RP[\"`TCATBALF.REPT`\"]\n    DF[\"`JOB-DEFCUST`\"] --> CL[\"`AWS.CUSTDATA.CLUSTER`\"]\n    DG[\"`JOB-DALYREJS`\"] --> G1[\"`DALYREJS GDG`\"]\n    RF[\"`JOB-REPTFILE`\"] --> G2[\"`TRANREPT GDG`\"]\n    AD[\"`JOB-CBADMCDJ`\"] --> CSD[\"CICS CSD\"]\n    RA --> SY1[sysout]\n    RC --> SY1\n    RU --> SY1\n    RX --> SY1\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class RA,RC,RU,RX,PC,DF,DG,RF,AD core\n    class AC,CD,CU,XR,TB,RP,CL,G1,G2 store\n    class CSD warn\n    class SY1 gray"
             },
             {
               "type": "table",
@@ -1639,7 +1643,7 @@
                 ],
                 [
                   "Data sets written or updated",
-                  "The CSD named on `DFHCSD`: the job adds a group `CARDDEMO` containing a library, twenty mapsets, nineteen programs and five transactions (`app/jcl/CBADMCDJ.jcl:44-160`)."
+                  "The CSD named on `DFHCSD`: the job adds a group `CARDDEMO` containing a library, twenty mapset definitions covering fifteen distinct mapsets, nineteen program definitions covering fifteen distinct programs, and five transactions (`app/jcl/CBADMCDJ.jcl:44-160`)."
                 ],
                 [
                   "What it does",
@@ -1647,7 +1651,7 @@
                 ],
                 [
                   "If it fails",
-                  "`&HLQ` is **never set anywhere in the member**, so with `SYMBOLS=JCLONLY` the library is defined with an empty qualifier — `DSNAME01(..LOADLIB)` — and the first program that tries to load from it fails. The `DELETE GROUP(CARDDEMO)` that would make a rerun possible is commented out (`app/jcl/CBADMCDJ.jcl:42`), so a second run fails on every duplicate."
+                  "`&HLQ` is set by a JCL `SET` statement at the top of the member, `//   SET HLQ=AWS.M2.CARDDEMO` (`app/jcl/CBADMCDJ.jcl:25`), so `SYMBOLS=JCLONLY` substitutes it and `DSNAME01(&HLQ..LOADLIB)` (`:45`) expands to `AWS.M2.CARDDEMO.LOADLIB`. The rerun hazard is the `DELETE GROUP(CARDDEMO)` line instead: the member itself tells the operator to uncomment it and leaves it a control-statement comment (`:38-42`), so a second run fails on every duplicate definition."
                 ],
                 [
                   "Documented run",
@@ -1795,7 +1799,7 @@
                 },
                 [
                   "Kind",
-                  "Batch COBOL, compiled by the same sample batch procedure as its three sibling listing programs (`samples/proc/BUILDBAT.prc:35-36`). It is the only batch program whose abend paragraph is named `Z-ABEND-PROGRAM` rather than `9999-ABEND-PROGRAM`."
+                  "Batch COBOL, compiled by the same sample batch procedure as its three sibling listing programs (`samples/proc/BUILDBAT.prc:35-36`). It is one of the two batch programs whose abend paragraph is named `Z-ABEND-PROGRAM` rather than `9999-ABEND-PROGRAM`; the other is `PGM-CBTRN01C` (`app/cbl/CBTRN01C.cbl:469`)."
                 ],
                 [
                   "Purpose",
@@ -1890,7 +1894,7 @@
       ]
     },
     "dead_and_redundant_jobs": {
-      "text": "What the sources support saying about jobs and programs that nothing runs. **There is no scheduler definition, no run book and no job history in the checkout**, so nothing here is proven dead: each row is a candidate list with the evidence that put it there, and the two counts that are facts rather than candidates — the ten jobs in neither run order and the two programs with no entry point — are marked as such. Confirming any of it needs runtime evidence, which is a gap in [[ref|OG||document 10]].",
+      "text": "What the sources support saying about jobs and programs that nothing runs. **There is no scheduler definition, no run book and no job history in the checkout**, so nothing here is proven dead: each row is a candidate list with the evidence that put it there, and the two counts that are facts rather than candidates — the ten jobs in neither run order and the two programs with no entry point — are marked as such. Confirming any of it needs evidence the checkout does not hold — a run history for the ten unscheduled jobs and the two programs no job runs (`OG-29`, `OG-25`), which of two conflicting definitions is in force (`OG-18`, `OG-20`, `OG-28`), and how a step that cannot run as written reaches the mainframe in practice (`OG-26`, `OG-27`) — all of it recorded in [[ref|OG||document 10]].",
       "table": [
         {
           "category": "Jobs that appear in neither `README.md` order and are started by no program",
@@ -1899,31 +1903,31 @@
           "action": "**Keep all ten.** Three of them define or print something nothing else does (`JOB-DALYREJS`, `JOB-PRTCATBL`, `JOB-REPTFILE`) and four are the only raw-file readers in the estate; none can be retired until a run history says it is unused"
         },
         {
-          "category": "Programs with no entry point (this count is of programs, not jobs)",
-          "jobs": "2",
+          "category": "Programs with no entry point: two programs, not a job count",
+          "jobs": "—",
           "evidence": "No `EXEC PGM=CBTRN01C` appears in any member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc`; `PGM-CBSTM03B` is reached only by `CALL 'CBSTM03B'` from `PGM-CBSTM03A` (`app/cbl/CBSTM03A.CBL:351`)",
           "action": "Keep `PGM-CBSTM03B` — it is the file-access half of the statement job and cannot be deleted. `PGM-CBTRN01C` is a **retirement candidate**: it is the only reader of six files that changes nothing, and nothing calls it"
         },
         {
-          "category": "Objects defined twice by different jobs",
-          "jobs": "3",
+          "category": "Objects defined twice by different jobs (3 objects, named by 5 jobs)",
+          "jobs": "5",
           "evidence": "The transaction alternate index and path are defined by `JOB-TRANFILE` (`app/jcl/TRANFILE.jcl:82-111`) and again by `JOB-TRANIDX` (`app/jcl/TRANIDX.jcl:25-44`); the `TRANREPT` generation base is defined by `JOB-DEFGDGB` (`app/jcl/DEFGDGB.jcl:36-41`) and again by `JOB-REPTFILE` (`app/jcl/REPTFILE.jcl:24-28`) with a different limit; `JOB-DEFCUST` defines a customer cluster no other source names (`app/jcl/DEFCUST.jcl:35-46`)",
           "action": "Retire the duplicate definition, not the job: drop `STEP20` to `STEP30` from `JOB-TRANFILE` or from `JOB-TRANIDX`, settle which `TRANREPT` limit is wanted, and delete `JOB-DEFCUST` once a catalog lookup shows the cluster it creates is unused"
         },
         {
-          "category": "Steps that cannot run as the run order is written",
-          "jobs": "1",
+          "category": "Steps that cannot run as the run order is written (3 jobs, plus the member that defines the base `JOB-POSTTRAN` needs)",
+          "jobs": "4",
           "evidence": "`JOB-POSTTRAN` allocates `AWS.M2.CARDDEMO.DALYREJS(+1)` (`app/jcl/POSTTRAN.jcl:34`) and the base is defined only by `JOB-DALYREJS`, which neither order runs; `JOB-CREASTMT` carries a corrupted continuation line in its `STMTFILE` allocation (`app/jcl/CREASTMT.JCL:90`); `JOB-DEFCUST` deletes `AWS.CCDA.CUSTDATA.CLUSTER` and defines `AWS.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:25`, `:35`)",
           "action": "Fix before any migration rehearsal: add `JOB-DALYREJS` to the run order, repair the corrupted line, and align the `JOB-DEFCUST` names"
         },
         {
           "category": "**Total** (distinct jobs named above; the categories overlap, so the rows do not add up to it)",
-          "jobs": "**14**",
-          "evidence": "The ten unscheduled jobs, plus `JOB-POSTTRAN` (its reject generation has no base), `JOB-TRANFILE` and `JOB-TRANIDX` (the same alternate index defined twice) and `JOB-CREASTMT` (a corrupted allocation); `JOB-DALYREJS`, `JOB-REPTFILE`, `JOB-DEFCUST` and `JOB-CBADMCDJ` appear in both lists",
+          "jobs": "**15**",
+          "evidence": "The ten unscheduled jobs, plus `JOB-TRANFILE`, `JOB-TRANIDX` and `JOB-DEFGDGB` (the same objects defined twice) and `JOB-POSTTRAN` and `JOB-CREASTMT` (steps that cannot run as the order is written); `JOB-DALYREJS`, `JOB-REPTFILE`, `JOB-DEFCUST` and `JOB-CBADMCDJ` are named in more than one list, so the rows sum to more than fifteen. `JOB-INTCALC` is not on the list: the unused index allocation named in `text_2` is an observation about a job whose output the next stream does use",
           "action": "Review list for the modernization team; nothing on it is proven dead"
         }
       ],
-      "text_2": "The two counts that are facts, not candidates: **ten of the 29 jobs are named in neither documented run order**, and **two of the ten batch programs have no entry point at all**. Everything else in this section is a question the checkout cannot answer — whether `JOB-READACCT` has ever been run, how often the cycle actually runs, whether the unused alternate index in `JOB-INTCALC` was once used — and each of those questions is recorded as a gap in [[ref|OG||document 10]] rather than answered by a plausible sentence."
+      "text_2": "The two counts that are facts, not candidates: **ten of the 29 jobs are named in neither documented run order**, and **two of the ten batch programs have no entry point at all**. Everything else in this section is a question the checkout cannot answer — whether `JOB-READACCT` has ever been run, which `OG-29` records, and how often the cycle actually runs, which `OG-01` records, both in [[ref|OG||document 10]] — rather than answered by a plausible sentence. The `JOB-INTCALC` allocation this section mentions is an observation, not a question: the step allocates `XREFFIL1` on `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` (`app/jcl/INTCALC.jcl:31-32`) and `PGM-CBACT04C` never opens it, having no `SELECT` for the name, so it is recorded as the unused allocation it is on the job's own row in the `BS-04` stream — and the job stays off the retirement list, because `JOB-COMBTRAN` reads the `SYSTRAN` generation the same step writes (`app/jcl/COMBTRAN.jcl:25-26`)."
     }
   }
 }

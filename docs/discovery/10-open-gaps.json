@@ -1,12 +1,12 @@
 {
   "informs": "Tells a modernization team which facts the discovery set could not establish, what would close each one, which documents and clusters depend on it, and how bad it is — the question list to clear before a wave is planned or a cutover committed.",
   "intro": [
-    "Every question this discovery set could not answer is recorded here, once, with an identifier the other documents cite. **The register holds 45 gaps: 9 missing sources, 13 conflicts of evidence, 17 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.**",
+    "Every question this discovery set could not answer is recorded here, once, with an identifier the other documents cite. **The register holds 46 gaps: 10 missing sources, 13 conflicts of evidence, 17 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.**",
     "Each entry carries the same eight facts: the identifier, its kind, what is missing or unclear, what the analysis could establish anyway and how, the single item that would close it, the documents whose content rests on it, the clusters it affects and the impact. **A gap never removes a unit from its owner document.** The unit stays in the inventory with the facts that were established, and the gap states which fact could not be.",
     "The four kinds are used strictly, not as shades of doubt. **Missing source** means the source that would answer the question is not in the repository at all. **Conflicting evidence** means two sources state different things; both readings are kept with their references and neither is chosen, because choosing one silently would make an unverified fact look verified. **Needs confirmation** means the source exists and answers in part. **Needs runtime evidence** means only executing the application could establish the fact, so no reading of the checkout can.",
-    "A gap whose missing source has a name names it in the text of the gap, because the register has no field for it. A gap that touches the whole estate rather than named clusters carries `all` in its clusters. Identifiers run in the order the gaps were recorded, by the document that raised them, and a later discovery is appended rather than inserted, so a citation once written stays valid. The other twelve documents refer to this register as a whole rather than by entry, so the identifiers below are its own ordering; a document that needs to point at one question can cite the identifier that already describes it."
+    "A gap whose missing source has a name names it in the text of the gap, because the register has no field for it. A gap that touches the whole estate rather than named clusters carries `all` in its clusters. Identifiers run in the order the gaps were recorded, by the document that raised them, and a later discovery is appended rather than inserted, so a citation once written stays valid. Each of the other eleven documents names the entry that carries the question it raises — a row that turns on one question cites its `OG-nn` beside its link to this register — and the identifiers below are the register's own ordering, so a document points at one question by citing the identifier that already describes it."
   ],
-  "role": "The single register of every open gap in this discovery set. No other document defines a gap; the other twelve refer to an identifier defined here. Each entry states what is missing or unclear, what the analysis could establish anyway, the one item that would close it, the documents whose content rests on it, the clusters it affects and its impact.",
+  "role": "The single register of every open gap in this discovery set. No other document defines a gap; each of the other eleven documents cites the `OG-nn` entry that carries the question it raises, beside its link to this register. Each entry states what is missing or unclear, what the analysis could establish anyway, the one item that would close it, the documents whose content rests on it, the clusters it affects and its impact.",
   "gaps": [
     {
       "id": "OG-01",
@@ -31,9 +31,9 @@
     {
       "id": "OG-02",
       "kind": "Conflicting evidence",
-      "gap": "**The sample build procedures declare procedure names that do not match their member names.** `samples/proc/BUILDBAT.prc:24` declares `//BLDBAT PROC`, `samples/proc/BUILDBMS.prc:23` declares `//BUILDBMS PROC` although its member is `BUILDMS`, and `samples/proc/BUILDONL.prc:25` declares `//BLDONL PROC`. A job written `EXEC BUILDMS` therefore matches no `PROC` statement, and one written `EXEC BUILDBMS` reaches a member whose name differs from the one a reader would open. Both readings are kept.",
-      "known": "The compile parameters each procedure passes — `COBLIB`, `LOADLIB`, `LISTING` and the `PARM=` string — read from the three members, and the fact that the three build jobs in `samples/jcl` name them by member.",
-      "close": "The installed procedure library's member list, showing which of `BUILDMS` and `BUILDBMS` it holds.",
+      "gap": "**Two of the three sample build procedures declare procedure names that match neither their member names nor their call sites.** `samples/proc/BUILDBAT.prc:24` declares `//BLDBAT PROC` in the member `BUILDBAT.prc`, which `samples/jcl/BATCMP.jcl:42` invokes as `EXEC BUILDBAT`; `samples/proc/BUILDONL.prc:25` declares `//BLDONL PROC` in the member `BUILDONL.prc`, which `samples/jcl/CICCMP.jcl:41` invokes as `EXEC BUILDONL`. Neither procedure name can be derived from the member name or from the job that calls it, so a reader matching member, procedure and job by name would pair the wrong member with the wrong job. The third member is not part of the conflict: `samples/proc/BUILDBMS.prc:23` declares `//BUILDBMS PROC`, its member is `BUILDBMS.prc` and `samples/jcl/BMSCMP.jcl:38` invokes it as `EXEC BUILDBMS`, so member, procedure and call site all agree. Both readings of the two mismatches are kept.",
+      "known": "The compile parameters each procedure passes — `COBLIB`, `LOADLIB`, `LISTING`, the member or map name and the `PARM=` string — read from the three members, and the three invocation sites that name them: `EXEC BUILDBAT` (`samples/jcl/BATCMP.jcl:42`), `EXEC BUILDBMS` (`samples/jcl/BMSCMP.jcl:38`) and `EXEC BUILDONL` (`samples/jcl/CICCMP.jcl:41`).",
+      "close": "The installed procedure library's member list, showing which procedure name each of its `BUILDBAT` and `BUILDONL` members declares — whether the member name and the `PROC` statement inside it agree in the library the build jobs actually run against.",
       "documents": [
         "1",
         "4"
@@ -46,17 +46,19 @@
     {
       "id": "OG-03",
       "kind": "Needs confirmation",
-      "gap": "**One copybook is compiled by nothing.** No `COPY` statement in any member of `app/cbl` names `UNUSED1Y`, so the checkout cannot show whether it belongs to a program that was never committed, is an obsolete member still in the library, or is used by a build outside the repository (`app/cpy/UNUSED1Y.cpy`).",
-      "known": "Its content: `UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy` under different names, field for field. The two members that look unused are not part of this gap, because each is copied: `CSSTRPFY`, a procedure snippet mapping attention keys to PF keys, at five sites (`app/cbl/COACTUPC.cbl:4199`, `app/cbl/COCRDSLC.cbl:855`, `app/cbl/COACTVWC.cbl:913`, `app/cbl/COCRDUPC.cbl:1528`, `app/cbl/COCRDLIC.cbl:1416`), and `CSUTLDWY`, the working storage the date-editing paragraphs need, at one (`app/cbl/COACTUPC.cbl:166`).",
-      "close": "A compiler listing for the online programs, or a copybook usage report from the source library, showing whether any module expands `UNUSED1Y`.",
+      "gap": "**One copybook is copied by nothing.** No `COPY` statement in any member of `app/cbl` names `UNUSED1Y`, so the checkout cannot show whether it belongs to a program that was never committed, is an obsolete member still in the library, or is used by a build outside the repository (`app/cpy/UNUSED1Y.cpy`). The other two members the same question was first raised for are referenced and are not in question: `CSSTRPFY` is copied by five programs — `app/cbl/COACTUPC.cbl:4199`, `app/cbl/COCRDSLC.cbl:855`, `app/cbl/COACTVWC.cbl:913`, `app/cbl/COCRDUPC.cbl:1528` and `app/cbl/COCRDLIC.cbl:1416` — and `CSUTLDWY` by one, `app/cbl/COACTUPC.cbl:166`, which is what document 1's library rows record for both members.",
+      "known": "Its content: `UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy` under different names, field for field.",
+      "close": "A compiler listing or a copybook usage report from the source library, showing whether any module expands `UNUSED1Y`.",
       "documents": [
         "1",
-        "7"
+        "7",
+        "8",
+        "A"
       ],
       "clusters": [
         "CLU-09"
       ],
-      "impact": "Medium"
+      "impact": "Low"
     },
     {
       "id": "OG-04",
@@ -77,9 +79,9 @@
     {
       "id": "OG-05",
       "kind": "Missing source",
-      "gap": "**The CICS-supplied copybooks the online programs compile against are not in the checkout.** `COPY DFHAID` and `COPY DFHBMSCA` appear in the online programs and `COPY DFHATTR` in `app/cbl/COSGN00C.cbl` and `app/cbl/COUSR01C.cbl`; `app/cpy` holds none of the three, so the attention-identifier literals and screen-attribute byte values they define cannot be read from the repository (`app/cbl/COSGN00C.cbl`, `app/cbl/COUSR01C.cbl`). Document 1 names two of the three.",
-      "known": "Which members each program copies, from the `COPY` statements, and the attributes each map declares, from the `ATTRB=` values in `app/bms` — which is what the missing attribute bytes encode. The three members are the only unresolved external dependency of the online build.",
-      "close": "The three CICS-supplied copybooks from the CICS release installed in the region, or a compiler listing that expands them.",
+      "gap": "**The CICS-supplied copybooks the online programs compile against are not in the checkout.** `COPY DFHAID` and `COPY DFHBMSCA` appear in seventeen online programs each and `app/cpy` holds neither, so the attention-identifier literals and screen-attribute byte values they define cannot be read from the repository (`app/cbl/COSGN00C.cbl:57-58`, `app/cbl/COUSR01C.cbl:55-56`). The only `DFHATTR` occurrences in the checkout are the commented-out lines `app/cbl/COSGN00C.cbl:59` and `app/cbl/COUSR01C.cbl:57`, which nothing compiles against, so it is not a missing dependency of the build.",
+      "known": "Which members each program copies, from the `COPY` statements, and the attributes each map declares, from the `ATTRB=` values in `app/bms` — which is what the missing attribute bytes encode. The two members are the only unresolved external dependency of the online build.",
+      "close": "The two CICS-supplied copybooks, `DFHAID` and `DFHBMSCA`, from the CICS release installed in the region, or a compiler listing that expands them.",
       "documents": [
         "1",
         "5",
@@ -136,7 +138,7 @@
       "id": "OG-08",
       "kind": "Needs confirmation",
       "gap": "**No source states which procedure compiles the date utility.** `PGM-CSUTLDTC` is a callable subprogram with three `PIC X` parameters, no `EXEC CICS` command and no file of its own (`app/cbl/CSUTLDTC.cbl:88`), and neither `samples/proc/BUILDBAT.prc` nor `samples/proc/BUILDONL.prc` lists the members it compiles, so whether it is built with the batch parameters or the online ones is not stated anywhere.",
-      "known": "Its interface, `PROCEDURE DIVISION USING` three `PIC X` parameters, and the two programs that call it, `PGM-CORPT00C` and `PGM-COSGN00C`, which require it in the same load library as themselves.",
+      "known": "Its interface, `PROCEDURE DIVISION USING` three `PIC X` parameters, and the three programs that reach it, `PGM-CORPT00C` (`app/cbl/CORPT00C.cbl:392`, `:412`), `PGM-COTRN02C` (`app/cbl/COTRN02C.cbl:393`, `:413`) and `PGM-COACTUPC`, which reaches it through the `EDIT-DATE-LE` paragraph of `CSUTLDPY` (`app/cpy/CSUTLDPY.cpy:293`, copied at `app/cbl/COACTUPC.cbl:4232`), which require it in the same load library as themselves.",
       "close": "The build job that compiles `CSUTLDTC`, or the load library's member list showing which procedure last produced it.",
       "documents": [
         "1",
@@ -171,7 +173,7 @@
       "id": "OG-10",
       "kind": "Conflicting evidence",
       "gap": "**Two copybooks declare the same record under the same name.** `app/cpy/CUSTREC.cpy:4` and `app/cpy/CVCUS01Y.cpy:4` both declare `01 CUSTOMER-RECORD`, so a program that copied both would redefine it, and nothing in the checkout states which of the two is current (`app/cpy/CUSTREC.cpy:4`, `app/cpy/CVCUS01Y.cpy:4`). Both members are recorded separately so that a reader can compare them, and neither is treated as the master.",
-      "known": "Their field lists and lengths, recorded as two layouts in document 3; which member the documented load uses, `README.md:73` naming `CVCUS01Y` as the layout of `AWS.M2.CARDDEMO.CUSTDATA.PS`; and that `CPY-CUSTREC` is copied by no program the acceptance sample names.",
+      "known": "Their field lists and lengths, recorded as two layouts in document 3; which member the documented load uses, `README.md:72` naming `CVCUS01Y` as the layout of `AWS.M2.CARDDEMO.CUSTDATA.PS`; and that `CPY-CUSTREC` is copied by no program the acceptance sample names.",
       "close": "The `COPY` statement of the customer program in the source library, or a compiler listing showing which member expands into the customer module.",
       "documents": [
         "1",
@@ -208,6 +210,7 @@
       "documents": [
         "1",
         "3",
+        "7",
         "8",
         "9"
       ],
@@ -238,7 +241,7 @@
       "kind": "Needs confirmation",
       "gap": "**The category-balance report record is described only by the sort that writes it.** No copybook in `app/cpy` describes the 40-byte record: its field list is the `SYMNAMES` and `OUTREC` control cards of the `DFSORT` step, which define 38 bytes, while the output `DCB` declares 40, so the two padding bytes are established by the difference alone (`app/jcl/PRTCATBL.jcl#OUTREC`).",
       "known": "The four fields' names, positions and formats from `app/jcl/PRTCATBL.jcl:47-50`, their order and editing from the `OUTREC` at `:53-56`, and the record they project, whose source fields at offsets 1 to 28 match `R-CVTRA01Y` exactly.",
-      "close": "A printout of one generation of `AWS.M2.CARDDEMO.TCATBALF.REPT`, from which its four fields and its two padding bytes can be read.",
+      "close": "A copybook in `app/cpy` describing the four fields of the 40-byte `AWS.M2.CARDDEMO.TCATBALF.REPT` record, or a printout of one generation of that data set from which its four fields and its two padding bytes can be read.",
       "documents": [
         "2",
         "3",
@@ -287,6 +290,7 @@
       "known": "The exact width and line count of all nine fixtures; the field of `R-CVACT03Y` that the missing 14 bytes correspond to; and that the disclosure-group fixture's 51st record is a real disclosure group rather than a repeated row, since its key is unique.",
       "close": "The EBCDIC originals of the two fixtures, or the input the load jobs are given in the environment the images were taken from.",
       "documents": [
+        "2",
         "3",
         "8",
         "9"
@@ -383,6 +387,7 @@
       "known": "The steps inside both members — one `IDCAMS`, one `SORT` and one application program between them — and the fact that the report job is the only documented run of the report.",
       "close": "The installed procedure library's member list, showing which member a submitted `EXEC PROC=TRANREPT` reaches.",
       "documents": [
+        "0",
         "1",
         "4",
         "7"
@@ -534,9 +539,9 @@
     {
       "id": "OG-32",
       "kind": "Missing source",
-      "gap": "**A program the region may run has no source in the repository.** `DEFINE PROGRAM(COCRDSEC)` installs a program described as `CREDIT CARD SEARCH` (`app/csd/CARDDEMO.CSD:211-218`) and transaction `CDV1` binds it, but `app/cbl` holds no member called `COCRDSEC`, so its behaviour, inputs, outputs, files and error paths cannot be documented at all. The card-search program that does exist is `COCRDSLC`, bound to transaction `CCDL`.",
+      "gap": "**A program the region may run has no source in the repository.** `DEFINE PROGRAM(COCRDSEC)` installs a program described as `CREDIT CARD SEARCH` (`app/csd/CARDDEMO.CSD:211-218`) and transaction `CDV1` binds it, but no member `app/cbl/COCRDSEC.cbl` exists in the repository, so its behaviour, inputs, outputs, files and error paths cannot be documented at all. The card-search program that does exist is `COCRDSLC`, bound to transaction `CCDL`.",
       "known": "That the program is installed and its transaction enabled, and that no member of `app/cbl` or `app/cpy` refers to it. Two readings are stated in document 5 and neither is chosen: an older copy of the card-search program, or a developer's scratch copy.",
-      "close": "The `COCRDSEC` member, or a load-module listing for it, showing what the installed program does.",
+      "close": "The source member `app/cbl/COCRDSEC.cbl`, or a load-module listing for it, showing what the installed program does.",
       "documents": [
         "0",
         "5",
@@ -556,6 +561,7 @@
       "known": "Every crossing the repository itself evidences: nine file feeds in, the statement and report files out, the 3270 sessions, the job-to-job hand-overs and the submitted-job queue, each with the statement that evidences it.",
       "close": "The estate's dependency map, or the interface register of the programme that owns it.",
       "documents": [
+        "0",
         "2",
         "7",
         "8"
@@ -588,7 +594,7 @@
       "kind": "Missing source",
       "gap": "**The application reads a daily transaction file that nothing in the repository writes.** The posting job reads `AWS.M2.CARDDEMO.DALYTRAN.PS` and posts it, and no member of `app/jcl` creates or writes that data set, so whatever produces it lies outside the application and is named nowhere in the checkout (`app/jcl/POSTTRAN.jcl:22-26`).",
       "known": "The file's record layout, `CPY-CVTRA06Y` at 350 bytes, and the validation the posting program applies to every record: a keyed read of the card cross reference followed by a read of the account master.",
-      "close": "The interface specification of the system that sends the daily transaction file, or a sample of the file from a production day.",
+      "close": "The interface specification of the system that sends `AWS.M2.CARDDEMO.DALYTRAN.PS`, or a sample of that file from a production day.",
       "documents": [
         "0",
         "2",
@@ -619,11 +625,12 @@
       "id": "OG-37",
       "kind": "Needs confirmation",
       "gap": "**The close and open jobs check nothing.** Neither member reads the result of the `CEMT` command it issues, so a refused close or a refused open is invisible until a later step fails on a data set; and whether the pair is ever skipped — leaving the files closed to CICS for a whole cycle or open to it during batch — is not established (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`).",
-      "known": "Which five files the pair closes and reopens — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` — and that the other three file definitions are never closed.",
+      "known": "Which five files the pair closes and reopens — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) — and that the remaining three of the CSD's eight file definitions are closed and reopened by their own load jobs rather than by this pair: `CARDDAT` and `CARDAIX` by `JOB-CARDFILE` (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`) and `CUSTDAT` by `JOB-CUSTFILE` (`app/jcl/CUSTFILE.jcl:26`, `:80`), so the dedicated pair is not the only close in the cycle.",
       "close": "The console log or CICS job output of one cycle, showing the `CEMT` response codes.",
       "documents": [
         "2",
-        "4"
+        "4",
+        "6"
       ],
       "clusters": [
         "CLU-06"
@@ -638,8 +645,11 @@
       "close": "One month of SMF type 30 records and CICS statistics covering the cycle and the online day.",
       "documents": [
         "0",
+        "1",
+        "5",
         "6",
         "7",
+        "8",
         "9"
       ],
       "clusters": [
@@ -650,11 +660,12 @@
     {
       "id": "OG-39",
       "kind": "Needs runtime evidence",
-      "gap": "**No record count, growth rate or production file size appears anywhere in the checkout.** The fixtures hold fifty records per master and the catalog snapshot records allocations rather than populations, so the size of the account, card, customer and transaction masters, the daily transaction file's volume and the growth a target must size for are all unestablished (`app/data/ASCII/acctdata.txt`).",
-      "known": "The layout and fixed length of every master, the allocations the definition jobs request, and the fixtures' line counts — everything except how many records the live files hold.",
-      "close": "A volume report or a catalog listing with record counts for the production masters, taken on a median day and on a peak day.",
+      "gap": "**No growth rate, no retention period and no production volume appear anywhere in the checkout.** The catalog snapshot is a single point in time: it records a `REC-TOTAL` for every VSAM component and the space each component is allocated (`app/catlg/LISTCAT.txt#REC-TOTAL`), but nothing in the checkout states how many records the masters hold in production on a median day or on a peak day, how fast that population grows, or how long any of it must be kept — the retention question being `OG-21`'s.",
+      "known": "The layout and fixed length of every master, the point-in-time population and allocated space the catalog snapshot records for each VSAM component, the allocations the definition jobs request, and the fixtures' line counts — everything except how many records the production files hold, how that number moves over a year, and how long it is kept.",
+      "close": "A volume and growth report for the production masters, giving the population on a median day and on a peak day and the growth a year.",
       "documents": [
         "0",
+        "1",
         "3",
         "6",
         "7",
@@ -673,6 +684,8 @@
       "known": "The relative weight of the workloads from their code and their file traffic — the interest accrual reads four files and writes a fifth, the statement build reads three more — which is what the scalability section of document 6 uses in place of a figure.",
       "close": "Twelve months of SMF type 70 and 72 records for the machine, or the capacity plan that summarises them.",
       "documents": [
+        "0",
+        "1",
         "6",
         "7"
       ],
@@ -689,6 +702,7 @@
       "close": "A CICS log and a set of SMF records covering one batch window, showing what users were refused and for how long.",
       "documents": [
         "0",
+        "2",
         "5",
         "6"
       ],
@@ -706,6 +720,7 @@
       "known": "Which steps are not rerunnable and why, from each member's own statements, and the generation and delete conventions each relies on.",
       "close": "The operations run book's restart procedure, or a scheduler restart history covering one failed cycle.",
       "documents": [
+        "4",
         "6",
         "8",
         "9"
@@ -766,6 +781,21 @@
         "CLU-03",
         "CLU-04",
         "CLU-05"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-46",
+      "kind": "Missing source",
+      "gap": "**Nothing in the checkout shows what runs the report job the online screen submits.** `TXN-CR00` writes the report's JCL line by line to the `JOBS` transient data queue (`app/cbl/CORPT00C.cbl:517`), and `DEFINE TDQUEUE(JOBS)` sends that queue to `INREADER` (`app/csd/CARDDEMO.CSD:499-505`), but no member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc` defines a reader, an initiator or a schedule for `INREADER`, so when the submitted report actually runs cannot be established from the repository.",
+      "known": "That the report's date range travels inside the submitted JCL rather than in a queue record, so the job needs no other input channel; that the queue's destination is the `INREADER` DD name (`app/csd/CARDDEMO.CSD:499-505`); and that no other member of the checkout names `INREADER`.",
+      "close": "The region's transient-data reader definition behind `INREADER` — the JES initiator, external writer or scheduler entry that consumes the queue — or a console and job log from one submitted report showing when it started.",
+      "documents": [
+        "4",
+        "5"
+      ],
+      "clusters": [
+        "CLU-08"
       ],
       "impact": "Low"
     }

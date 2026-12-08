@@ -1,15 +1,15 @@
 {
   "informs": "Tells a modernization team how to read the other twelve documents and the application record: where each identifier type is defined and who consumes it, what an `Observed` or a `Needs SME` badge commits the reader to, what a disposition of `Rehost` or `Retire` means for a unit, what every mainframe term in the set refers to, and which sources were read and which were not — the key without which the set cannot be read on its own.",
   "intro": [
-    "This is the key to the discovery set. Between them the thirteen files define **131 units of five kinds, 26 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 45 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
+    "This is the key to the discovery set. Between them the thirteen files define **131 units of five kinds, 26 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 46 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
     "**It defines no identifier and states no unit fact.** Every identifier is defined in exactly one document — the one that owns that kind of unit — and the cross-reference index in section 7 says which one, together with the documents that cite it. Every count stated here is the count the owning document establishes, restated so that a reader can check the arithmetic of the whole set in one place; where this document and an owner disagree, the owner is right and this document is the defect to fix.",
     "It was written last, from the files as they stand rather than from a plan of what they were meant to contain. **Where a correction changes a convention, the file that departs from the convention is corrected rather than this description of it**, so what follows records the set as built and can be relied on as a description of the other twelve documents.",
-    "Two things about the set are worth knowing before anything else in it is read. **No estate-level identifier was inherited**, because the checkout holds no estate dependency map (`OG-33`); every identifier in every document was created here, and section 3 says so where the schema would otherwise carry a table of inherited identifiers. And **a fact that could not be established is recorded rather than smoothed over**: the 45 entries of [[ref|OG||the gap register]] are part of the deliverable and not a caveat on it."
+    "Two things about the set are worth knowing before anything else in it is read. **No estate-level identifier was inherited**, because the checkout holds no estate dependency map (`OG-33`); every identifier in every document was created here, and section 3 says so where the schema would otherwise carry a table of inherited identifiers. And **a fact that could not be established is recorded rather than smoothed over**: the 46 entries of [[ref|OG||the gap register]] are part of the deliverable and not a caveat on it."
   ],
   "role": "The reader's key to the set: which sources were read and which were not, where every identifier type is defined and who consumes it, what each evidence tag and disposition term commits the reader to, what the mainframe vocabulary means, and the tier and dependency order in which the thirteen files can be started.",
   "sections": {
     "summary": {
-      "text": "CardDemo is documented in **thirteen JSON files: twelve documents and an application record**. Between them they hold 28 COBOL programs and 19,254 lines of COBOL, 45 copybook units, 17 BMS maps, 29 batch jobs, 18 CICS transactions, 39 data stores described by 21 record layouts, 26 interfaces crossing the application boundary, 23 non-functional requirements, nine clusters across nine seams, five waves, ten test suites and 45 recorded gaps. **Source coverage is complete over what the checkout holds and explicit about what it does not**: every member of `app/cbl`, `app/cpy`, `app/bms`, `app/cpy-bms`, `app/jcl`, `app/proc`, `app/csd`, `app/catlg`, `app/ctl` and `app/data/ASCII` was read, as were the three build members under `samples/jcl`, the three build procedures under `samples/proc` and `README.md`; `samples/m2`, the twelve binary members under `app/data/EBCDIC` and three `.gitkeep` placeholders were not, and section 2 names each of them. **Nine sources the set would need are absent from the checkout** — a scheduler definition, the program `COCRDSEC`, the member `DEFUSR01.jcl`, an estate dependency map, a retention policy, the RACF definitions, two CICS-supplied copybooks, a writer for the daily transaction feed and a consumer for three printed outputs — and every one of them is recorded with what closed the gap instead.",
+      "text": "CardDemo is documented in **thirteen JSON files: twelve documents and an application record**. Between them they hold 28 COBOL programs and 19,254 lines of COBOL, 45 copybook units, 17 BMS maps, 29 batch jobs, 18 CICS transactions, 39 data stores described by 21 record layouts, 26 interfaces crossing the application boundary, 23 non-functional requirements, nine clusters across nine seams, five waves, ten test suites and 46 recorded gaps. **Source coverage is complete over what the checkout holds and explicit about what it does not**: every member of `app/cbl`, `app/cpy`, `app/bms`, `app/cpy-bms`, `app/jcl`, `app/proc`, `app/csd`, `app/catlg`, `app/ctl` and `app/data/ASCII` was read, as were the three build members under `samples/jcl`, the three build procedures under `samples/proc` and `README.md`; `samples/m2`, the twelve binary members under `app/data/EBCDIC` and three `.gitkeep` placeholders were not, and section 2 names each of them. **Ten sources the set would need are absent from the checkout** — a scheduler definition, the program `COCRDSEC`, the member `DEFUSR01.jcl`, an estate dependency map, a retention policy, the RACF definitions, two CICS-supplied copybooks, a writer for the daily transaction feed, a consumer for three printed outputs and the region's reader for the `JOBS` queue — and every one of them is recorded with what closed the gap instead.",
       "kpis": [
         {
           "value": "13",
@@ -17,7 +17,7 @@
         },
         {
           "value": "131",
-          "label": "units defined in documents 3, 4 and 5: 39 stores, 29 jobs, 28 programs, 18 transactions, 17 maps"
+          "label": "units: 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps — 130 defined in documents 3, 4 and 5 and the date routine `PGM-CSUTLDTC` defined in document 1"
         },
         {
           "value": "45",
@@ -28,8 +28,8 @@
           "label": "identifier prefixes, each with exactly one defining document"
         },
         {
-          "value": "45",
-          "label": "open gaps: 9 missing sources, 13 conflicts, 17 confirmations and 6 runtime facts",
+          "value": "46",
+          "label": "open gaps: 10 missing sources, 13 conflicts, 17 confirmations and 6 runtime facts",
           "tone": "md"
         }
       ],
@@ -313,7 +313,7 @@
         "**One definition site per prefix.** A unit identifier is defined in the single document that owns that kind of unit, and every other document refers to it without restating it: `08` writes a disposition onto the row `04` already created rather than opening a second row for the same job.",
         "**An identifier built from a repository name is reproduced, not invented.** A member renamed in the repository changes its `PGM-`, `CPY-` or `JOB-` identifier on the next read, which is what makes a re-run comparable with this set; the naming rule is the thing worth keeping, not the identifier itself.",
         "**A sequenced prefix is numbered in its owner's registration order and never reordered.** `IFC-` follows the register, `NFR-` runs section by section, `CLU-`, `SEAM-` and `WAVE-B` follow the catalog, `TS-` runs by level and then by suite, and `OG-` follows the order the documents raised the gaps, so a citation written once stays valid.",
-        "**A newly discovered unit is appended, never inserted.** `OG-45` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
+        "**A newly discovered unit is appended, never inserted.** `OG-46` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
         "**The same unit keeps the same identifier in every document that cites it**, because the identifier comes from the repository's own name for that unit rather than from a sequence that could drift between files: `PGM-CBTRN02C` is that program's identifier in every document that names it.",
         "**A label that is not an identifier type stays local to its own table and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the thirteen rows of the table above are `G01` to `G13`; none of them is a unit, and none is cited outside the table that defines it."
       ]
@@ -362,7 +362,7 @@
         {
           "term": "Replace",
           "meaning": "Build or configure something else and switch the current code off, carrying the behaviour but not the program.",
-          "typical_use_in_this_application": "`CLU-09`, the shared layer, in `WAVE-B1`: the date service is reimplemented once in the target rather than carried across, which is what the seam record says it is for (`SEAM-09`)."
+          "typical_use_in_this_application": "`PGM-CSUTLDTC`, the date routine of `CLU-09`, in `WAVE-B1`: the target reimplements the service once rather than carrying it across, which is what the seam record says it is for (`SEAM-09`). It is the one unit of the 131 whose disposition stands on document 7's wave row instead of on a badge, because document 1 defines it and the write-back covers only the rows of documents 3, 4 and 5."
         },
         {
           "term": "Retire",
@@ -400,7 +400,7 @@
         },
         {
           "term": "`LINK`",
-          "meaning": "`EXEC CICS LINK`: call another program and return to the caller, used where a program needs an answer. `PGM-CSUTLDTC` is called this way for date validation."
+          "meaning": "`EXEC CICS LINK`: call another program and return to the caller, used where a program needs an answer. **CardDemo issues none**: the date routine `PGM-CSUTLDTC` is reached by ordinary COBOL `CALL` statements from the three programs that need it, never by a CICS command (`app/cbl/COTRN02C.cbl:393`, `app/cpy/CSUTLDPY.cpy:293`)."
         },
         {
           "term": "`TSQ`",
@@ -504,7 +504,7 @@
         },
         {
           "term": "88-level condition name",
-          "meaning": "A COBOL name for a value or a range of values a field may hold. `CSLKPCDY` holds 1,276 of them in five lists, which is why the member is 1,000-odd lines for a lookup table."
+          "meaning": "A COBOL name for a value or a range of values a field may hold. `CSLKPCDY` declares five of them — one per lookup list — over 1,276 literal values between them, which is why the member runs to 1,318 lines for a lookup table."
         },
         {
           "term": "`REDEFINES`",
@@ -536,7 +536,7 @@
         },
         {
           "term": "`STEPLIB`",
-          "meaning": "The `DD` statement that points a step at the library holding the program it is about to run. Seven of the eight members that use one point at `AWS.M2.CARDDEMO.LOADLIB`, the same library the CICS region loads from; the eighth, `JOB-CBADMCDJ`, points at the CICS library because its step runs `DFHCSDUP`."
+          "meaning": "The `DD` statement that points a step at the library holding the program it is about to run. Eight of the nine members that use one point at `AWS.M2.CARDDEMO.LOADLIB`, the same library the CICS region loads from; the ninth, `JOB-CBADMCDJ`, points at the CICS library because its step runs `DFHCSDUP` (`app/jcl/CBADMCDJ.jcl:29`)."
         },
         {
           "term": "`COND`",
@@ -608,7 +608,7 @@
         },
         {
           "legacy_name": "`USRSEC`",
-          "business_term": "User security file: the application's own list of users with their password digests and the menu options they may see. **It is not a RACF store** and it does not confer access to the system, only to the application.",
+          "business_term": "User security file: the application's own list of users with their clear-text passwords and the menu options they may see. **The password field is eight characters of clear text, not a digest** — `SEC-USR-PWD PIC X(08)` at `app/cpy/CSUSR01Y.cpy:21`, and the security load writes one and the same literal value into it for all ten seeded users (`app/jcl/DUSRSECJ.jcl:35-44`, where the user-type byte that follows the password is what makes a row an admin row or a back-office row) on a record whose `DCB` gives `LRECL=80` at `:46-49`; `README.md:157-158` gives that one value for both of the user ids it names. The conversion must therefore replace the credential rather than re-hash it; the fixed literals are recorded in `OG-24`. **It is not a RACF store** and it does not confer access to the system, only to the application.",
           "where_it_appears": "documents [[ref|2|interface_register|2]], [[ref|3|data_stores|3]], [[ref|4|workflows|4]] and [[ref|5|interfaces|5]], and it is the file the sign-on transaction reads"
         },
         {
@@ -659,7 +659,7 @@
         {
           "id_type": "`MAP-`",
           "defined_in": "[[ref|5|workflows|document 5]], inside the item of the transaction that sends it",
-          "consumed_by": "[[ref|2||2]], [[ref|7||7]], [[ref|8||8]]"
+          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
         },
         {
           "id_type": "`TBL-`",
@@ -679,7 +679,7 @@
         {
           "id_type": "`NFR-`",
           "defined_in": "[[ref|6||document 6]], in the requirement tables of its four sections",
-          "consumed_by": "[[ref|6||6]] only. No other document cites an `NFR-` identifier: a requirement is stated where it is owned, and the other documents reach it as a document rather than by entry"
+          "consumed_by": "[[ref|6||6]], where each requirement is defined, and this file, which names `NFR-15` as the prefix's worked example in section 3 and cites it again in section 7's trace paths and in this row. No other document names an `NFR-` identifier: the rest of the set reaches a requirement as a document, and only [[ref|1||document 1]] and this file link to section 6 at all"
         },
         {
           "id_type": "`CLU-`",
@@ -704,7 +704,7 @@
         {
           "id_type": "`OG-`",
           "defined_in": "[[ref|OG||the register]], one entry in its root `gaps` list, numbered in the order the documents raised them",
-          "consumed_by": "**no document, by identifier.** The other twelve link to the register as a document and never cite an entry, so its order can grow without breaking a citation; the register groups its own 45 entries by kind, by document and by cluster for the reader who wants them sorted a different way"
+          "consumed_by": "**every other document, by identifier as well as by document.** [[ref|0||0]] to [[ref|9||9]] each name the `OG-nn` entry that carries the question their rows raise, beside their link to the register as a document, and this file keys each absent or unparsed asset to the entry that records it. The register defines all 46 of its entries, groups them by kind, by document and by cluster for the reader who wants them sorted a different way, and appends a new question rather than inserting it, so a citation once written stays valid"
         }
       ],
       "main_trace_paths_table": [
@@ -734,7 +734,7 @@
       "text": "The thirteen files, the tier each belongs to, and the point at which each can be started. **The tier is not the write order.** A document can start once what it draws on exists, and the write order is the sequence this run used to satisfy that: documents 0 to 3 are the foundation a reader needs before anything else makes sense, 4 and 5 are the behaviour, 6 holds the constraints and quality obligations, 7 and 8 are the planning pair, and 9, the register and this file are the proof that the rest is complete.",
       "diagram": {
         "caption": "The thirteen files and the edges between them. Solid edges are the dependency that lets a file be written; the three dashed edges leaving document 8 are the disposition badges it writes back onto unit rows that documents 3, 4 and 5 already own; the dashed edge into document 0 is the revision pass over it once the set is finished, and the application record is written from that finished set.",
-        "source": "flowchart LR\n  D00[\"00 business overview\"]:::good\n  D01[\"01 technology and platform inventory\"]:::core\n  D03[\"03 data architecture\"]:::core\n  D04[\"04 batch workflow catalog\"]:::core\n  D05[\"05 online workflow catalog\"]:::core\n  D02[\"02 interface and integration catalog\"]:::ext\n  D06[\"06 non-functional profile\"]:::warn\n  D07[\"07 clustering and wave planning\"]:::warn\n  D08[\"08 transition plan\"]:::crit\n  D09[\"09 testing plan\"]:::gray\n  D10[\"10 open gaps\"]:::store\n  DA[\"A shared conventions\"]:::store\n  DAP[\"application.json\"]:::gray\n  D00 --> D01\n  D01 --> D03\n  D01 --> D04\n  D01 --> D05\n  D03 --> D02\n  D04 --> D02\n  D05 --> D02\n  D03 --> D06\n  D04 --> D06\n  D05 --> D06\n  D03 --> D07\n  D04 --> D07\n  D05 --> D07\n  D07 --> D08\n  D08 -.->|\"disposition badges written back\"| D03\n  D08 -.->|\"disposition badges written back\"| D04\n  D08 -.->|\"disposition badges written back\"| D05\n  D04 --> D09\n  D05 --> D09\n  D00 --> D10\n  D02 --> D10\n  D03 --> D10\n  D04 --> D10\n  D05 --> D10\n  D06 --> D10\n  D07 --> D10\n  D08 --> D10\n  D09 --> D10\n  D10 --> DA\n  DA -.->|\"revision against the finished set\"| D00\n  DA --> DAP\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n  classDef ext fill:#ede9fe,stroke:#6d28d9,color:#0f172a"
+        "source": "flowchart LR\n  D00[\"00 business overview\"]:::good\n  D01[\"01 technology and platform inventory\"]:::core\n  D03[\"03 data architecture\"]:::core\n  D04[\"04 batch workflow catalog\"]:::core\n  D05[\"05 online workflow catalog\"]:::core\n  D02[\"02 interface and integration catalog\"]:::ext\n  D06[\"06 non-functional profile\"]:::warn\n  D07[\"07 clustering and wave planning\"]:::warn\n  D08[\"08 transition plan\"]:::crit\n  D09[\"09 testing plan\"]:::gray\n  D10[\"10 open gaps\"]:::store\n  DA[\"A shared conventions\"]:::store\n  DAP[\"application.json\"]:::gray\n  D00 --> D01\n  D01 --> D03\n  D01 --> D04\n  D01 --> D05\n  D03 --> D02\n  D04 --> D02\n  D05 --> D02\n  D03 --> D06\n  D04 --> D06\n  D05 --> D06\n  D03 --> D07\n  D04 --> D07\n  D05 --> D07\n  D07 --> D08\n  D08 -.->|\"disposition badges written back\"| D03\n  D08 -.->|\"disposition badges written back\"| D04\n  D08 -.->|\"disposition badges written back\"| D05\n  D02 --> D09\n  D03 --> D09\n  D04 --> D09\n  D05 --> D09\n  D07 --> D09\n  D00 --> D10\n  D02 --> D10\n  D03 --> D10\n  D04 --> D10\n  D05 --> D10\n  D06 --> D10\n  D07 --> D10\n  D08 --> D10\n  D09 --> D10\n  D10 --> DA\n  DA -.->|\"revision against the finished set\"| D00\n  DA --> DAP\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n  classDef ext fill:#ede9fe,stroke:#6d28d9,color:#0f172a"
       },
       "table": [
         {
@@ -759,8 +759,8 @@
         },
         {
           "tier": "Proof",
-          "documents": "[[ref|9||9]] testing plan, [[ref|OG||the gap register]], and this file",
-          "can_start_when": "Document 9 needs the jobs of 4 and the transactions of 5; the register needs every gap raised anywhere in the set, and closes only when the last document has raised none; this file needs all twelve, because it describes what they actually did rather than what they set out to do."
+          "documents": "[[ref|9||9]] testing plan, [[ref|OG||the gap register]], this file and `application.json`",
+          "can_start_when": "Document 9 needs the jobs of 4, the transactions of 5, the stores of 3, the interfaces of 2 and the waves of 7, because every suite names the units it exercises from those five documents; the register needs every gap raised anywhere in the set, and closes only when the last document has raised none; this file needs all twelve, because it describes what they actually did rather than what they set out to do; and the application record is written from the finished set, so it starts last of all."
         }
       ],
       "text_2": "**The order the set was written in is not the order it has to be read in, but it is the order in which each file's inputs existed.** Document 0 was written first and revised against the finished set at the very end; this file and the application record follow it, and no later revision is permitted to change a convention 0 established. **Where a document departs from the conventions stated here, the document is the defect**: this file describes the set as built, so a disagreement is settled by correcting the file that departs, never by amending the description to match it. One dependency deserves its own sentence: document 8 writes a disposition badge onto 96 rows that documents 3, 4 and 5 already own, which is why those three are validated again after it and why that write-back is the only edit any document makes to another."
