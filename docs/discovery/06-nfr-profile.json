@@ -243,7 +243,7 @@
             {
               "id": "NFR-23",
               "requirement": "**The interest accrual runs for the date the operator chooses.**",
-              "today": "`JOB-INTCALC` is the only batch job whose program is given a parameter, and the parameter is a date literal: `PARM='2022071800'`, passed to `PGM-CBACT04C` in the job's only step (`app/jcl/INTCALC.jcl#STEP15`). The accrual is therefore tied to one date in the source, and running it for any other date means editing the member.",
+              "today": "`JOB-INTCALC` is the only batch job whose own COBOL program is given a parameter, and the parameter is a date literal: `PARM='2022071800'`, passed to `PGM-CBACT04C` in the job's only step (`app/jcl/INTCALC.jcl#STEP15`); the one other `PARM=` in `app/jcl` configures the CICS data set utility `DFHCSDUP` in `JOB-CBADMCDJ` and carries no application data (`app/jcl/CBADMCDJ.jcl#STEP1`). The accrual is therefore tied to one date in the source, and running it for any other date means editing the member.",
               "the_new_system_must": "Take the accrual date from the run rather than from the member, reject a date it cannot use, and record which date each run accrued for.",
               "risk": "High"
             }
