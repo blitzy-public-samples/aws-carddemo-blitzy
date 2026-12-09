@@ -1116,7 +1116,7 @@
                 ],
                 [
                   "Error paths",
-                  "**Date parameter file empty** — status `10` sets end-of-file and the report ends without printing (`0550-DATEPARM-READ`, `app/cbl/CBTRN03C.cbl:220-245`). **Any other date parameter status** — `ERROR READING DATEPARM FILE` then abend (`:236-242`). **A card number that is not in the cross reference** — `INVALID CARD NUMBER`, `IO-STATUS` 23 and abend (`:484-493`); the same shape for an unknown transaction type (`:494-503`) and an unknown category (`:504-513`), so **one bad transaction kills the whole report**. **Any I/O status other than `00`** on open, read, write or close — `9910-DISPLAY-IO-STATUS` then abend (`:633-650`)."
+                  "**Date parameter file empty** — status `10` sets end-of-file and the report ends without printing (`0550-DATEPARM-READ`, `app/cbl/CBTRN03C.cbl:220-245`). **Any other date parameter status** — `ERROR READING DATEPARM FILE` then abend (`:236-242`). **A card number that is not in the cross reference** — `INVALID CARD NUMBER`, `IO-STATUS` 23 and abend (`:484-493`); the same shape for an unknown transaction type (`:494-503`) and an unknown category (`:504-513`), so **one bad transaction kills the whole report**. **Any I/O status other than `00`** on open, read, write or close — `9910-DISPLAY-IO-STATUS` then abend (`:633-646`)."
                 ],
                 [
                   "Evidence",

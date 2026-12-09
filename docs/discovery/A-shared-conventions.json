@@ -1,7 +1,7 @@
 {
   "informs": "Tells a modernization team how to read the other twelve documents and the application record: where each identifier type is defined and who consumes it, what an `Observed` or a `Needs SME` badge commits the reader to, what a disposition of `Rehost` or `Retire` means for a unit, what every mainframe term in the set refers to, and which sources were read and which were not — the key without which the set cannot be read on its own.",
   "intro": [
-    "This is the key to the discovery set. Between them the thirteen files define **131 units of five kinds, 30 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 47 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
+    "This is the key to the discovery set. Between them the thirteen files define **176 units — 131 of five kinds (39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps) and 45 copybook units — plus 30 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 47 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
     "**It defines no identifier and states no unit fact.** Every identifier is defined in exactly one document — the one that owns that kind of unit — and the cross-reference index in section 7 says which one, together with the documents that cite it. Every count stated here is the count the owning document establishes, restated so that a reader can check the arithmetic of the whole set in one place; where this document and an owner disagree, the owner is right and this document is the defect to fix.",
     "It was written last, from the files as they stand rather than from a plan of what they were meant to contain. **Where a correction changes a convention, the file that departs from the convention is corrected rather than this description of it**, so what follows records the set as built and can be relied on as a description of the other twelve documents.",
     "Two things about the set are worth knowing before anything else in it is read. **No estate-level identifier was inherited**, because the checkout holds no estate dependency map (`OG-33`); every identifier in every document was created here, and section 3 says so where the schema would otherwise carry a table of inherited identifiers. And **a fact that could not be established is recorded rather than smoothed over**: the 47 entries of [[ref|OG||the gap register]] are part of the deliverable and not a caveat on it."
@@ -203,6 +203,13 @@
           "asset": "`PGM-CBTRN01C` and `PGM-CBSTM03B` — two programs no job step runs",
           "effect": "Documented as units in [[ref|4|workflows|document 4]]: one has no caller at all and the other is reached only by `CALL`. Recorded as `OG-25`",
           "severity": "Low"
+        },
+        {
+          "id": "G14",
+          "kind": "Missing source",
+          "asset": "The region's transient-data reader behind the `INREADER` destination of the `JOBS` queue",
+          "effect": "`TXN-CR00` writes the report's JCL to the queue and no member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc` reads it, so when the report runs cannot be established. Recorded as `OG-46`",
+          "severity": "Low"
         }
       ],
       "referenced_but_missing_and_present_but_unref_text": "**Present but unreferenced is not the same as unused, and neither is the same as absent.** The copybook no program copies and the ten jobs in no run order are still documented, because a unit that exists in the checkout belongs in the inventory whatever calls it; what the gap register adds is the fact that nothing calls it. A referenced-but-missing asset is the mirror image: `TXN-CDV1` keeps its transaction row in [[ref|5|workflows|document 5]], but the only facts on that row are the ones the CSD states, because the program behind it has no source. Each row above names the `OG-nn` entry that carries the detail, and the register is where the question is asked and where the answer that would close it is stated."
@@ -315,7 +322,7 @@
         "**A sequenced prefix is numbered in its owner's registration order and never reordered.** `IFC-` follows the register, `NFR-` runs section by section, `CLU-`, `SEAM-` and `WAVE-B` follow the catalog, `TS-` runs by level and then by suite, and `OG-` follows the order the documents raised the gaps, so a citation written once stays valid.",
         "**A newly discovered unit is appended, never inserted.** `OG-47` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
         "**The same unit keeps the same identifier in every document that cites it**, because the identifier comes from the repository's own name for that unit rather than from a sequence that could drift between files: `PGM-CBTRN02C` is that program's identifier in every document that names it.",
-        "**A label that is not an identifier type stays local to its own table and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the thirteen rows of the table above are `G01` to `G13`; none of them is a unit, and none is cited outside the table that defines it."
+        "**A label that is not an identifier type stays local to its own table and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the fourteen rows of the table above are `G01` to `G14`; none of them is a unit, and none is cited outside the table that defines it."
       ]
     },
     "evidence_and_confidence_tags": {
@@ -644,7 +651,7 @@
         {
           "id_type": "`CPY-`",
           "defined_in": "[[ref|3|data_layouts|document 3]] for the twelve record layouts, inside the title of each `R-` layout key; [[ref|1|third_party_and_in_house_libraries|document 1]] for the sixteen non-record members and the seventeen map layouts",
-          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|7||7]], [[ref|OG||the register]]"
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|9||9]], [[ref|OG||the register]]"
         },
         {
           "id_type": "`JOB-`",
@@ -654,22 +661,22 @@
         {
           "id_type": "`TXN-`",
           "defined_in": "[[ref|5|workflows|document 5]], one item per transaction installed in the `CARDDEMO` group",
-          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|4||4]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|0||0]], [[ref|1||1]], [[ref|2||2]], [[ref|4||4]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]]"
         },
         {
           "id_type": "`MAP-`",
           "defined_in": "[[ref|5|workflows|document 5]], inside the item of the transaction that sends it",
-          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], and [[ref|5||5]], which names every map identifier it defines in the item title of the transaction that sends it as well as in the band that defines it — no other document names a `MAP-` identifier, and this index names one only as the prefix's example in section 3"
         },
         {
           "id_type": "`TBL-`",
           "defined_in": "[[ref|3|data_stores|document 3]], one row for each VSAM cluster and alternate-index path",
-          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
         },
         {
           "id_type": "`FIL-`",
           "defined_in": "[[ref|3|data_stores|document 3]], one row for each sequential data set, generation data group base and fixture",
-          "consumed_by": "[[ref|4||4]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|4||4]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
         },
         {
           "id_type": "`IFC-`",
@@ -704,7 +711,7 @@
         {
           "id_type": "`OG-`",
           "defined_in": "[[ref|OG||the register]], one entry in its root `gaps` list, numbered in the order the documents raised them",
-          "consumed_by": "**every other document, by identifier as well as by document.** [[ref|0||0]] to [[ref|9||9]] each name the `OG-nn` entry that carries the question their rows raise, beside their link to the register as a document, and this file keys each absent or unparsed asset to the entry that records it. The register defines all 47 of its entries, groups them by kind, by document and by cluster for the reader who wants them sorted a different way, and appends a new question rather than inserting it, so a citation once written stays valid"
+          "consumed_by": "**all eleven other documents, by document link, and 36 of the 47 entries by identifier as well.** [[ref|0||0]] to [[ref|9||9]] each link to this register and each names at least one `OG-nn` entry beside its rows, and this file keys each absent or unparsed asset to the entry that records it; between them those eleven documents name 36 of the 47 entries. **The other eleven entries are cited as documents only**: each of them names in its `documents` array every document that rests on it, so a question the register records is reachable from every document that rests on it. The register defines all 47 of its entries, groups them by kind, by document and by cluster for the reader who wants them sorted a different way, and appends a new question rather than inserting it, so a citation once written stays valid"
         }
       ],
       "main_trace_paths_table": [

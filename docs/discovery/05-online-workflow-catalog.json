@@ -2363,7 +2363,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR00C.cbl#PROCESS-ENTER-KEY`: to `COUSR02C` for a row marked `U` (line 192), to `COUSR03C` for a row marked `D` (line 202), and back to the administration menu otherwise (line 196)."
+              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR00C.cbl#PROCESS-ENTER-KEY`: to `COUSR02C` for a row marked `U` (line 192), to `COUSR03C` for a row marked `D` (line 202), and back to the administration menu on the `PF3` path alone, where `MAIN-PARA` moves `COADM01C` into `CDEMO-TO-PROGRAM` (line 126) and `RETURN-TO-PREV-SCREEN` issues the transfer at line 515."
             },
             {
               "element": "Error paths",

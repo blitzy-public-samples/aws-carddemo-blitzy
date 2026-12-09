@@ -194,7 +194,7 @@
         {
           "feature": "Packed decimal (`COMP-3`) fields",
           "programs": "5 programs, 10 declarations",
-          "why_it_matters": "Amounts are binary-coded decimal with an implied scale; the arithmetic and its rounding must survive conversion exactly, and binary floating point is not an equivalent representation.",
+          "why_it_matters": "Amounts are binary-coded decimal with an implied scale; the arithmetic and its rounding must survive conversion exactly, and binary floating point is not an equivalent representation. Declared in `app/cbl/CBSTM03A.CBL:64-65`, where the `COMP3-VARIABLES` group carries `WS-TOTAL-AMT PIC S9(9)V99` as the amount case, and again in `app/cbl/CBTRN03C.cbl:129`, `app/cbl/COACTUPC.cbl:62`, `app/cbl/COCRDLIC.cbl:69-71` and `app/cbl/COBIL00C.cbl:59`.",
           "evidence": "Observed"
         },
         {
@@ -206,7 +206,7 @@
         {
           "feature": "`CALL 'CEE3ABD'` as the abend path",
           "programs": "9 batch programs",
-          "why_it_matters": "A failing run ends through the Language Environment abend service with a chosen code rather than a STOP RUN, so the operator-facing error contract is a set of abend codes the target has to reproduce or replace deliberately.",
+          "why_it_matters": "A failing run ends through the Language Environment abend service with a chosen code rather than a STOP RUN, so the operator-facing error contract is a set of abend codes the target has to reproduce or replace deliberately. Each call is made from the program's abend paragraph — `9999-ABEND-PROGRAM` in seven of the nine, `Z-ABEND-PROGRAM` in `CBCUS01C` and `CBTRN01C` — as at `app/cbl/CBACT01C.cbl:173` and `app/cbl/CBTRN02C.cbl:711`.",
           "evidence": "Observed"
         },
         {
@@ -276,7 +276,7 @@
         {
           "component": "Components that are absent",
           "used_for": "The boundaries of the estate: what the target does not have to carry over",
-          "features_actually_used": "No database (`EXEC SQL` and `EXEC DLI` appear in none of the 28 programs), no message broker, no scheduler definition, no assembler or 4GL application source, no build script and no test harness anywhere in the checkout",
+          "features_actually_used": "Each absence below is a scan of the checkout rather than an inference: none of the 28 members of `app/cbl` holds a line of `EXEC SQL`, `EXEC DLI` or an MQ call, so there is no database and no message broker, the only queuing the programs do being the `JOBS` TDQ write at `app/cbl/CORPT00C.cbl:517`; no scheduler definition exists anywhere, the run order being the hand-written table `README.md:84-98`; and there is no assembler or 4GL application source, no build script and no test harness either: the whole checkout uses the five technologies `README.md#Technologies used` names (COBOL, CICS, VSAM, JCL, RACF), and the build is the three JCL members of `samples/jcl` (`samples/jcl/BATCMP.jcl`) driven by the three procedures of `samples/proc` (`samples/proc/BUILDBAT.prc`).",
           "evidence": "Observed"
         }
       ],
@@ -300,7 +300,7 @@
           "product": "SDSF",
           "vendor": "IBM",
           "role": "Run CICS operator commands from a batch job through the console interface",
-          "depends_on_it": "8 steps in 5 members; 20 `CEMT SET FIL` commands that stop and restart the files the batch loads replace",
+          "depends_on_it": "8 steps in 5 members; 20 `CEMT SET FIL` commands that stop and restart the files the batch loads replace, the first of them at `app/jcl/CLOSEFIL.jcl:26`",
           "replace_or_retain": "Replaced by a target control interface; the close/open handshake it performs is a requirement on the target's cutover, not an IBM detail"
         },
         {
@@ -328,7 +328,7 @@
           "product": "IEBGENER",
           "vendor": "IBM",
           "role": "Copy a sequential data set or a listing to SYSOUT",
-          "depends_on_it": "1 application step (`JOB-DUSRSECJ`, which copies the seeded security file) and 2 build steps that print the compile listing",
+          "depends_on_it": "1 application step (`JOB-DUSRSECJ`, which copies the seeded security file, `app/jcl/DUSRSECJ.jcl:32`) and 5 build steps: 3 put a listing on SYSOUT (`samples/proc/BUILDBAT.prc:64`, `samples/proc/BUILDONL.prc:70`, `samples/proc/BUILDBMS.prc:96`) and 2 copy a member forward for a later step, the CICS stub `DFHEILID` at `samples/proc/BUILDONL.prc:79` and the map source at `samples/proc/BUILDBMS.prc:36`",
           "replace_or_retain": "Trivial; replaced by a target file copy or a scheduler file action"
         },
         {
