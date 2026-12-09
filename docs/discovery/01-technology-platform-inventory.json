@@ -199,8 +199,8 @@
         },
         {
           "feature": "Edited numeric pictures (`-ZZZ,ZZZ,ZZZ.ZZ`, `+ZZZ,ZZZ,ZZZ.ZZ`)",
-          "programs": "14 active declarations: 10 in 7 programs and 4 in the report copybook `CVTRA07Y`, plus 1 commented out",
-          "why_it_matters": "Presentation editing is part of the record definition (`app/cpy/CVTRA07Y.cpy:30`), so the statement and report formats are data structures rather than a presentation layer. The width each declaration takes in its record follows its picture: 15 bytes for the five `ZZZ`-edited fields (one `+ZZZ,ZZZ,ZZZ.99` at `app/cbl/COACTUPC.cbl:371` and four `-ZZZ,ZZZ,ZZZ.ZZ` and `+ZZZ,ZZZ,ZZZ.ZZ` fields in the report copybook), 14 for `+9999999999.99` (`app/cbl/COBIL00C.cbl:56`), 13 for `Z(9).99-` (`app/cbl/CBSTM03A.CBL:137-142`) and 12 for the six `+99999999.99` fields.",
+          "programs": "15 active declarations: 11 in 7 programs and 4 in the report copybook `CVTRA07Y`, plus 1 commented out (`app/cbl/COACTVWC.cbl:69`)",
+          "why_it_matters": "Presentation editing is part of the record definition (`app/cpy/CVTRA07Y.cpy:30`), so the statement and report formats are data structures rather than a presentation layer. The width each declaration takes in its record follows its picture: 15 bytes for the five `ZZZ`-edited fields (one `+ZZZ,ZZZ,ZZZ.99` at `app/cbl/COACTUPC.cbl:371` and four `-ZZZ,ZZZ,ZZZ.ZZ` and `+ZZZ,ZZZ,ZZZ.ZZ` fields in the report copybook), 14 for `+9999999999.99` (`app/cbl/COBIL00C.cbl:56`), 13 for `9(9).99-` at `app/cbl/CBSTM03A.CBL:113` and the two `Z(9).99-` at `:137-142`, and 12 for the six `+99999999.99` fields.",
           "evidence": "Observed"
         },
         {

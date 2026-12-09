@@ -322,7 +322,7 @@
         "**A sequenced prefix is numbered in its owner's registration order and never reordered.** `IFC-` follows the register, `NFR-` runs section by section, `CLU-`, `SEAM-` and `WAVE-B` follow the catalog, `TS-` runs by level and then by suite, and `OG-` follows the order the documents raised the gaps, so a citation written once stays valid.",
         "**A newly discovered unit is appended, never inserted.** `OG-47` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
         "**The same unit keeps the same identifier in every document that cites it**, because the identifier comes from the repository's own name for that unit rather than from a sequence that could drift between files: `PGM-CBTRN02C` is that program's identifier in every document that names it.",
-        "**A label that is not an identifier type stays local to its own table and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the fourteen rows of the table above are `G01` to `G14`; none of them is a unit, and none is cited outside the table that defines it."
+        "**A label that is not an identifier type stays local to the document that defines it and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the fourteen assets section 2 lists as missing or unreferenced are `G01` to `G14`; none of them is a unit, and none may be cited as though it were one. Document 9 is the one place that breaks local use, naming five of the seven stream labels — `BS-01`, `BS-02`, `BS-03`, `BS-04` and `BS-06` — beside the jobs they group; apart from that and this sentence itself, each of the three ranges is named only in the document that defines it."
       ]
     },
     "evidence_and_confidence_tags": {
@@ -410,6 +410,18 @@
           "meaning": "`EXEC CICS LINK`: call another program and return to the caller, used where a program needs an answer. **CardDemo issues none**: the date routine `PGM-CSUTLDTC` is reached by ordinary COBOL `CALL` statements from the three programs that need it, never by a CICS command (`app/cbl/COTRN02C.cbl:393`, `app/cpy/CSUTLDPY.cpy:293`)."
         },
         {
+          "term": "`STARTBR`",
+          "meaning": "`EXEC CICS STARTBR`: the command that opens a browse on a file at a given key, after which `READNEXT` or `READPREV` walks the records and `ENDBR` closes the browse. Five online programs browse a file this way."
+        },
+        {
+          "term": "`READNEXT`",
+          "meaning": "`EXEC CICS READNEXT`: read the next record of an open browse, forwards. Three online programs page a list of cards, transactions or users with it, and its `ENDFILE` condition ends the page cleanly instead of failing."
+        },
+        {
+          "term": "`READPREV`",
+          "meaning": "`EXEC CICS READPREV`: read the previous record of an open browse, backwards. Five online programs use it, to page back through a list and, in one of them, to find a file's last record by browsing backwards from the end."
+        },
+        {
           "term": "`TSQ`",
           "meaning": "Temporary storage queue: CICS-managed scratch data addressed by a name. **CardDemo uses none** — its state is the `COMMAREA` plus its own working storage — which is why no document in the set records a TSQ."
         },
@@ -442,6 +454,14 @@
           "meaning": "The unit in which VSAM stores and transfers records. `CISIZE`, in the catalog snapshot and in `DEFINE CLUSTER`, is its size in bytes."
         },
         {
+          "term": "`KEYLEN`",
+          "meaning": "Key length: the number of bytes VSAM orders a cluster or an alternate index by, printed in the `LISTCAT` entry beside `AVGLRECL`, where `DEFINE CLUSTER` states the same fact as `KEYS` with an offset and a length. It differs by store — 9 bytes on the customer master, 11 on the account master and 16 on the card master — and the store rows of document 3 carry each store's own figure."
+        },
+        {
+          "term": "`AVGLRECL`",
+          "meaning": "Average record length: the record size VSAM averages for a cluster, printed in the `LISTCAT` entry beside `KEYLEN` and `CISIZE`. Where a copybook fixes the record's length, document 3 states the copybook's figure and this one next to it, so a conversion can check the two against each other."
+        },
+        {
           "term": "`GDG`",
           "meaning": "Generation data group: one base name whose generations are addressed as `+1`, `+0` and so on, so a job can write today's file without naming a date. Seven bases exist, and each one's `LIMIT` decides how many generations are kept."
         },
@@ -466,8 +486,16 @@
           "meaning": "Logical record length and record format: the two `DCB` parameters that state how long a record is and how records are blocked. They are how a record's length is fixed where no copybook describes it."
         },
         {
+          "term": "`FB`",
+          "meaning": "Fixed blocked: the `RECFM` value stating that every record in the file is the same length and that records are grouped into physical blocks, which is what lets `LRECL` alone fix a file's shape. Eighteen of the twenty `RECFM=` allocations across `app/jcl`, `app/proc` and the build members under `samples` are `FB`; the other two are unblocked `F`."
+        },
+        {
           "term": "`SORT`, `SYMNAMES` and `OUTREC`",
           "meaning": "The DFSORT utility and two of its control cards: `SYMNAMES` declares named positions in the input record, `OUTREC` reformats the output record field by field. Five steps carry sort cards, and in two of them the reformatting is business logic rather than plumbing."
+        },
+        {
+          "term": "`IGYCRCTL`",
+          "meaning": "The Enterprise COBOL compiler program: the `EXEC PGM=IGYCRCTL` step of `samples/proc/BUILDBAT.prc` and `BUILDONL.prc` that turns a member of `app/cbl` and its copybooks into a load module, with the compiler level in `COBLIB=` and the dialect options in `PARM=`. Every program in the estate is compiled by it, and the online programs take a different `PARM` list from the batch ones."
         },
         {
           "term": "`IDCAMS`",
@@ -478,6 +506,18 @@
           "meaning": "The IDCAMS command that prints a catalog's entries. `app/catlg/LISTCAT.txt` is one such report and is the only inventory of VSAM objects the CSD does not list."
         },
         {
+          "term": "`BLDINDEX`",
+          "meaning": "The IDCAMS command that builds an alternate index by reading the cluster it indexes, run after the `DEFINE ALTERNATEINDEX` and `DEFINE PATH` statements that describe it. Four job steps use it, and in each the index it builds is what makes the second access path usable."
+        },
+        {
+          "term": "`IEBGENER`",
+          "meaning": "The IBM utility that copies one sequential data set to another, reading `SYSUT1` and writing `SYSUT2`. One step in the application's own jobs uses it: the security load copies its in-stream user records into the `USRSEC` file (`app/jcl/DUSRSECJ.jcl:32-49`). The build procedures use it five more times — three to print a compile or assembly listing to `SYSOUT` (`samples/proc/BUILDBAT.prc:64`, `samples/proc/BUILDONL.prc:70`, `samples/proc/BUILDBMS.prc:96`), one to copy the CICS interface member into the link-edit's input (`samples/proc/BUILDONL.prc:79`) and one to stage the map source the assembler reads as `SYSIN` (`samples/proc/BUILDBMS.prc:36`)."
+        },
+        {
+          "term": "`IEFBR14`",
+          "meaning": "The IBM utility that does nothing at all, used where a job has to delete or allocate a data set and no program is needed. Three steps in the application's own jobs use it, each to delete a file that a later step creates again (`app/jcl/DUSRSECJ.jcl:23`, `app/jcl/PRTCATBL.jcl:21`, `app/jcl/CREASTMT.JCL:66`), and the BMS build procedure uses it once more to delete the temporary member it passed between its steps (`samples/proc/BUILDBMS.prc:103`)."
+        },
+        {
           "term": "`BMS`",
           "meaning": "Basic Mapping Support: the CICS facility that turns a map into a 3270 screen and turns the user's keystrokes back into named fields."
         },
@@ -486,12 +526,32 @@
           "meaning": "The three BMS macro types: the mapset header, a map within the mapset, and one field on the map with its position, length and attribute. 441 `DFHMDF` fields exist across the seventeen maps."
         },
         {
+          "term": "`DFHAID`",
+          "meaning": "The CICS-supplied copybook that defines the attention-identifier constants — `DFHENTER`, `DFHPF3` and the rest — which a program compares against `EIBAID` to learn which key the user pressed. Seventeen online programs copy it and the checkout does not hold it (`OG-05`)."
+        },
+        {
+          "term": "`DFHBMSCA`",
+          "meaning": "The CICS-supplied copybook that defines the screen-attribute constants a program writes into its output fields to set colour, intensity and whether a field is protected. Seventeen online programs copy it, and like `DFHAID` it is absent from the checkout (`OG-05`)."
+        },
+        {
+          "term": "`DFHATTR`",
+          "meaning": "The CICS-supplied copybook of field-attribute values. The checkout holds it only as a commented-out `COPY` line in two programs (`app/cbl/COSGN00C.cbl:59`, `app/cbl/COUSR01C.cbl:57`), so nothing in the build depends on it (`OG-05`)."
+        },
+        {
           "term": "`MAPSET`",
           "meaning": "A BMS map together with its physical and symbolic descriptions. Seventeen are installed, and `MAP-` identifiers are built from them."
         },
         {
           "term": "`3270`",
           "meaning": "The IBM terminal family the application was written for: a fixed 24 by 80 character screen with function keys and a cursor. Document 5 describes each screen because no reader of this set can open one."
+        },
+        {
+          "term": "`ENTER`",
+          "meaning": "The Enter key, which submits the screen. Twelve of the seventeen online programs compare `EIBAID` against `DFHENTER` before they read the input fields, and the other five read the same key through the `CCARD-AID` condition names their copybook declares; Enter moves a conversation forward, while a PF key moves it somewhere else."
+        },
+        {
+          "term": "`PF3`",
+          "meaning": "Program-function key 3, the conventional exit key on a 3270 keyboard: it goes back one screen, to the program named in `CDEMO-FROM-PROGRAM` or, where a program names its menu outright, to that menu; from the two menus it returns to the sign-on screen, and at the sign-on screen it shows the thank-you text and ends the task. `PF4`, `PF5`, `PF7`, `PF8` and `PF12` carry the other functions the screens offer."
         },
         {
           "term": "`EBCDIC`",
@@ -516,6 +576,14 @@
         {
           "term": "`REDEFINES`",
           "meaning": "A COBOL clause that overlays one declaration on another. Each map copybook uses it to hold an input view and an output view of the same screen buffer."
+        },
+        {
+          "term": "`PII`",
+          "meaning": "Personally identifiable information: the data classification the store register's `cls` column gives a record that names or identifies a customer or a user, which a conversion has to carry across intact and a target has to protect."
+        },
+        {
+          "term": "`PCI`",
+          "meaning": "Payment card industry data: the data classification the store register's `cls` column gives a record that carries card-transaction data, which keeps that store inside the card-data scope (PCI DSS) a target has to account for."
         },
         {
           "term": "`ABEND`",
@@ -646,7 +714,7 @@
         {
           "id_type": "`PGM-`",
           "defined_in": "[[ref|4|workflows|document 4]] for the ten batch programs, [[ref|5|workflows|document 5]] for the seventeen online programs, [[ref|1|third_party_and_in_house_libraries|document 1]] for `PGM-CSUTLDTC`",
-          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|3||3]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]]"
+          "consumed_by": "[[ref|0||0]], [[ref|1||1]], [[ref|2||2]], [[ref|3||3]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]] — two of the three documents that define `PGM-` identifiers, documents 1 and 5, also name identifiers another document defines, and both are listed here with the rest: document 1 defines `PGM-CSUTLDTC` and names nineteen programs it does not define in its library rows' `Used by:` facts, and document 5 defines the seventeen online programs and names `PGM-CBACT04C`, `PGM-CBTRN02C` and `PGM-CSUTLDTC` where an online conversation reaches a batch program or the date utility"
         },
         {
           "id_type": "`CPY-`",
