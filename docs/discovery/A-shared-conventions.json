@@ -1,15 +1,15 @@
 {
   "informs": "Tells a modernization team how to read the other twelve documents and the application record: where each identifier type is defined and who consumes it, what an `Observed` or a `Needs SME` badge commits the reader to, what a disposition of `Rehost` or `Retire` means for a unit, what every mainframe term in the set refers to, and which sources were read and which were not — the key without which the set cannot be read on its own.",
   "intro": [
-    "This is the key to the discovery set. Between them the thirteen files define **131 units of five kinds, 26 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 46 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
+    "This is the key to the discovery set. Between them the thirteen files define **131 units of five kinds, 30 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 47 open gaps**, and a reader who has them in hand meets identifiers (`PGM-COSGN00C`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`), badges (`Observed`, `Needs SME`, `[[disp|Rehost]]`) and vocabulary (`KSDS`, `COMMAREA`, `GDG`, `LRECL`) that no single document stops to explain. This document explains each of them once, so that the other twelve can use them freely without re-explaining them.",
     "**It defines no identifier and states no unit fact.** Every identifier is defined in exactly one document — the one that owns that kind of unit — and the cross-reference index in section 7 says which one, together with the documents that cite it. Every count stated here is the count the owning document establishes, restated so that a reader can check the arithmetic of the whole set in one place; where this document and an owner disagree, the owner is right and this document is the defect to fix.",
     "It was written last, from the files as they stand rather than from a plan of what they were meant to contain. **Where a correction changes a convention, the file that departs from the convention is corrected rather than this description of it**, so what follows records the set as built and can be relied on as a description of the other twelve documents.",
-    "Two things about the set are worth knowing before anything else in it is read. **No estate-level identifier was inherited**, because the checkout holds no estate dependency map (`OG-33`); every identifier in every document was created here, and section 3 says so where the schema would otherwise carry a table of inherited identifiers. And **a fact that could not be established is recorded rather than smoothed over**: the 46 entries of [[ref|OG||the gap register]] are part of the deliverable and not a caveat on it."
+    "Two things about the set are worth knowing before anything else in it is read. **No estate-level identifier was inherited**, because the checkout holds no estate dependency map (`OG-33`); every identifier in every document was created here, and section 3 says so where the schema would otherwise carry a table of inherited identifiers. And **a fact that could not be established is recorded rather than smoothed over**: the 47 entries of [[ref|OG||the gap register]] are part of the deliverable and not a caveat on it."
   ],
   "role": "The reader's key to the set: which sources were read and which were not, where every identifier type is defined and who consumes it, what each evidence tag and disposition term commits the reader to, what the mainframe vocabulary means, and the tier and dependency order in which the thirteen files can be started.",
   "sections": {
     "summary": {
-      "text": "CardDemo is documented in **thirteen JSON files: twelve documents and an application record**. Between them they hold 28 COBOL programs and 19,254 lines of COBOL, 45 copybook units, 17 BMS maps, 29 batch jobs, 18 CICS transactions, 39 data stores described by 21 record layouts, 26 interfaces crossing the application boundary, 23 non-functional requirements, nine clusters across nine seams, five waves, ten test suites and 46 recorded gaps. **Source coverage is complete over what the checkout holds and explicit about what it does not**: every member of `app/cbl`, `app/cpy`, `app/bms`, `app/cpy-bms`, `app/jcl`, `app/proc`, `app/csd`, `app/catlg`, `app/ctl` and `app/data/ASCII` was read, as were the three build members under `samples/jcl`, the three build procedures under `samples/proc` and `README.md`; `samples/m2`, the twelve binary members under `app/data/EBCDIC` and three `.gitkeep` placeholders were not, and section 2 names each of them. **Ten sources the set would need are absent from the checkout** — a scheduler definition, the program `COCRDSEC`, the member `DEFUSR01.jcl`, an estate dependency map, a retention policy, the RACF definitions, two CICS-supplied copybooks, a writer for the daily transaction feed, a consumer for three printed outputs and the region's reader for the `JOBS` queue — and every one of them is recorded with what closed the gap instead.",
+      "text": "CardDemo is documented in **thirteen JSON files: twelve documents and an application record**. Between them they hold 28 COBOL programs and 19,254 lines of COBOL, 45 copybook units, 17 BMS maps, 29 batch jobs, 18 CICS transactions, 39 data stores described by 21 record layouts, 30 interfaces crossing the application boundary, 23 non-functional requirements, nine clusters across nine seams, five waves, ten test suites and 47 recorded gaps. **Source coverage is complete over what the checkout holds and explicit about what it does not**: every member of `app/cbl`, `app/cpy`, `app/bms`, `app/cpy-bms`, `app/jcl`, `app/proc`, `app/csd`, `app/catlg`, `app/ctl` and `app/data/ASCII` was read, as were the three build members under `samples/jcl`, the three build procedures under `samples/proc` and `README.md`; `samples/m2`, the twelve binary members under `app/data/EBCDIC` and three `.gitkeep` placeholders were not, and section 2 names each of them. **Ten sources the set would need are absent from the checkout** — a scheduler definition, the program `COCRDSEC`, the member `DEFUSR01.jcl`, an estate dependency map, a retention policy, the RACF definitions, two CICS-supplied copybooks, a writer for the daily transaction feed, a consumer for seven printed outputs and the region's reader for the `JOBS` queue — and every one of them is recorded with what closed the gap instead.",
       "kpis": [
         {
           "value": "13",
@@ -28,8 +28,8 @@
           "label": "identifier prefixes, each with exactly one defining document"
         },
         {
-          "value": "46",
-          "label": "open gaps: 10 missing sources, 13 conflicts, 17 confirmations and 6 runtime facts",
+          "value": "47",
+          "label": "open gaps: 10 missing sources, 13 conflicts, 18 confirmations and 6 runtime facts",
           "tone": "md"
         }
       ],
@@ -152,7 +152,7 @@
           "id": "G06",
           "kind": "Missing source",
           "asset": "An estate dependency map",
-          "effect": "All 26 interfaces are marked `(new)`, because nothing in the checkout establishes which of them the estate already knows. Recorded as `OG-33`",
+          "effect": "All 30 interfaces are marked `(new)`, because nothing in the checkout establishes which of them the estate already knows. Recorded as `OG-33`",
           "severity": "High"
         },
         {
@@ -166,7 +166,7 @@
           "id": "G08",
           "kind": "Missing source",
           "asset": "A consumer for the reject file, the category-balance report and the statement output",
-          "effect": "Who receives three of the printed outputs is unknown; the interfaces exist and their receivers do not. Recorded as `OG-34`",
+          "effect": "Who receives seven of the printed outputs is unknown; the interfaces exist and their receivers do not. Recorded as `OG-34`",
           "severity": "Medium"
         },
         {
@@ -313,7 +313,7 @@
         "**One definition site per prefix.** A unit identifier is defined in the single document that owns that kind of unit, and every other document refers to it without restating it: `08` writes a disposition onto the row `04` already created rather than opening a second row for the same job.",
         "**An identifier built from a repository name is reproduced, not invented.** A member renamed in the repository changes its `PGM-`, `CPY-` or `JOB-` identifier on the next read, which is what makes a re-run comparable with this set; the naming rule is the thing worth keeping, not the identifier itself.",
         "**A sequenced prefix is numbered in its owner's registration order and never reordered.** `IFC-` follows the register, `NFR-` runs section by section, `CLU-`, `SEAM-` and `WAVE-B` follow the catalog, `TS-` runs by level and then by suite, and `OG-` follows the order the documents raised the gaps, so a citation written once stays valid.",
-        "**A newly discovered unit is appended, never inserted.** `OG-46` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
+        "**A newly discovered unit is appended, never inserted.** `OG-47` is the last gap recorded and no identifier shifts when a later question is added, and the same rule held when the ninth seam and the fifth wave joined their catalogs.",
         "**The same unit keeps the same identifier in every document that cites it**, because the identifier comes from the repository's own name for that unit rather than from a sequence that could drift between files: `PGM-CBTRN02C` is that program's identifier in every document that names it.",
         "**A label that is not an identifier type stays local to its own table and carries no reserved prefix.** The seven batch streams of document 4 are `BS-01` to `BS-07`, the nine technical risks of document 8 are `R-01` to `R-09`, and the thirteen rows of the table above are `G01` to `G13`; none of them is a unit, and none is cited outside the table that defines it."
       ]
@@ -370,7 +370,7 @@
           "typical_use_in_this_application": "`WAVE-B0`'s duplicate objects — the transaction alternate index that two members define and the customer cluster `JOB-DEFCUST` creates under a third name — and the five superseded file readers `WAVE-B2` turns off once their captures are taken."
         }
       ],
-      "text_2": "**For a unit the term is a badge, not a column.** It stands at the front of the unit's own row — 39 store rows in [[ref|3|data_stores|document 3]], 39 job and program rows in [[ref|4|workflows|document 4]] and 18 transaction rows in [[ref|5|workflows|document 5]], 96 rows in all — followed by the wave that carries it, as in `[[disp|Refactor]]` then `WAVE-B4`. For a wave it is the value in document 7's wave table and document 8's transition table. **An interface has no disposition in this vocabulary:** document 2 states what crosses the boundary and document 8 states in words whether each crossing is kept, wrapped or replaced, because an interface is not a unit that can be rehosted on its own."
+      "text_2": "**For a unit the term is a badge, not a column.** It stands at the front of the unit's own row — 39 store rows in [[ref|3|data_stores|document 3]], 39 job and program rows in [[ref|4|workflows|document 4]] and 18 transaction rows and 17 map rows in [[ref|5|workflows|document 5]], 113 rows in all — followed by the wave that carries it, as in `[[disp|Refactor]]` then `WAVE-B4`. For a wave it is the value in document 7's wave table and document 8's transition table. **An interface has no disposition in this vocabulary:** document 2 states what crosses the boundary and document 8 states in words whether each crossing is kept, wrapped or replaced, because an interface is not a unit that can be rehosted on its own."
     },
     "glossary": {
       "platform_terms_table": [
@@ -649,7 +649,7 @@
         {
           "id_type": "`JOB-`",
           "defined_in": "[[ref|4|workflows|document 4]], one row per member of `app/jcl`",
-          "consumed_by": "[[ref|0||0]], [[ref|1||1]], [[ref|2||2]], [[ref|3||3]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]]"
+          "consumed_by": "[[ref|0||0]], [[ref|1||1]], [[ref|2||2]], [[ref|3||3]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], [[ref|OG||the register]]"
         },
         {
           "id_type": "`TXN-`",
@@ -664,7 +664,7 @@
         {
           "id_type": "`TBL-`",
           "defined_in": "[[ref|3|data_stores|document 3]], one row for each VSAM cluster and alternate-index path",
-          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
         },
         {
           "id_type": "`FIL-`",
@@ -674,7 +674,7 @@
         {
           "id_type": "`IFC-`",
           "defined_in": "[[ref|2|interface_register|document 2]], in register order",
-          "consumed_by": "[[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|5||5]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
         },
         {
           "id_type": "`NFR-`",
@@ -704,7 +704,7 @@
         {
           "id_type": "`OG-`",
           "defined_in": "[[ref|OG||the register]], one entry in its root `gaps` list, numbered in the order the documents raised them",
-          "consumed_by": "**every other document, by identifier as well as by document.** [[ref|0||0]] to [[ref|9||9]] each name the `OG-nn` entry that carries the question their rows raise, beside their link to the register as a document, and this file keys each absent or unparsed asset to the entry that records it. The register defines all 46 of its entries, groups them by kind, by document and by cluster for the reader who wants them sorted a different way, and appends a new question rather than inserting it, so a citation once written stays valid"
+          "consumed_by": "**every other document, by identifier as well as by document.** [[ref|0||0]] to [[ref|9||9]] each name the `OG-nn` entry that carries the question their rows raise, beside their link to the register as a document, and this file keys each absent or unparsed asset to the entry that records it. The register defines all 47 of its entries, groups them by kind, by document and by cluster for the reader who wants them sorted a different way, and appends a new question rather than inserting it, so a citation once written stays valid"
         }
       ],
       "main_trace_paths_table": [
@@ -763,7 +763,7 @@
           "can_start_when": "Document 9 needs the jobs of 4, the transactions of 5, the stores of 3, the interfaces of 2 and the waves of 7, because every suite names the units it exercises from those five documents; the register needs every gap raised anywhere in the set, and closes only when the last document has raised none; this file needs all twelve, because it describes what they actually did rather than what they set out to do; and the application record is written from the finished set, so it starts last of all."
         }
       ],
-      "text_2": "**The order the set was written in is not the order it has to be read in, but it is the order in which each file's inputs existed.** Document 0 was written first and revised against the finished set at the very end; this file and the application record follow it, and no later revision is permitted to change a convention 0 established. **Where a document departs from the conventions stated here, the document is the defect**: this file describes the set as built, so a disagreement is settled by correcting the file that departs, never by amending the description to match it. One dependency deserves its own sentence: document 8 writes a disposition badge onto 96 rows that documents 3, 4 and 5 already own, which is why those three are validated again after it and why that write-back is the only edit any document makes to another."
+      "text_2": "**The order the set was written in is not the order it has to be read in, but it is the order in which each file's inputs existed.** Document 0 was written first and revised against the finished set at the very end; this file and the application record follow it, and no later revision is permitted to change a convention 0 established. **Where a document departs from the conventions stated here, the document is the defect**: this file describes the set as built, so a disagreement is settled by correcting the file that departs, never by amending the description to match it. One dependency deserves its own sentence: document 8 writes a disposition badge onto 113 rows that documents 3, 4 and 5 already own, which is why those three are validated again after it and why that write-back is the only edit any document makes to another."
     }
   }
 }

@@ -1,17 +1,17 @@
 {
   "informs": "Informs every decision that depends on what crosses the CardDemo boundary: which files, generations, queues, screens and shared data sets a re-host or a rewrite must keep feeding, in which direction, and what the receiving side does with data it cannot use.",
   "intro": [
-    "This is the boundary record of CardDemo: **26 places where data, commands or screens cross between the application and something that is not the application**, each with an `IFC-` identifier that is defined here and nowhere else. Every other document that needs one cites it — [[ref|5|interfaces|document 5]] names the online crossings from the screen side and deliberately leaves the numbering to this register.",
+    "This is the boundary record of CardDemo: **30 places where data, commands or screens cross between the application and something that is not the application**, each with an `IFC-` identifier that is defined here and nowhere else. Every other document that needs one cites it — [[ref|5|interfaces|document 5]] names the online crossings from the screen side and deliberately leaves the numbering to this register.",
     "Each row states what crosses, in which artifact, in which direction, how often the source shows it and how tightly the two sides are bound. **A reader with no mainframe access should be able to rebuild every one of them from these rows and the contracts of section 4** without opening the JCL: the artifact is named, the member and step that carries it are cited by path and line, and the contract says what the receiver checks and what it does with data it cannot use.",
     "**Not one of these interfaces is declared anywhere in the checkout.** There is no interface catalogue, no scheduler definition, no copybook header describing a feed and no estate dependency map; the crossings were recovered from `DD` allocations, `IDCAMS` control statements, the `DEFINE` statements of the CICS resource definition and the `EXEC CICS` verbs inside the programs. That is why every `estate_ref` reads (new), and why the questions this reading cannot answer sit in [[ref|OG||document 10]] as gaps (`OG-33`, `OG-01`) rather than being answered here by guesswork.",
     "Two rules keep the rows honest. **A frequency is what a source shows, never a calendar**: a row says per posting run or per screen, and no row claims that anything happens nightly, because nothing in the checkout says it does. **A record layout is named, never restated**: field positions, pictures and lengths live in the layouts of [[ref|3|data_layouts|document 3]], and the layout column links to them."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo exchanges data with the outside world at **26 places**. Ten load a VSAM file from a sequential source — nine from a fixed-width extract and one from a list held inside the job — one carries the day's 350-byte transactions into posting, one carries back the 430-byte rejects, one supplies the two dates a report is filtered on, **six pass a generation or a work data set from one job step to the next**, three are printed outputs, one is the 3270 screen boundary, one is the eight VSAM files the CICS region and batch both hold open, one is a transient data queue that submits a job and one is the operator command that takes the files away from CICS. **Twelve are inbound, six outbound and eight run both ways.** The two that matter most are the least visible: posting rebuilds the transaction master from the file it is handed and judges nothing except four conditions, and **the only thing keeping batch and the online region off each other's data is a pair of `CEMT` commands whose result nothing reads**. No estate dependency map, scheduler definition or list of outside organisations exists in the checkout, so every row is marked (new) and what the reading leaves open is in [[ref|OG||document 10]] (`OG-33`, `OG-35`).",
+      "text": "CardDemo exchanges data with the outside world at **30 places**. Ten load a VSAM file from a sequential source — nine from a fixed-width extract and one from a list held inside the job — one carries the day's 350-byte transactions into posting, one carries back the 430-byte rejects, one supplies the two dates a report is filtered on, **six pass a generation or a work data set from one job step to the next**, seven are printed outputs (three report or statement files and four spool listings of a whole master file), one is the 3270 screen boundary, one is the eight VSAM files the CICS region and batch both hold open, one is a transient data queue that submits a job and one is the operator command that takes the files away from CICS. **Twelve are inbound, ten outbound and eight run both ways.** The two that matter most are the least visible: posting rebuilds the transaction master from the file it is handed and judges nothing except four conditions, and **the only thing keeping batch and the online region off each other's data is a set of `CEMT` commands whose result nothing reads**: the pair `CLOSEFIL` and `OPENFIL` issue for five files, and the ones the three load jobs issue for their own. No estate dependency map, scheduler definition or list of outside organisations exists in the checkout, so every row is marked (new) and what the reading leaves open is in [[ref|OG||document 10]] (`OG-33`, `OG-35`).",
       "kpis": [
         {
-          "value": "26",
+          "value": "30",
           "label": "interfaces crossing the boundary, each with an `IFC-` id defined here",
           "tone": "ok"
         },
@@ -20,8 +20,8 @@
           "label": "inbound: ten loads, the day's transaction file and the report's date parameters"
         },
         {
-          "value": "6",
-          "label": "outbound: rejects, three printed outputs, a submitted job and console commands"
+          "value": "10",
+          "label": "outbound: rejects, seven printed outputs, a submitted job and console commands"
         },
         {
           "value": "8",
@@ -42,13 +42,13 @@
         "**Posting is the only crossing that rejects anything**, with four reasons and their texts: card not in the cross reference, account not found, over limit, and transaction dated after the account expired (`app/cbl/CBTRN02C.cbl:370-419`).",
         "**The reject file has no reader in the checkout.** The only allocation of `DALYREJS` in the estate is the writer's own `(+1)` output, the only program that opens it opens it `OPEN OUTPUT`, and the generation base is defined only by a job that neither run order in `README.md` starts (`app/jcl/DALYREJS.jcl:24-28`).",
         "**The report's date window is stated three different ways**: two sort literals in the procedure, a catalogued parameter file that no member ever creates, and inline cards supplied by the screen program (`app/proc/TRANREPT.prc:41-42`, `app/jcl/TRANREPT.jcl:73-74`, `app/cbl/CORPT00C.cbl:116-125`).",
-        "**Two of the eight CICS files sit outside the cycle's close-open pair**: `CARDDAT` and `CARDAIX` are closed and reopened only inside the card load, so a window that skips that job leaves them open to the region."
+        "**Three of the eight CICS files sit outside the cycle's close-open pair**: `CARDDAT` and `CARDAIX` are closed and reopened only inside the card load (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`) and `CUSTDAT` only inside the customer load (`app/jcl/CUSTFILE.jcl:26`, `:80`), so a window that skips either job leaves those files open to the region."
       ]
     },
     "interface_landscape": {
       "diagram": {
         "caption": "Where data enters and leaves CardDemo, by mechanism — the row identifiers are the `IFC-` numbers of the register below.",
-        "source": "flowchart LR\n    EXT1[\"fixed-width extracts and the in-stream user list, IFC-01 to IFC-10\"]:::ext\n    EXT2[\"the day's transactions, DALYTRAN.PS, IFC-11\"]:::ext\n    EXT3[\"date parameters, DATEPARM, IFC-13\"]:::ext\n    LOAD[\"IDCAMS REPRO and IEBGENER load jobs\"]:::core\n    POST[\"JOB-POSTTRAN posting\"]:::core\n    INTC[\"JOB-INTCALC interest\"]:::core\n    BKP[\"JOB-TRANBKP backup, IFC-14\"]:::core\n    COMB[\"JOB-COMBTRAN merge, IFC-16\"]:::core\n    REP[\"JOB-TRANREPT and JOB-PRTCATBL, IFC-17 and IFC-18\"]:::core\n    STMT[\"JOB-CREASTMT statement, IFC-19\"]:::core\n    MAST[\"eight VSAM data sets held by both sides, IFC-24\"]:::store\n    REJ[\"DALYREJS rejects, IFC-12\"]:::crit\n    SYS[\"SYSTRAN generations, IFC-15\"]:::store\n    OUT1[\"printed reports, IFC-20 and IFC-21\"]:::ext\n    OUT2[\"statement text and HTML, IFC-22\"]:::ext\n    TERM[\"3270 operators, IFC-23\"]:::ext\n    CICS[\"CICS region and its online programs\"]:::good\n    TDQ[\"JOBS queue to the internal reader, IFC-25\"]:::warn\n    CON[\"SDSF CEMT close and open, IFC-26\"]:::gray\n    EXT1 --> LOAD\n    LOAD --> MAST\n    EXT2 --> POST\n    POST --> MAST\n    POST --> REJ\n    MAST --> INTC\n    INTC --> SYS\n    MAST --> BKP\n    BKP --> COMB\n    SYS --> COMB\n    COMB --> MAST\n    MAST --> REP\n    EXT3 --> REP\n    REP --> OUT1\n    MAST --> STMT\n    STMT --> OUT2\n    TERM --> CICS\n    CICS --> MAST\n    CICS --> TDQ\n    TDQ --> REP\n    CON --> CICS\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n    classDef gray fill:#e2e8f0,stroke:#475569,color:#0f172a"
+        "source": "flowchart LR\n    EXT1[\"fixed-width extracts and the in-stream user list, IFC-01 to IFC-10\"]:::ext\n    EXT2[\"the day's transactions, DALYTRAN.PS, IFC-11\"]:::ext\n    EXT3[\"date parameters, DATEPARM, IFC-13\"]:::ext\n    LOAD[\"IDCAMS REPRO and IEBGENER load jobs\"]:::core\n    POST[\"JOB-POSTTRAN posting\"]:::core\n    INTC[\"JOB-INTCALC interest\"]:::core\n    BKP[\"JOB-TRANBKP backup, IFC-14\"]:::core\n    COMB[\"JOB-COMBTRAN merge, IFC-16\"]:::core\n    REP[\"JOB-TRANREPT and JOB-PRTCATBL, IFC-17 and IFC-18\"]:::core\n    STMT[\"JOB-CREASTMT statement, IFC-19\"]:::core\n    MAST[\"eight VSAM data sets held by both sides, IFC-24\"]:::store\n    REJ[\"DALYREJS rejects, IFC-12\"]:::crit\n    SYS[\"SYSTRAN generations, IFC-15\"]:::store\n    OUT1[\"printed reports, IFC-20 and IFC-21\"]:::ext\n    OUT2[\"statement text and HTML, IFC-22\"]:::ext\n    TERM[\"3270 operators, IFC-23\"]:::ext\n    CICS[\"CICS region and its online programs\"]:::good\n    TDQ[\"JOBS queue to the internal reader, IFC-25\"]:::warn\n    CON[\"SDSF CEMT close and open, IFC-26\"]:::gray\n    PRT[\"read-and-print jobs JOB-READACCT, JOB-READCARD, JOB-READCUST and JOB-READXREF\"]:::core\n    LIST[\"spool listings of the four masters, IFC-27 to IFC-30\"]:::ext\n    EXT1 --> LOAD\n    LOAD --> MAST\n    EXT2 --> POST\n    POST --> MAST\n    POST --> REJ\n    MAST --> INTC\n    INTC --> SYS\n    MAST --> BKP\n    BKP --> COMB\n    SYS --> COMB\n    COMB --> MAST\n    MAST --> REP\n    EXT3 --> REP\n    REP --> OUT1\n    MAST --> STMT\n    STMT --> OUT2\n    TERM <--> CICS\n    CICS <--> MAST\n    CICS --> TDQ\n    TDQ --> REP\n    CON --> CICS\n    MAST --> PRT\n    PRT --> LIST\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n    classDef gray fill:#e2e8f0,stroke:#475569,color:#0f172a"
       },
       "counts_by_mechanism_and_direction_table": [
         {
@@ -116,11 +116,19 @@
           "coupling": "Loose"
         },
         {
+          "mechanism": "Printed listing to the spool (`SYSOUT`/`SYSPRINT`)",
+          "inbound": "—",
+          "outbound": "4",
+          "two_way": "—",
+          "total": "4",
+          "coupling": "Loose"
+        },
+        {
           "mechanism": "Total",
           "inbound": "12",
-          "outbound": "6",
+          "outbound": "10",
           "two_way": "8",
-          "total": "26",
+          "total": "30",
           "coupling": "n/a"
         }
       ]
@@ -158,7 +166,7 @@
         {
           "id": "`IFC-04`",
           "flow": "`AWS.M2.CARDDEMO.CARDXREF.PS` → cross reference `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`",
-          "mechanism_and_artifact": "`IDCAMS REPRO INFILE(XREFDATA) OUTFILE(XREFVSAM)` in `JOB-XREFFILE`, which also defines the alternate index `KEYS(11,25) NONUNIQUEKEY` and its path (`app/jcl/XREFFILE.jcl:36-64`, `:69-83`) — [[ev|Observed]] for the load and the extracts, [[ev|Needs SME]] for what the load does with a 36-byte record.",
+          "mechanism_and_artifact": "`IDCAMS REPRO INFILE(XREFDATA) OUTFILE(XREFVSAM)` in `JOB-XREFFILE`, which also defines the alternate index `KEYS(11,25) NONUNIQUEKEY` and its path (`app/jcl/XREFFILE.jcl:36-64`, `:69-83`) — `Observed` for the load and the extracts, `Needs SME` for what the load does with a 36-byte record.",
           "layout": "`CPY-CVACT03Y` → `R-CVACT03Y`, 50 bytes",
           "frequency": "Per run of `JOB-XREFFILE`: one sequential pass; the repository copy holds 50 records of **36** bytes against the 50-byte record (`app/data/ASCII/cardxref.txt`)",
           "coupling": "Loose",
@@ -194,7 +202,7 @@
         {
           "id": "`IFC-08`",
           "flow": "`AWS.M2.CARDDEMO.TRANTYPE.PS` → transaction types `TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS`",
-          "mechanism_and_artifact": "`IDCAMS REPRO INFILE(TRANTYPE) OUTFILE(TTYPVSAM)` in `JOB-TRANTYPE`, after a `DEFINE CLUSTER` with `KEYS(2 0)`, `RECORDSIZE(60 60)` and the loosest sharing in the estate, `SHAREOPTIONS(1 4)` (`app/jcl/TRANTYPE.jcl:33-61`)",
+          "mechanism_and_artifact": "`IDCAMS REPRO INFILE(TRANTYPE) OUTFILE(TTYPVSAM)` in `JOB-TRANTYPE`, after a `DEFINE CLUSTER` with `KEYS(2 0)`, `RECORDSIZE(60 60)` and `SHAREOPTIONS(1 4)` (`app/jcl/TRANTYPE.jcl:33-61`)",
           "layout": "`CPY-CVTRA03Y` → `R-CVTRA03Y`, 60 bytes",
           "frequency": "Per run of `JOB-TRANTYPE`: one sequential pass; the repository copy holds 7 records (`app/data/ASCII/trantype.txt`)",
           "coupling": "Loose",
@@ -212,7 +220,7 @@
         {
           "id": "`IFC-10`",
           "flow": "`AWS.M2.CARDDEMO.DALYTRAN.PS.INIT` → transaction master `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`",
-          "mechanism_and_artifact": "`IDCAMS REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` in `JOB-TRANFILE`, followed by `DEFINE ALTERNATEINDEX KEYS(26 304) NONUNIQUEKEY UPGRADE`, `DEFINE PATH` and `BLDINDEX` on the same member (`app/jcl/TRANFILE.jcl:67-108`)",
+          "mechanism_and_artifact": "`IDCAMS REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` in `JOB-TRANFILE`, followed by `DEFINE ALTERNATEINDEX KEYS(26 304) NONUNIQUEKEY UPGRADE`, `DEFINE PATH` and `BLDINDEX` on the same member (`app/jcl/TRANFILE.jcl:67-111`)",
           "layout": "`CPY-CVTRA06Y` → `R-CVTRA06Y`, 350 bytes",
           "frequency": "Per run of `JOB-TRANFILE`: a single record whose trailing bytes are `00000100`, the record that makes the cluster definable and indexable before the first posting (`README.md:74`)",
           "coupling": "Loose",
@@ -221,7 +229,7 @@
         {
           "id": "`IFC-11`",
           "flow": "`AWS.M2.CARDDEMO.DALYTRAN.PS` → `PGM-CBTRN02C` in `JOB-POSTTRAN`",
-          "mechanism_and_artifact": "`DALYTRAN DD DISP=SHR` on the single `STEP15` (`app/jcl/POSTTRAN.jcl:23-31`), read sequentially through `SELECT DALYTRAN-FILE ASSIGN TO DALYTRAN` and `OPEN INPUT` (`app/cbl/CBTRN02C.cbl:29-31`, `:238`); [[ev|Observed]]",
+          "mechanism_and_artifact": "`DALYTRAN DD DISP=SHR` on the single `STEP15` (`app/jcl/POSTTRAN.jcl:23-31`), read sequentially through `SELECT DALYTRAN-FILE ASSIGN TO DALYTRAN` and `OPEN INPUT` (`app/cbl/CBTRN02C.cbl:29-31`, `:238`); `Observed` for the allocation and the sequential read.",
           "layout": "`CPY-CVTRA06Y` → `R-CVTRA06Y`, 350 bytes",
           "frequency": "Per posting run: one sequential pass over the whole file; the repository copy holds 300 records (`app/data/ASCII/dailytran.txt`)",
           "coupling": "Tight",
@@ -239,7 +247,7 @@
         {
           "id": "`IFC-13`",
           "flow": "`AWS.M2.CARDDEMO.DATEPARM` → the date window of `JOB-TRANREPT`",
-          "mechanism_and_artifact": "`DATEPARM DD DISP=SHR` on `STEP10R` (`app/jcl/TRANREPT.jcl:73-74`), read as one 80-byte record by `READ DATE-PARMS-FILE` (`app/cbl/CBTRN03C.cbl#0550-DATEPARM-READ`); the same window is also written into the sort's `SYMNAMES` as two literals (`app/proc/TRANREPT.prc:38-46`) and into `STEP10R.DATEPARM` inline when a screen submits the job (`app/cbl/CORPT00C.cbl:116-125`) — [[ev|Observed]] for each statement, [[ev|Needs SME]] for which one is in force.",
+          "mechanism_and_artifact": "`DATEPARM DD DISP=SHR` on `STEP10R` (`app/jcl/TRANREPT.jcl:73-74`), read as one 80-byte record by `READ DATE-PARMS-FILE` (`app/cbl/CBTRN03C.cbl#0550-DATEPARM-READ`); the same window is also written into the sort's `SYMNAMES` as two literals (`app/proc/TRANREPT.prc:38-46`) and into `STEP10R.DATEPARM` inline when a screen submits the job (`app/cbl/CORPT00C.cbl:116-125`) — `Observed` for each statement, `Needs SME` for which one is in force.",
           "layout": "`R-DATEPARM`, 80 bytes: a start and an end date of ten characters each; **no copybook describes it** (`app/cbl/CBTRN03C.cbl:87-88`)",
           "frequency": "Per report run: one record, read once, before the first transaction is filtered",
           "coupling": "Tight",
@@ -276,7 +284,7 @@
           "id": "`IFC-17`",
           "flow": "the filter step of `JOB-TRANREPT` → `AWS.M2.CARDDEMO.TRANSACT.DALY(+1)` → `PGM-CBTRN03C`",
           "mechanism_and_artifact": "`SORTOUT` of the member's second step writes it (`app/jcl/TRANREPT.jcl:51-55`) and `TRANFILE DD` at `STEP10R` reads it back as the report's driver (`:65-66`)",
-          "layout": "`R-CVTRA05Y` → `R-CVTRA05Y`, 350 bytes",
+          "layout": "`CPY-CVTRA05Y` → `R-CVTRA05Y`, 350 bytes",
           "frequency": "Per report run: the date window keeps a subset of one generation of the backup base, sorted by card number",
           "coupling": "Tight",
           "estate_ref": "(new) — `app/jcl/TRANREPT.jcl:37-66`"
@@ -328,8 +336,8 @@
         },
         {
           "id": "`IFC-23`",
-          "flow": "an operator at a 3270 terminal ↔ 18 CICS transactions over 17 mapsets, `TXN-CC00` to `TXN-CU03`",
-          "mechanism_and_artifact": "BMS mapsets `MAP-COSGN00` to `MAP-COUSR03`, installed by seventeen `DEFINE MAPSET` statements and built from the seventeen map sources in `app/bms` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COSGN00)`); the conversation is pseudo-conversational, so each entry resumes state passed in the `COMMAREA` (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`)",
+          "flow": "an operator at a 3270 terminal ↔ 18 CICS transactions over 17 mapsets, `TXN-CAUP` to `TXN-CU03`",
+          "mechanism_and_artifact": "BMS mapsets `MAP-COACTUP` to `MAP-COUSR03`, installed by seventeen `DEFINE MAPSET` statements and built from the seventeen map sources in `app/bms` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COSGN00)`); the conversation is pseudo-conversational, so each entry resumes state passed in the `COMMAREA` (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`)",
           "layout": "the map layouts of `app/cpy-bms` — `CPY-COSGN00` for the sign-on screen and one `CPY-` for each mapset, 441 named fields across the seventeen ([[ref|1|third_party_and_in_house_libraries|document 1]])",
           "frequency": "Per screen: one map sent and one set of keyed fields received, and a conversation that ends after each screen",
           "coupling": "Tight",
@@ -340,7 +348,7 @@
           "flow": "the CICS region ↔ the eight VSAM data sets batch also allocates: `ACCTDATA`, `CARDDATA` with its alternate index, `CUSTDATA`, `CARDXREF` with its alternate index, `TRANSACT` and `USRSEC`",
           "mechanism_and_artifact": "eight `DEFINE FILE` entries — `ACCTDAT` at `app/csd/CARDDEMO.CSD:1-12`, `CARDAIX` at `:13-24`, `CARDDAT` at `:25-36`, `CCXREF` at `:37-49`, `CUSTDAT` at `:50-62`, `CXACAIX` at `:63-75`, `TRANSACT` at `:76-87` and `USRSEC` at `:88-99` — each `DSNSHARING(ALLREQS)`, `READINTEG(UNCOMMITTED)`, `UPDATEMODEL(LOCKING)`, `JOURNAL(NO)` and `RECOVERY(NONE)`; batch reaches the same clusters through `DD` allocations such as `app/jcl/POSTTRAN.jcl:28-42` and `app/jcl/INTCALC.jcl:27-36`",
           "layout": "`R-CVACT01Y`, `R-CVACT02Y`, `R-CVACT03Y`, `R-CVCUS01Y`, `R-CVTRA05Y` and `R-CSUSR01Y` through their `CPY-` members",
-          "frequency": "Continuous while the region holds the files open; the batch cycle closes five of the eight and reopens the same five (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`)",
+          "frequency": "Continuous while the region holds the files open; the batch cycle closes all eight and reopens them — five by the dedicated pair (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) and the other three by their own load jobs (`app/jcl/CARDFILE.jcl:26-27`, `app/jcl/CARDFILE.jcl:122-123`, `app/jcl/CUSTFILE.jcl:26`, `app/jcl/CUSTFILE.jcl:80`, `app/jcl/TRANFILE.jcl:26-27`, `app/jcl/TRANFILE.jcl:120-121`)",
           "coupling": "Tight",
           "estate_ref": "(new) — `app/csd/CARDDEMO.CSD#DEFINE FILE(TRANSACT)`, `app/jcl/CLOSEFIL.jcl:26-30`"
         },
@@ -357,15 +365,51 @@
           "id": "`IFC-26`",
           "flow": "batch `SDSF` steps → the command queue of CICS region `CICSAWSA`",
           "mechanism_and_artifact": "`/F CICSAWSA,'CEMT SET FIL(TRANSACT ) CLO'` and four companions, and the matching `OPE` form in the reopen job (`app/jcl/CLOSEFIL.jcl:22-30`, `app/jcl/OPENFIL.jcl:22-30`); the same pattern closes and reopens `CARDDAT`, `CARDAIX` and `CUSTDAT` inside the load jobs (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`, `app/jcl/CUSTFILE.jcl:26`, `:80`)",
-          "layout": "no record crosses; the commands act on the stores whose layouts are `R-CVTRA05Y`, `R-CVACT03Y`, `R-CVACT01Y`, `R-CVACT02Y` and `R-CSUSR01Y`",
+          "layout": "no record crosses; the commands act on the stores whose layouts are `R-CVTRA05Y`, `R-CVACT03Y`, `R-CVACT01Y`, `R-CVACT02Y`, `R-CSUSR01Y` and `R-CVCUS01Y`",
           "frequency": "Per batch window: one command per file, five files opened and closed by the cycle's own two jobs and the rest inside the loads",
           "coupling": "Loose",
           "estate_ref": "(new) — `app/jcl/CLOSEFIL.jcl#ISFIN`, `app/jcl/OPENFIL.jcl:26-30`"
+        },
+        {
+          "id": "`IFC-27`",
+          "flow": "account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READACCT`",
+          "mechanism_and_artifact": "`STEP05 EXEC PGM=CBACT01C` reads `ACCTFILE` over `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` with `DISP=SHR` (`app/jcl/READACCT.jcl:22`, `:25-26`) and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*` (`:27-28`); the program `DISPLAY`s the record it read at `app/cbl/CBACT01C.cbl:78` and then every field of it in `1100-DISPLAY-ACCT-RECORD`, performed once per record (`:96`, `:118-130`)",
+          "layout": "no record layout of its own: the listing reproduces the record of `R-CVACT01Y`, the account master record its `CPY-CVACT01Y` member declares",
+          "frequency": "Per run of `JOB-READACCT`: one pass over the whole master, one `DISPLAY` of the record per record read plus the field-by-field display of it; the member appears in neither documented run order of `README.md` (`:86-98`, `:167-183`), so nothing in the checkout says when it runs",
+          "coupling": "Loose",
+          "estate_ref": "(new) — `app/jcl/READACCT.jcl:27-28`"
+        },
+        {
+          "id": "`IFC-28`",
+          "flow": "card master `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READCARD`",
+          "mechanism_and_artifact": "`STEP05 EXEC PGM=CBACT02C` reads `CARDFILE` over `AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` with `DISP=SHR` (`app/jcl/READCARD.jcl:22`, `:25-26`) and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*` (`:27-28`); the program `DISPLAY`s the record it read at `app/cbl/CBACT02C.cbl:78`, and the second display its read paragraph carries is commented out (`:96`)",
+          "layout": "no record layout of its own: the listing reproduces the record of `R-CVACT02Y`, the card master record its `CPY-CVACT02Y` member declares",
+          "frequency": "Per run of `JOB-READCARD`: one pass over the whole master, one `DISPLAY` of the record per record read; the member appears in neither documented run order of `README.md` (`:86-98`, `:167-183`), so nothing in the checkout says when it runs",
+          "coupling": "Loose",
+          "estate_ref": "(new) — `app/jcl/READCARD.jcl:27-28`"
+        },
+        {
+          "id": "`IFC-29`",
+          "flow": "customer master `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READCUST`",
+          "mechanism_and_artifact": "`STEP05 EXEC PGM=CBCUS01C` reads `CUSTFILE` over `AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` with `DISP=SHR` (`app/jcl/READCUST.jcl:6`, `:9-10`) and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*` (`:11-12`); the program `DISPLAY`s the record it read at `app/cbl/CBCUS01C.cbl:78` and again in its read paragraph (`:96`)",
+          "layout": "no record layout of its own: the listing reproduces the record of `R-CVCUS01Y`, the customer master record its `CPY-CVCUS01Y` member declares",
+          "frequency": "Per run of `JOB-READCUST`: one pass over the whole master, two `DISPLAY`s of the record per record read, one in the outer loop and one in the read paragraph; the member appears in neither documented run order of `README.md` (`:86-98`, `:167-183`), so nothing in the checkout says when it runs",
+          "coupling": "Loose",
+          "estate_ref": "(new) — `app/jcl/READCUST.jcl:11-12`"
+        },
+        {
+          "id": "`IFC-30`",
+          "flow": "card-to-account cross-reference master `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READXREF`",
+          "mechanism_and_artifact": "`STEP05 EXEC PGM=CBACT03C` reads `XREFFILE` over `AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` with `DISP=SHR` (`app/jcl/READXREF.jcl:22`, `:25-26`) and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*` (`:27-28`); the program `DISPLAY`s the record it read at `app/cbl/CBACT03C.cbl:78` and again in its read paragraph (`:96`)",
+          "layout": "no record layout of its own: the listing reproduces the record of `R-CVACT03Y`, the card-to-account cross-reference record its `CPY-CVACT03Y` member declares",
+          "frequency": "Per run of `JOB-READXREF`: one pass over the whole master, two `DISPLAY`s of the record per record read, one in the outer loop and one in the read paragraph; the member appears in neither documented run order of `README.md` (`:86-98`, `:167-183`), so nothing in the checkout says when it runs",
+          "coupling": "Loose",
+          "estate_ref": "(new) — `app/jcl/READXREF.jcl:27-28`"
         }
       ]
     },
     "data_contracts": {
-      "text": "Every contract below states what the receiving side checks, what it does with data it cannot use and whether anything stops the same record being processed twice. **Field positions, pictures and byte lengths are not repeated here**: they belong to the layouts of [[ref|3|data_layouts|document 3]], and the register above links each interface to its layout. **No estate dependency map exists in the checkout**, so no interface carries an estate number, no organisation outside CardDemo is named anywhere in this set, and the estate_ref column of the register reads (new) with the statement that evidences the crossing; the missing map, the unidentified recipients of the rejects, reports and statements, and the absent scheduler definition are all gaps (`OG-33`, `OG-34`, `OG-01`) in [[ref|OG||document 10]].",
+      "text": "Every contract below states what the receiving side checks, what it does with data it cannot use and whether anything stops the same record being processed twice. **Field positions, pictures and byte lengths are not repeated here**: they belong to the layouts of [[ref|3|data_layouts|document 3]], and the register above links each interface to its layout. **No estate dependency map exists in the checkout**, so no interface carries an estate number, no organisation outside CardDemo is named anywhere in this set, and the estate_ref column of the register reads (new) with the statement that evidences the crossing; the missing map, the unidentified recipients of the rejects, reports and statements, and the absent scheduler definition are all gaps in [[ref|OG||document 10]] (`OG-33`, `OG-34`, `OG-01`). Everything else this document raises that its sources cannot answer is recorded the same way, as an entry in that register with this document among the ids that rest on it.",
       "contracts": [
         {
           "title": "`IFC-01` to `IFC-10` — loading a fixed-width extract into a cluster",
@@ -379,7 +423,7 @@
               "headers": [
                 "Interface",
                 "Target and its key",
-                "Length the target enforces",
+                "Copybook and layout the target holds",
                 "What the load checks",
                 "What happens to data that does not fit"
               ],
@@ -387,71 +431,71 @@
                 [
                   "`IFC-01`",
                   "`ACCTDATA.VSAM.KSDS`, `KEYS(11 0)` (`app/jcl/ACCTFILE.jcl:36-49`)",
-                  "300",
-                  "The input opens; the record is 300 bytes.",
-                  "`REPRO` ends with a non-zero condition code and the step ends there; no `COND=` follows, so nothing downstream is skipped and the next job reads a master that never loaded. The repository extract is exactly 300 bytes a record (`README.md:70`)."
+                  "`CPY-CVACT01Y` → `R-CVACT01Y`",
+                  "The input opens; every record must fall within the `RECORDSIZE` the `DEFINE CLUSTER` in the same member fixes for `R-CVACT01Y` (`app/jcl/ACCTFILE.jcl:36-49`).",
+                  "`REPRO` ends with a non-zero condition code and the step ends there; no `COND=` follows, so nothing downstream is skipped and the next job reads a master that never loaded. The repository extract carries the account master record itself, in the shape `CPY-CVACT01Y` declares (`README.md:70`)."
                 ],
                 [
                   "`IFC-02`",
                   "`CARDDATA.VSAM.KSDS`, `KEYS(16 0)` (`app/jcl/CARDFILE.jcl:50-63`)",
-                  "150",
+                  "`CPY-CVACT02Y` → `R-CVACT02Y`",
                   "The same, after `CARDDAT` and `CARDAIX` are closed to CICS so the delete can succeed (`app/jcl/CARDFILE.jcl:26-27`).",
-                  "The same, and the region is left without `CARDDAT` if the reopen step does not follow (`app/jcl/CARDFILE.jcl:122-123`). The extract is 150 bytes a record (`README.md:71`)."
+                  "The same, and the region is left without `CARDDAT` if the reopen step does not follow (`app/jcl/CARDFILE.jcl:122-123`). The extract carries the card master record, in the shape `CPY-CVACT02Y` declares (`README.md:71`)."
                 ],
                 [
                   "`IFC-03`",
                   "`CUSTDATA.VSAM.KSDS`, `KEYS(9 0)` (`app/jcl/CUSTFILE.jcl:46-59`)",
-                  "500",
+                  "`CPY-CVCUS01Y` → `R-CVCUS01Y`",
                   "The same, around a `SDSF` close and reopen of `CUSTDAT` (`app/jcl/CUSTFILE.jcl:26`, `:80`).",
-                  "The same. The extract is 500 bytes a record (`README.md:72`)."
+                  "The same. The extract carries the customer master record, in the shape `CPY-CVCUS01Y` declares (`README.md:72`)."
                 ],
                 [
                   "`IFC-04`",
                   "`CARDXREF.VSAM.KSDS`, `KEYS(16 0)` (`app/jcl/XREFFILE.jcl:36-52`)",
-                  "50",
+                  "`CPY-CVACT03Y` → `R-CVACT03Y`",
                   "The same; the member also builds the alternate index `KEYS(11,25) NONUNIQUEKEY UPGRADE` and its path (`app/jcl/XREFFILE.jcl:69-83`).",
-                  "**The repository extract holds 36 bytes a record against a 50-byte record**, and the member sets no `LRECL` on the input allocation (`app/jcl/XREFFILE.jcl:57-64`). Whether the load pads, truncates or fails is not established by the checkout."
+                  "**The repository extract holds 36 bytes a record against the 50-byte record `R-CVACT03Y` declares**, and the member sets no `LRECL` on the input allocation (`app/jcl/XREFFILE.jcl:57-64`). Whether the load pads, truncates or fails is not established by the checkout."
                 ],
                 [
                   "`IFC-05`",
                   "`DISCGRP.VSAM.KSDS`, `KEYS(16 0)` (`app/jcl/DISCGRP.jcl:33-49`)",
-                  "50",
-                  "The input opens; the record is 50 bytes.",
-                  "The same as `IFC-01`. The extract is 50 bytes a record and holds 51 records (`README.md:77`)."
+                  "`CPY-CVTRA02Y` → `R-CVTRA02Y`",
+                  "The input opens; every record must fall within the `RECORDSIZE` the `DEFINE CLUSTER` fixes for `R-CVTRA02Y` (`app/jcl/DISCGRP.jcl:33-49`).",
+                  "The same as `IFC-01`. The extract carries the disclosure group record of `CPY-CVTRA02Y` (`README.md:77`) and holds 51 records (`app/data/ASCII/discgrp.txt`)."
                 ],
                 [
                   "`IFC-06`",
                   "`TCATBALF.VSAM.KSDS`, `KEYS(17 0)` (`app/jcl/TCATBALF.jcl:33-49`)",
-                  "50",
+                  "`CPY-CVTRA01Y` → `R-CVTRA01Y`",
                   "The same, and the output is allocated `DISP=OLD`, so the copy fails outright if the define did not succeed (`app/jcl/TCATBALF.jcl:54-61`).",
-                  "The same as `IFC-01`. The extract is 50 bytes a record (`README.md:80`)."
+                  "The same as `IFC-01`. The extract carries the transaction category balance record of `CPY-CVTRA01Y` (`README.md:80`)."
                 ],
                 [
                   "`IFC-07`",
                   "`TRANCATG.VSAM.KSDS`, `KEYS(6 0)` (`app/jcl/TRANCATG.jcl:33-49`)",
-                  "60",
+                  "`CPY-CVTRA04Y` → `R-CVTRA04Y`",
                   "The same, with the output at `DISP=OLD` (`app/jcl/TRANCATG.jcl:54-61`).",
-                  "The same as `IFC-01`. The extract is 60 bytes a record (`README.md:78`)."
+                  "The same as `IFC-01`. The extract carries the transaction category record of `CPY-CVTRA04Y` (`README.md:78`)."
                 ],
                 [
                   "`IFC-08`",
                   "`TRANTYPE.VSAM.KSDS`, `KEYS(2 0)`, `SHAREOPTIONS(1 4)` (`app/jcl/TRANTYPE.jcl:33-49`)",
-                  "60",
+                  "`CPY-CVTRA03Y` → `R-CVTRA03Y`",
                   "The same.",
-                  "The same as `IFC-01`. The extract is 60 bytes a record and holds 7 records (`README.md:79`)."
+                  "The same as `IFC-01`. The extract carries the transaction type record of `CPY-CVTRA03Y` (`README.md:79`) and holds 7 records (`app/data/ASCII/trantype.txt`)."
                 ],
                 [
                   "`IFC-09`",
                   "`USRSEC.VSAM.KSDS`, `KEYS(8,0)` (`app/jcl/DUSRSECJ.jcl:58-73`)",
-                  "80",
-                  "`IEBGENER` pads each 57-character line of the in-stream list to the `LRECL=80` it allocates, then `REPRO` copies the ten records (`app/jcl/DUSRSECJ.jcl:32-49`, `:80-88`).",
+                  "`CPY-CSUSR01Y` → `R-CSUSR01Y`",
+                  "`IEBGENER` pads each 57-character line of the in-stream list to the `LRECL` it allocates, which is the length `R-CSUSR01Y` declares, then `REPRO` copies the ten records (`app/jcl/DUSRSECJ.jcl:32-49`, `:80-88`).",
                   "**The ten user ids, names and passwords are literal text in the load member**, in clear (`app/jcl/DUSRSECJ.jcl:35-44`); a short line is padded with blanks rather than rejected, so a malformed user record reaches the master without notice."
                 ],
                 [
                   "`IFC-10`",
                   "`TRANSACT.VSAM.KSDS`, `KEYS(16 0)` (`app/jcl/TRANFILE.jcl:46-62`)",
-                  "350",
-                  "The input opens and holds one record; the member then defines the alternate index and builds it from this cluster (`app/jcl/TRANFILE.jcl:79-108`).",
+                  "`CPY-CVTRA06Y` → `R-CVTRA06Y`",
+                  "The input opens and holds one record; the member then defines the alternate index and builds it from this cluster (`app/jcl/TRANFILE.jcl:79-111`).",
                   "If the single record is missing or malformed the `BLDINDEX` step fails and the transaction master has no alternate-index path, which is the file the transaction screens and the online-to-batch boundary depend on."
                 ]
               ]
@@ -465,7 +509,7 @@
               "items": [
                 "**None inside an extract.** A key repeated within one input is an error at that record during the load; nothing in the stream sorts, de-duplicates or counts the input first.",
                 "**None against what is already there.** The cluster is deleted and redefined in the same member, so an incomplete extract leaves an incomplete master and nothing compares the new population with the old.",
-                "Several members absorb a failed delete with `IF MAXCC LE 08 THEN SET MAXCC = 0` (`app/jcl/ACCTFILE.jcl:25-27`); the ones without it fail on a second run against an existing cluster (`app/jcl/DISCGRP.jcl:22-27`), so a rerun of the load stream is only safe in some of the members."
+                "**Every member of the load stream absorbs the condition code of the `DELETE` that precedes its `DEFINE`**, in one of two forms whose reach differs. The conditional form `IF MAXCC LE 08 THEN SET MAXCC = 0` (`app/jcl/ACCTFILE.jcl:27`) clears a code of 8 or less, which absorbs the not-found result a first run meets when the cluster does not yet exist. The unconditional form `SET MAXCC = 0` (`app/jcl/DISCGRP.jcl:27`) clears every code the `DELETE` returns, a severe I/O error included, so a delete that failed raises no condition code at all; no step in these members carries a `COND=`, so the `DEFINE` and the `REPRO` that follow still run, and a `REPRO` that meets a cluster the delete never removed loads into a master that was not rebuilt."
               ]
             }
           ]
@@ -475,7 +519,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "**The receiver checks four conditions and nothing else.** For each 350-byte record the program reads the card number, looks the card up in the cross reference, looks the account up in the master and posts only if all four tests pass; every other record leaves through the reject file with a reason."
+              "text": "**The receiver checks four conditions and nothing else.** For each record of the daily transaction feed, whose copybook is `CPY-CVTRA06Y` and whose layout is `R-CVTRA06Y`, the program reads the card number, looks the card up in the cross reference, looks the account up in the master and posts only if all four tests pass; every other record leaves through the reject file, laid out as `R-DALYREJS`, with a reason."
             },
             {
               "type": "h4",
@@ -497,7 +541,7 @@
             },
             {
               "type": "p",
-              "text": "Each failure writes one 430-byte reject record and increments a counter; at the end the program displays the processed and rejected counts and, if anything was rejected, moves 4 to `RETURN-CODE` (`app/cbl/CBTRN02C.cbl:227-231`). `JOB-POSTTRAN` is a single step with no `COND=` (`app/jcl/POSTTRAN.jcl:23-42`), so the job ends with that code and **nothing acts on it**: a run that rejected a third of the day and a run that rejected nothing differ by one number in `SYSPRINT`. Nothing routes the rejects onward, and nothing stops the cycle when the count is non-zero."
+              "text": "Four of the five failures — reasons 100 to 103 — write one `R-DALYREJS` reject record each and increment `WS-REJECT-COUNT`: the pre-posting branch adds one to that count and calls `2500-WRITE-REJECT-REC` for any record whose reason is not zero, and that is the only call to the paragraph (`app/cbl/CBTRN02C.cbl:214-215`). The fifth does not. Once posting has begun, `2800-UPDATE-ACCOUNT-REC` sets reason 109, `ACCOUNT RECORD NOT FOUND`, when its `REWRITE` of the account record hits `INVALID KEY` (`app/cbl/CBTRN02C.cbl:554-559`); that reason is set after the only reject write, nothing tests it again, and `2000-POST-TRANSACTION` goes on to `2900-WRITE-TRANSACTION-FILE` (`app/cbl/CBTRN02C.cbl:442`, whose `WRITE` and its status test are at `:564-578`), so **that failure leaves no reject record, no increment and no return code**, and a run can publish a transaction against an account that was never updated. At the end the program displays the processed and rejected counts and, if anything was rejected, moves 4 to `RETURN-CODE` (`app/cbl/CBTRN02C.cbl:227-231`), and the 109 path changes neither number. `JOB-POSTTRAN` is a single step with no `COND=` (`app/jcl/POSTTRAN.jcl:23-42`), so the job ends with that code and nothing acts on it: a run that rejected a third of the day and a run that rejected nothing differ by one number in `SYSPRINT`. Nothing routes the rejects onward, and nothing stops the cycle when the count is non-zero."
             },
             {
               "type": "h4",
@@ -505,7 +549,7 @@
             },
             {
               "type": "p",
-              "text": "**None.** The transaction master is opened `OPEN OUTPUT` (`app/cbl/CBTRN02C.cbl:256`), so the run writes a fresh master from the file it is handed; two records with the same transaction id are both written, and any later reload of the cluster by key keeps the last one loaded. Nothing compares the input with the previous cycle's file, there is no posting key and no batch hash total, and the account and category updates are read-modify-rewrite with no commit boundary — **an abend halfway through leaves the accounts already updated, and the rerun applies the same transactions again** (`app/cbl/CBTRN02C.cbl#2800-UPDATE-ACCOUNT-REC`)."
+              "text": "**None against the previous cycle.** The program does not empty the master it writes into: `OPEN OUTPUT` on the cluster (`app/cbl/CBTRN02C.cbl:256`) keeps the records it already holds, and what empties it is `JOB-TRANBKP`, which deletes the `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` cluster and its alternate index (`app/jcl/TRANBKP.jcl:40-45`) and redefines the cluster (`app/jcl/TRANBKP.jcl:54-63`) before the posting step in the documented run order (`README.md:172`, `README.md:177`). A repeat inside one input is not de-duplicated either: `TRAN-ID` comes straight from the input record (`app/cbl/CBTRN02C.cbl:425`), and `2900-WRITE-TRANSACTION-FILE` abends the run on any file status other than `00` (`app/cbl/CBTRN02C.cbl:564-578`), where a duplicate key returns `22`, so a repeated id ends the run there instead of being accepted silently. Nothing compares the input with the previous cycle's file, there is no posting key and no batch hash total, and the account and category updates are read-modify-rewrite with no commit boundary — **an abend halfway through leaves the accounts already updated, and the rerun applies the same transactions again** (`app/cbl/CBTRN02C.cbl#2800-UPDATE-ACCOUNT-REC`)."
             }
           ]
         },
@@ -514,7 +558,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "A reject record is the whole rejected transaction followed by a trailer: 350 bytes of the input and 80 bytes of reason, where the reason is a four-digit code and 76 characters of text (`app/cbl/CBTRN02C.cbl:81-85`, `:176-182`). The four codes are the only vocabulary the file carries."
+              "text": "A reject record is the whole rejected transaction followed by a trailer, the record the register names `R-DALYREJS`: the trailer holds the reason as a four-digit code and 76 characters of text (`app/cbl/CBTRN02C.cbl:81-85`, `:176-182`). The four codes are the only vocabulary the file carries."
             },
             {
               "type": "table",
@@ -558,7 +602,7 @@
             {
               "type": "note",
               "paras": [
-                "A reader planning a replacement should treat the reject path as an obligation with no current consumer: the reasons, their texts and the 430-byte shape are what a target must reproduce, but the delivery destination has to be decided rather than discovered."
+                "A reader planning a replacement should treat the reject path as an obligation with no current consumer: the reasons, their texts and the `R-DALYREJS` shape are what a target must reproduce, but the delivery destination has to be decided rather than discovered."
               ]
             }
           ]
@@ -568,7 +612,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "The report prints a transaction only when its processed date, the first ten characters of its timestamp, falls between a start and an end date (`app/cbl/CBTRN03C.cbl:173-179`). The parameter record that supplies them is one 80-byte record read before the first transaction, and the report keeps no other state from it."
+              "text": "The report prints a transaction only when its processed date, the first ten characters of its timestamp, falls between a start and an end date (`app/cbl/CBTRN03C.cbl:173-179`). The parameter record that supplies them is the single record of `R-DATEPARM`, read before the first transaction, and the report keeps no other state from it."
             },
             {
               "type": "h4",
@@ -617,6 +661,7 @@
                 "Interface",
                 "Producer",
                 "Consumer",
+                "Layout the hand-off carries",
                 "What the consumer checks",
                 "What happens when the producer did not run"
               ],
@@ -625,6 +670,7 @@
                   "`IFC-14`",
                   "`JOB-TRANBKP` step `STEP05R` through the `REPROC` procedure",
                   "`JOB-COMBTRAN` as `SORTIN`, and the first step of `JOB-TRANREPT`",
+                  "`CPY-CVTRA05Y` → `R-CVTRA05Y`",
                   "Nothing: generation `(0)` is allocated `DISP=SHR` with no `DCB` on the sort input, so the record shape is taken from the generation.",
                   "The sort reads nothing; the merge produces only its other input, and the report filters an empty file and prints an empty report."
                 ],
@@ -632,6 +678,7 @@
                   "`IFC-15`",
                   "`JOB-INTCALC`, one generation per execution",
                   "`JOB-COMBTRAN` as the second `SORTIN`",
+                  "`CPY-CVTRA05Y` → `R-CVTRA05Y`",
                   "Nothing: an empty or absent generation is a sort input with no records.",
                   "The merge silently omits the interest that was charged, so the accounts were updated but the transactions that explain the update are missing."
                 ],
@@ -639,6 +686,7 @@
                   "`IFC-16`",
                   "The merge step of `JOB-COMBTRAN`",
                   "The load step of the same job, through `IDCAMS REPRO`",
+                  "`CPY-CVTRA05Y` → `R-CVTRA05Y`",
                   "The generation must exist and must be loadable; the `REPRO` fails if it does not.",
                   "The `REPRO` fails and the transaction master stays as `JOB-TRANBKP` left it — defined, empty and without its alternate index."
                 ],
@@ -646,6 +694,7 @@
                   "`IFC-17`",
                   "The filter step of `JOB-TRANREPT`",
                   "`PGM-CBTRN03C`, which filters on the same dates again",
+                  "`CPY-CVTRA05Y` → `R-CVTRA05Y`",
                   "Nothing beyond a successful sort; the program re-applies the window it reads from the parameter file.",
                   "The report prints nothing, because an empty driver file ends the loop before the first record."
                 ],
@@ -653,6 +702,7 @@
                   "`IFC-18`",
                   "`JOB-PRTCATBL` step `STEP05R` through the `REPROC` procedure",
                   "The sort in the same job",
+                  "`CPY-CVTRA01Y` → `R-CVTRA01Y`",
                   "Nothing; the generation is allocated on `SORTIN` by name.",
                   "The sort has no input and the printed report is empty, with no message on the job."
                 ],
@@ -660,6 +710,7 @@
                   "`IFC-19`",
                   "The re-keying sort of `JOB-CREASTMT`, then `IDCAMS REPRO`",
                   "`PGM-CBSTM03A`",
+                  "`R-TRXFL`",
                   "`COND=(0,NE)` on every later step, so a failure in the delete, the sort or the copy skips the statement instead of running it on stale data.",
                   "The statement step is skipped and the job ends; yesterday's statement files have already been deleted by the step before it (`app/jcl/CREASTMT.JCL:66-79`)."
                 ]
@@ -672,9 +723,9 @@
             {
               "type": "ul",
               "items": [
-                "**The merge sorts; it does not match.** A transaction id present in both inputs produces two records, and the `REPRO` that follows loads both into a keyed cluster where the second replaces the first (`app/jcl/COMBTRAN.jcl:41-48`). Nothing reports the collision.",
+                "**The merge sorts; it does not match.** One `SORTIN` concatenates the backup generation with the system-transaction generation, and the `SYSIN` carries only `SORT FIELDS=(TRAN-ID,A)`, with no `SUM` and no `OMIT`, so every record of either input reaches the sorted file and a transaction id present in both arrives twice (`app/jcl/COMBTRAN.jcl:22-31`). The `REPRO` that follows copies that file into the keyed cluster and reports through the `IDCAMS` `SYSPRINT` the member allocates to `SYSOUT`; the member carries no `REPLACE` operand and states nothing about a key that is already there (`app/jcl/COMBTRAN.jcl:41-48`). **What the copy does with two records that share a key is not established by the checkout**, so it is carried as a gap in the register of [[ref|OG||document 10]] rather than answered here.",
                 "**A generation cannot be written twice.** Every producer allocates `(+1)` with `DISP=(NEW,CATLG,DELETE)`, so a second run in the same cycle fails at the allocation rather than overwriting the first (`app/jcl/COMBTRAN.jcl:33-38`, `app/jcl/PRTCATBL.jcl:35-40`). That is the only duplicate protection in the chain, and it protects the file, not the data.",
-                "**`JOB-TRANBKP` removes the alternate index with the cluster and redefines only the cluster**, so from that step until `JOB-TRANIDX` runs, the CICS file `CXACAIX` points at an index that no longer exists (`app/jcl/TRANBKP.jcl:37-67`)."
+                "**`JOB-TRANBKP` deletes the alternate index with the cluster and redefines only the cluster** (`app/jcl/TRANBKP.jcl:37-45`, `app/jcl/TRANBKP.jcl:51-67`), and the close-open pair closes and reopens the CICS file `CXACAIX` without reconstructing that index (`app/jcl/CLOSEFIL.jcl:29`, `app/jcl/OPENFIL.jcl:29`). **The rebuild is the index job's own step**: `JOB-TRANIDX` defines the alternate index, defines its path and runs `BLDINDEX` over the cluster (`app/jcl/TRANIDX.jcl:25-54`)."
               ]
             }
           ]
@@ -684,7 +735,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "Three outputs leave the application as text, and all three are written to disk on the same system that produces them. The statement is the only crossing that produces two files from one execution."
+              "text": "Three outputs leave the application as text files, and all three are written to disk on the same system that produces them; **the other four printed crossings, the spool listings of `IFC-27` to `IFC-30`, are carried by their register rows** because they have no record layout of their own. The statement is the only crossing that produces two files from one execution."
             },
             {
               "type": "table",
@@ -697,19 +748,19 @@
               "rows": [
                 [
                   "`IFC-20`",
-                  "`TCATBALF.REPT`, `LRECL=40`, `RECFM=FB` (`app/jcl/PRTCATBL.jcl:59-63`)",
+                  "`TCATBALF.REPT`, the record of `R-TCATBALF-REPT`, `RECFM=FB` (`app/jcl/PRTCATBL.jcl:59-63`)",
                   "Nothing: the sort reformats a balance it does not validate, and the previous report is deleted by an `IEFBR14` step that ignores the result.",
                   "A non-numeric balance formats as a partially blank field rather than an error; a failed delete leaves yesterday's report in place and the sort's `NEW` allocation then fails."
                 ],
                 [
                   "`IFC-21`",
-                  "`TRANREPT(+1)`, `LRECL=133`, `RECFM=FB` (`app/jcl/TRANREPT.jcl:76-80`)",
+                  "`TRANREPT(+1)`, the record of `R-TRANREPT`, `RECFM=FB` (`app/jcl/TRANREPT.jcl:76-80`)",
                   "The program totals by page and by account and abends if a card number is missing from the cross reference (`app/cbl/CBTRN03C.cbl#9999-ABEND-PROGRAM`).",
-                  "An unresolvable card number ends the job through the abend paragraph rather than skipping the line, so a partial report is left in the new generation."
+                  "An unresolvable card number ends the job through the abend paragraph rather than skipping the line, and the abend takes the partial generation with it: `TRANREPT` is allocated `(NEW,CATLG,DELETE)` (`app/jcl/TRANREPT.jcl:76-80`), so the third `DISP` subparameter, the one that applies when the step fails, deletes the data set the program was writing and that run's report does not exist. **A target that leaves a partial report where this one deletes it has changed the outcome.**"
                 ],
                 [
                   "`IFC-22`",
-                  "`STATEMNT.PS`, `LRECL=80` and `STATEMNT.HTML`, `LRECL=100`, both `RECFM=FB` (`app/jcl/CREASTMT.JCL:87-96`)",
+                  "`STATEMNT.PS`, the record of `R-STATEMNT-PS`, and `STATEMNT.HTML`, the record of `R-STATEMNT-HTML`, both `RECFM=FB` (`app/jcl/CREASTMT.JCL:87-96`)",
                   "The driver evaluates the return code of every file call it makes through the called module and abends on anything but success or end-of-file (`app/cbl/CBSTM03A.CBL:351-401`).",
                   "The member as committed cannot be submitted unedited: the `STMTFILE` allocation carries a corrupted continuation line (`app/jcl/CREASTMT.JCL:87-91`), so the statement step fails before it writes anything."
                 ]
@@ -738,7 +789,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "What crosses is keystrokes and field values in, and a formatted map plus a message out, over seventeen mapsets and 441 named fields. **The map is the contract**: a field's position, length and attribute decide what an operator can type, and any consumer that drives the screen by position depends on them line by line."
+              "text": "What crosses is keystrokes and field values in, and a formatted map plus a message out, over seventeen mapsets, with the map layout of each one defined in document 1 — `CPY-COSGN00` for the sign-on screen and the other sixteen map layouts of `app/cpy-bms` ([[ref|1|third_party_and_in_house_libraries|document 1]]). **The map is the contract**: a field's position, length and attribute decide what an operator can type, and any consumer that drives the screen by position depends on them line by line."
             },
             {
               "type": "h4",
@@ -751,7 +802,7 @@
                 "The keystroke decides the action: `EIBAID` is evaluated against the `DFHAID` constants, and an attention identifier the program does not handle produces `CCDA-MSG-INVALID-KEY` and a re-sent screen (`app/cbl/COSGN00C.cbl:85-95`).",
                 "The map is received with `RESP` and `RESP2` set on `EXEC CICS RECEIVE MAP(...) MAPSET(...)` (`app/cbl/COSGN00C.cbl:110-115`), and what is acceptable is then decided by the program's own field edits rather than by the map: a blank user id or password is rejected with a message and the map re-sent (`:117-130`).",
                 "Field attributes decide what is input and what is protected: the maps in `app/bms` carry the attribute byte per field, and the generated map copybook in `app/cpy-bms` repeats the name and length for the program.",
-                "Sign-on is the only authorization step: after `TXN-CC00` the user id travels in the 160-byte `COMMAREA` that every screen passes on (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`), and the menu the user reaches is chosen from the user type in the security record."
+                "Sign-on is the only authorization step: after `TXN-CC00` the user id travels in the `COMMAREA` whose layout is `CPY-COCOM01Y`, which every screen passes on (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`), and the menu the user reaches is chosen from the user type in the security record."
               ]
             },
             {
@@ -768,7 +819,7 @@
             },
             {
               "type": "p",
-              "text": "**None.** Two operators can hold the same account on two screens, and the second `REWRITE` wins because the CICS file definitions carry `READINTEG(UNCOMMITTED)` and there is no record lock held between the read and the write (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`). The same is true of a transaction added twice: capture assigns a key by browsing the transaction master and nothing detects that the same business event has been entered before."
+              "text": "**The record is locked for update until syncpoint, so a second updater is turned away instead of winning.** All eight file definitions carry `UPDATEMODEL(LOCKING)` (`app/csd/CARDDEMO.CSD:6`, and the same statement in each of the other seven blocks), which holds the record from a read-for-update until the transaction syncpoints. The updaters take that lock before they change anything — `EXEC CICS READ` with the `UPDATE` option on the account (`app/cbl/COACTUPC.cbl:3894-3903`), on the customer (`:3921-3930`) and on the card (`app/cbl/COCRDUPC.cbl:1427-1436`) — then `REWRITE` under it (`app/cbl/COACTUPC.cbl:4066`, `:4086`; `app/cbl/COCRDUPC.cbl:1478`), release it with `SYNCPOINT` before handing the screen on (`app/cbl/COACTUPC.cbl:953`) and undo the update with `SYNCPOINT ROLLBACK` when the rewrite is not normal (`:4100`). `READINTEG(UNCOMMITTED)` (`app/csd/CARDDEMO.CSD:3`) lets a read that does not ask to update see another task's in-flight version instead of waiting, but it does not let a second update through: a response other than `NORMAL` on the read-for-update sets `COULD-NOT-LOCK-ACCT-FOR-UPDATE`, 'Could not lock account record for update' (`app/cbl/COACTUPC.cbl:517-518`), and the account is left as it was. Last-writer-wins therefore applies only after the first transaction releases its lock at syncpoint. What nothing prevents is the duplicate business event: two operators can still hold the same account on two screens, and the capture program assigns the next transaction key by browsing the transaction file (`app/cbl/COTRN02C.cbl:444-451`), so nothing detects that the same business event has been entered twice."
             }
           ]
         },
@@ -777,7 +828,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "This is the crossing with no artifact: the same eight data sets are held open by the CICS region and allocated by batch jobs, and **the contract between them is how the files are defined, not a message**. Six are clusters and two are alternate-index paths."
+              "text": "This is the crossing with no artifact: the same eight data sets are held open by the CICS region and allocated by batch jobs, and **the contract between them is how the files are defined, not a message**. Six are clusters and two are alternate-index paths, and every one of them carries a record whose layout the register names: `R-CVACT01Y` for `ACCTDATA`, `R-CVACT02Y` for `CARDDATA` and its path, `R-CVCUS01Y` for `CUSTDATA`, `R-CVACT03Y` for `CARDXREF` and its path, `R-CVTRA05Y` for `TRANSACT` and `R-CSUSR01Y` for `USRSEC`, each of them declared by a `CPY-` member whose layout document 3 defines beside it."
             },
             {
               "type": "h4",
@@ -787,8 +838,8 @@
               "type": "ul",
               "items": [
                 "Under CICS every one of the eight is `DSNSHARING(ALLREQS)`, `READINTEG(UNCOMMITTED)`, `UPDATEMODEL(LOCKING)`, `JOURNAL(NO)` and `RECOVERY(NONE)` (`app/csd/CARDDEMO.CSD#DEFINE FILE(TRANSACT)`, and the same block repeated for the other seven).",
-                "Under batch every cluster definition states `SHAREOPTIONS(2 3)` — `app/jcl/ACCTFILE.jcl:42`, `app/jcl/CARDFILE.jcl:56`, `app/jcl/TRANFILE.jcl:55` — except `TRANTYPE.VSAM.KSDS`, which is defined with the loosest setting in the estate, `SHAREOPTIONS(1 4)` (`app/jcl/TRANTYPE.jcl:42`), one writer and four readers with no cross-region integrity.",
-                "No journaling, no forward recovery and no record-level sharing means there is nothing in the file definitions that stops a batch update landing between an online read and an online rewrite."
+                "Under batch the sharing is declared cluster by cluster, in the member that defines the cluster, and it is not one value. Ten of the `DEFINE CLUSTER` statements state `SHAREOPTIONS(2 3)` — `ACCTDATA` (`app/jcl/ACCTFILE.jcl:36-42`), `CARDDATA` (`app/jcl/CARDFILE.jcl:50-56`), `CUSTDATA` (`app/jcl/CUSTFILE.jcl:46-52`), `CARDXREF` (`app/jcl/XREFFILE.jcl:39-45`), `DISCGRP` (`app/jcl/DISCGRP.jcl:36-42`), `TCATBALF` (`app/jcl/TCATBALF.jcl:36-42`), `TRANCATG` (`app/jcl/TRANCATG.jcl:36-42`), `TRANSACT` (`app/jcl/TRANFILE.jcl:49-55`, and again in the backup member at `app/jcl/TRANBKP.jcl:54-60`) and `TRXFL` (`app/jcl/CREASTMT.JCL:29-33`) — while `TRANTYPE.VSAM.KSDS` (`app/jcl/TRANTYPE.jcl:35-42`) and `AWS.CUSTDATA.CLUSTER` (`app/jcl/DEFCUST.jcl:34-39`) state `SHAREOPTIONS(1 4)`, and `USRSEC.VSAM.KSDS` states no `SHAREOPTIONS` at all (`app/jcl/DUSRSECJ.jcl:64-73`). **The eight files the region holds are therefore not all defined alike**: the five clusters among them state `SHAREOPTIONS(2 3)`, `USRSEC` states none, and both `SHAREOPTIONS(1 4)` definitions belong to clusters the CSD does not expose.",
+                "No journaling, no forward recovery and no record-level sharing (`app/csd/CARDDEMO.CSD:2-9`): **the record lock is the only thing that orders two writers to the same record**, and nothing in the file definitions journals, backs out or reconciles a write once that lock is released."
               ]
             },
             {
@@ -805,7 +856,7 @@
             },
             {
               "type": "p",
-              "text": "**VSAM key uniqueness is the whole of it.** The alternate-index paths are `NONUNIQUEKEY`, so several cards can point at one account and several transactions at one timestamp; the account and category balances are read, changed and rewritten with no lock held across the two operations (`app/cbl/CBTRN02C.cbl#2800-UPDATE-ACCOUNT-REC`, `#2700-UPDATE-TCATBAL`). Whether the batch window is long enough, and whether the region is ever open while posting runs, are runtime facts this checkout does not hold."
+              "text": "**VSAM key uniqueness is the whole of it.** The alternate-index paths are `NONUNIQUEKEY`, so several cards can point at one account and several transactions at one timestamp; the posting program reads, changes and rewrites the account and category balances with no commit boundary and no syncpoint of its own, so a request that fails halfway leaves them partly applied (`app/cbl/CBTRN02C.cbl#2800-UPDATE-ACCOUNT-REC`, `#2700-UPDATE-TCATBAL`). Whether the batch window is long enough, and whether the region is ever open while posting runs, are runtime facts this checkout does not hold."
             }
           ]
         },
@@ -814,7 +865,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "The transaction writes JCL, not data. `PGM-CORPT00C` composes a job in working storage (`app/cbl/CORPT00C.cbl:85-125`) — a `JOBLIB` statement, `//STEP10 EXEC PROC=TRANREPT`, an override of `STEP05R.SYMNAMES` carrying the two dates the user typed, inline `STEP10R.DATEPARM` cards and a `/*EOF` line — and writes it one 80-character record at a time to the `JOBS` queue (`app/cbl/CORPT00C.cbl:517-518`). The queue is `TYPE(EXTRA)` over `DDNAME(INREADER)` with `RECORDSIZE(80)`, `RECORDFORMAT(FIXED)`, `ERROROPTION(IGNORE)` and `DISPOSITION(MOD)` (`app/csd/CARDDEMO.CSD:499-505`)."
+              "text": "The transaction writes JCL, not data. `PGM-CORPT00C` composes a job in working storage (`app/cbl/CORPT00C.cbl:85-125`) — a `JOBLIB` statement, `//STEP10 EXEC PROC=TRANREPT`, an override of `STEP05R.SYMNAMES` carrying the two dates the user typed, inline `STEP10R.DATEPARM` cards and a `/*EOF` line — and writes it one 80-character record at a time to the `JOBS` queue (`app/cbl/CORPT00C.cbl:517-518`). The queue is `TYPE(EXTRA)` over `DDNAME(INREADER)` with `RECORDSIZE(80)`, `RECORDFORMAT(FIXED)`, `ERROROPTION(IGNORE)` and `DISPOSITION(MOD)` (`app/csd/CARDDEMO.CSD:499-505`). What the queue carries has no record layout of its own, because it is JCL text; **the artifact a request produces is the report of `R-TRANREPT`**, written by the job the operator starts."
             },
             {
               "type": "h4",
@@ -849,7 +900,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "What crosses is operator commands, not records: an `SDSF` step issues `/F CICSAWSA,'CEMT SET FIL(name) CLO'` before the files are deleted and the matching `OPE` form after they are rebuilt (`app/jcl/CLOSEFIL.jcl:22-30`, `app/jcl/OPENFIL.jcl:22-30`). **This is the only mechanism in the estate that stops the online region and batch touching the same file at the same time.**"
+              "text": "What crosses is operator commands, not records: an `SDSF` step issues `/F CICSAWSA,'CEMT SET FIL(name) CLO'` before the files are deleted and the matching `OPE` form after they are rebuilt (`app/jcl/CLOSEFIL.jcl:22-30`, `app/jcl/OPENFIL.jcl:22-30`). The commands act on the stores whose layouts are `R-CVTRA05Y`, `R-CVACT03Y`, `R-CVACT01Y`, `R-CVACT02Y`, `R-CSUSR01Y` and `R-CVCUS01Y`, the six the register's `IFC-26` row names. **This is the only mechanism in the estate that stops the online region and batch touching the same file at the same time.**"
             },
             {
               "type": "h4",
@@ -878,35 +929,6 @@
             {
               "type": "p",
               "text": "Not applicable in the data sense: closing an already closed file or opening an already open one is harmless at CICS. The exposure is the other way round — the commands are not idempotent as a sequence, because the pair assumes the files are closed before the delete and open afterwards, and nothing checks that either end of the pair happened."
-            }
-          ]
-        },
-        {
-          "title": "What this document hands to the gap register",
-          "blocks": [
-            {
-              "type": "p",
-              "text": "Every question below is one the sources raise and cannot answer. They are stated here so they are not lost, and each belongs in the gap register of [[ref|OG||document 10]] (`OG-33`, `OG-34`, `OG-36`, `OG-26`, `OG-17`, `OG-28`, `OG-37`, `OG-27`, `OG-41`) with the document ids that rest on it: this document is one of them, because a target cannot be planned around an interface whose other end is unknown."
-            },
-            {
-              "type": "ul",
-              "items": [
-                "**No estate dependency map exists in the checkout**, so no crossing is recorded in one and no estate identifier can be cited for any of the 26 rows. Every row is marked (new) for that reason.",
-                "**No recipient is identified for the rejects, the two reports or the two statement files.** `DALYREJS` has no reader at all; `TCATBALF.REPT`, `TRANREPT` and `STATEMNT.PS` with `STATEMNT.HTML` are written and left on the volume, with no print, distribution or transfer step anywhere in the estate.",
-                "**The report's date window is stated three incompatible ways** — sort literals in the procedure, a catalogued `DATEPARM` data set that no member creates, and inline cards built by the screen program. Which one is in force is not established.",
-                "**The reject generation base is defined only by a member neither documented run order starts**, so as the orders stand the posting step writes into a base nothing created.",
-                "**The cross-reference extract is 36 bytes a record against a 50-byte target record**, and the load sets no `LRECL` on its input, so what a real load does with it is unverified.",
-                "**`JOB-TRANBKP` deletes the transaction alternate index and redefines only the cluster**, leaving the CICS file `CXACAIX` pointing at nothing until `JOB-TRANIDX` runs; the close-open pair does not cover it.",
-                "**The console commands are not checked**: no step reads the `CEMT` result, so a refused close or open surfaces one job later as a data-set error.",
-                "**The statement member as committed carries a corrupted continuation line** on the `STMTFILE` allocation and cannot be submitted unedited.",
-                "**Whether the online region is open while posting runs, and whether the close-open pair is ever skipped, is runtime evidence this checkout does not hold.**"
-              ]
-            },
-            {
-              "type": "note",
-              "paras": [
-                "None of these is a defect to be repaired here: each is a fact the code cannot establish, and recording it as a question is the honest outcome for a reader who has to make a migration decision on what the documents say."
-              ]
             }
           ]
         }

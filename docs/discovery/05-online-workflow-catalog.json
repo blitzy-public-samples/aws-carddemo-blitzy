@@ -3,12 +3,12 @@
   "intro": [
     "This is the reference for the **online half of CardDemo**: every CICS transaction installed in the group `CARDDEMO`, every BMS map behind them, every online COBOL program that serves them, and the state the conversations carry between screens. It is written to be read without a mainframe: each transaction is described by what a user types, what the screen shows, which files are read or written and in which mode, and what happens when something fails.",
     "The counts are the repository's own. Eighteen `DEFINE TRANSACTION` statements are installed (`app/csd/CARDDEMO.CSD`), seventeen mapsets are defined and seventeen BMS map sources exist member for member, and seventeen COBOL programs in `app/cbl` receive control: one transaction, `TXN-CDV1`, is bound to a program whose source is not in the repository, and that is recorded as a gap rather than filled in. The eight CICS file definitions are all used by at least one online program.",
-    "Three conventions hold across the set. A transaction is identified as `TXN-` followed by the CICS transaction id, an online program as `PGM-` followed by the member name, and a mapset as `MAP-` followed by the mapset name; this document defines those identifiers and every other document cites them. Access mode is always read from the verb in the source — `EXEC CICS READ` is `read`, `READ ... UPDATE`, `REWRITE` and `DELETE` are `update`, `EXEC CICS WRITE` is `write` — and never assumed from the name of the file. Every fact ends with the repository path and the paragraph, field or copybook level it came from, so the reader can see where it was read; where the sources do not settle a question this document says so and the question is registered (`OG-32`) in [[ref|OG||document 10]].",
+    "Three conventions hold across the set. A transaction is identified as `TXN-` followed by the CICS transaction id, an online program as `PGM-` followed by the member name, and a mapset as `MAP-` followed by the mapset name; this document defines those identifiers and every other document cites them. Access mode is always read from the verb in the source — `EXEC CICS READ` is `read`, `READ ... UPDATE`, `REWRITE` and `DELETE` are `update`, `EXEC CICS WRITE` is `write` — and never assumed from the name of the file. Every fact read from the source ends with the repository path and the paragraph, field or copybook level it came from, so the reader can see where it was read; the disposition on each unit is document 8's and is cited to it in [[ref|8|transition_strategy|document 8]]; and where the sources do not settle a question this document says so and the question is registered (`OG-32`) in [[ref|OG||document 10]].",
     "The fields of each map are listed one row per named `DFHMDF`, with the length, the input or protected attribute and the source line, because those positions are what a replacement screen or a screen-scraping consumer would have to reproduce. Unnamed `DFHMDF` fields carry static text and are counted, not listed."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions** — six VSAM clusters and two alternate-index paths — served by seventeen COBOL programs of which one is the largest program in the set. Two menus carry every function: `TXN-CM00` for the ten back-office options and `TXN-CA00` for the four user-administration options, both reached from `TXN-CC00` according to the user type in the security record. **One transaction moves money** (`TXN-CB00` pays an account balance in full), **one reaches into batch** (`TXN-CR00` writes a job's JCL to a transient data queue instead of running a report), and **one has no source at all** (`TXN-CDV1` is bound to a program named `COCRDSEC` that is not in `app/cbl`). The conversations are pseudo-conversational: each screen ends the task and the next entry picks the session up from a 160-byte `COMMAREA`, which seven programs extend with their own paging state (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`).",
+      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions** — six VSAM clusters and two alternate-index paths — served by seventeen COBOL programs of which one is the largest program in the set. Two menus carry every function: `TXN-CM00` for the ten back-office options and `TXN-CA00` for the four user-administration options, both reached from `TXN-CC00` according to the user type in the security record. **One transaction moves money** (`TXN-CB00` pays an account balance in full), **one reaches into batch** (`TXN-CR00` writes a job's JCL to a transient data queue instead of running a report), and **one has no source at all** (`TXN-CDV1` is bound to a program named `COCRDSEC` that is not in `app/cbl`). The conversations are pseudo-conversational: each screen ends the task and the next entry picks the session up from a 160-byte `COMMAREA`, which twelve of the seventeen programs extend with their own state — seven with a `CDEMO-xx-INFO` group and five with a `WS-THIS-PROGCOMMAREA` group (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`).",
       "kpis": [
         {
           "value": "18",
@@ -46,32 +46,32 @@
       ]
     },
     "workflows": {
-      "text": "**Eighteen items follow, one per transaction**, in the order the CSD installs them, each with the same labels: the kind of transaction it is, one sentence on what it is for, what the user supplies, what the screen and the files receive, every file it touches with the access mode the verb establishes, the copybooks it is built from, the programs it transfers to, and each error path with the condition, the paragraph that handles it and the action taken. Where a transaction has a map, the item continues with the map, the program that sends it and one row per named screen field. **A reader who wants the conversation rather than the register** should read the two navigation diagrams below first and then the diagram at the top of each item.",
-      "navigation_and_scenarios_text": "How a user moves through the application. The session starts at `TXN-CC00`, which is the only transaction that runs with no `COMMAREA`; the security record's user type chooses between the two menus, and every option on those menus transfers control to one program with the session carried forward. From a function screen `PF3` transfers to the program named in `CDEMO-FROM-PROGRAM`, which is the program the user came from, defaulted to `PGM-COMEN01C` when there is none — so a user who came from a menu returns to that menu, and the administration screens return to `PGM-COADM01C` whose own `PF3` returns to the sign-on screen (`app/cbl/COMEN01C.cbl#RETURN-TO-SIGNON-SCREEN`, `app/cbl/COADM01C.cbl#RETURN-TO-SIGNON-SCREEN`).",
+      "text": "**Eighteen items follow, one per transaction**, in the order a user meets them — sign-on, the two menus, then the account, card, transaction, report and payment screens, then user administration, with `TXN-CDV1` last — and not in the order the CSD installs them, which is ascending transaction-id order in `app/csd/CARDDEMO.CSD` — EBCDIC collation, where the letter beats the digit, so `CAUP` (line 306) precedes `CAVW`, which in turn precedes `CA00` — running from `CAUP` at line 306 to `CU03` at line 479, each with the same labels: the kind of transaction it is, one sentence on what it is for, what the user supplies, what the screen and the files receive, every file it touches with the access mode the verb establishes, the copybooks it is built from, the programs it transfers to, and each error path with the condition, the paragraph that handles it and the action taken. Where a transaction has a map, the item continues with the map, the program that sends it and one row per named screen field. **A reader who wants the conversation rather than the register** should read the two navigation diagrams below first and then the diagram at the top of each item.",
+      "navigation_and_scenarios_text": "How a user moves through the application. The session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with a screen of their own rather than transferring to the sign-on program — `TXN-CCLI` initialises the session and lists the card file from the top (`app/cbl/COCRDLIC.cbl#0000-MAIN`, lines 315-325); `TXN-CAVW` and `TXN-CCDL` set their prompt flag and prompt on their own map (`app/cbl/COACTVWC.cbl#1200-SETUP-SCREEN-VARS`, lines 462-463; `app/cbl/COCRDSLC.cbl#1200-SETUP-SCREEN-VARS`, lines 459-460); and `TXN-CAUP` and `TXN-CCUP` send their own map asking for the keys to fetch (`app/cbl/COACTUPC.cbl#0000-MAIN`, lines 964-973; `app/cbl/COCRDUPC.cbl#0000-MAIN`, lines 502-511). The security record's user type chooses between the two menus, and every option on those menus transfers control to one program with the session carried forward. From a function screen `PF3` transfers to the program named in `CDEMO-FROM-PROGRAM`, which is the program the user came from, defaulted to `PGM-COMEN01C` when there is none — so a user who came from a menu returns to that menu, and the administration screens return to `PGM-COADM01C` whose own `PF3` returns to the sign-on screen (`app/cbl/COMEN01C.cbl#RETURN-TO-SIGNON-SCREEN`, `app/cbl/COADM01C.cbl#RETURN-TO-SIGNON-SCREEN`).",
       "navigation_and_scenarios_diagram": {
         "caption": "How a user reaches a CardDemo function: one sign-on, two menus, and a return path through the program the user came from",
-        "source": "flowchart TD\n    SGN[\"`TXN-CC00` sign on — `PGM-COSGN00C` — mapset `MAP-COSGN00`\"] -->|security record type A| ADM[\"`TXN-CA00` administration menu — `PGM-COADM01C` — mapset `MAP-COADM01`\"]\n    SGN -->|security record type U| MEN[\"`TXN-CM00` main menu — `PGM-COMEN01C` — mapset `MAP-COMEN01`\"]\n    MEN --> ACC[\"Accounts: `TXN-CAVW`, `TXN-CAUP`\"]\n    MEN --> CRD[\"Cards: `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`\"]\n    MEN --> TRN[\"Transactions: `TXN-CT00`, `TXN-CT01`, `TXN-CT02`\"]\n    MEN --> RPY[\"Reports and payment: `TXN-CR00`, `TXN-CB00`\"]\n    ADM --> USR[\"Users: `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`\"]\n    ACC --> BACK[\"PF3 returns to the program named in `CDEMO-FROM-PROGRAM`, defaulted to `PGM-COMEN01C`\"]\n    CRD --> BACK\n    TRN --> BACK\n    RPY --> BACK\n    USR --> ADMB[\"PF3 returns to `PGM-COADM01C`, whose PF3 returns to `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,ADM,MEN core\n    class ACC,CRD,TRN,RPY,USR good\n    class BACK,ADMB gray"
+        "source": "flowchart TD\n    SGN[\"transaction `TXN-CC00` sign on — `PGM-COSGN00C` — mapset `MAP-COSGN00`\"] -->|security record type A| ADM[\"transaction `TXN-CA00` administration menu — `PGM-COADM01C` — mapset `MAP-COADM01`\"]\n    SGN -->|security record type U| MEN[\"transaction `TXN-CM00` main menu — `PGM-COMEN01C` — mapset `MAP-COMEN01`\"]\n    MEN --> ACC[\"Accounts: `TXN-CAVW`, `TXN-CAUP`\"]\n    MEN --> CRD[\"Cards: `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`\"]\n    MEN --> TRN[\"Transactions: `TXN-CT00`, `TXN-CT01`, `TXN-CT02`\"]\n    MEN --> RPY[\"Reports and payment: `TXN-CR00`, `TXN-CB00`\"]\n    ADM --> USR[\"Users: `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`\"]\n    ACC --> BACK[\"PF3 returns to the program named in `CDEMO-FROM-PROGRAM`, defaulted to `PGM-COMEN01C`\"]\n    CRD --> BACK\n    TRN --> BACK\n    RPY --> BACK\n    USR --> ADMB[\"PF3 returns to `PGM-COADM01C`, whose PF3 returns to `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,ADM,MEN core\n    class ACC,CRD,TRN,RPY,USR good\n    class BACK,ADMB gray"
       },
       "navigation_and_scenarios_text_2": "**The scenarios the catalog was built around** are the seven tasks a back-office user actually performs. Each one crosses at least two transactions, and the pair shares state through the `COMMAREA` rather than through the screen: a charge query goes list then view, a lost card goes list then update, a customer correction goes view then update, a payment is taken in one transaction that writes both the account and the transaction master, a report request leaves the online side entirely, and the two user-administration scenarios work from the list screen into add and delete. The scenarios are the basis of the test plan in [[ref|9||document 9]].",
       "navigation_and_scenarios_diagram_2": {
         "caption": "The seven user scenarios the catalog was built around, and the transactions each one uses",
-        "source": "flowchart LR\n    S1[\"Answer a query about a charge\"] --> S1A[\"`TXN-CT00` list\"] --> S1B[\"`TXN-CT01` one transaction\"]\n    S2[\"Block a lost or stolen card\"] --> S2A[\"`TXN-CCLI` list\"] --> S2B[\"`TXN-CCUP` status and expiry\"]\n    S3[\"Correct a customer's address\"] --> S3A[\"`TXN-CAVW` look first\"] --> S3B[\"`TXN-CAUP` change and save\"]\n    S4[\"Take a payment at the counter\"] --> S4A[\"`TXN-CB00` pay the balance in full\"]\n    S5[\"Print transactions for a period\"] --> S5A[\"`TXN-CR00` submits the report job\"]\n    S6[\"Onboard a new clerk\"] --> S6A[\"`TXN-CU00` check the id is free\"] --> S6B[\"`TXN-CU01` add the record\"]\n    S7[\"Remove a leaver\"] --> S7A[\"`TXN-CU03` delete the record\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class S1,S2,S3,S4,S5,S6,S7 core\n    class S1A,S1B,S2A,S2B,S3A,S3B,S4A,S5A,S6A,S6B,S7A good"
+        "source": "flowchart LR\n    S1[\"Answer a query about a charge\"] --> S1A[\"transaction `TXN-CT00` list\"] --> S1B[\"transaction `TXN-CT01` one transaction\"]\n    S2[\"Block a lost or stolen card\"] --> S2A[\"transaction `TXN-CCLI` list\"] --> S2B[\"transaction `TXN-CCUP` status and expiry\"]\n    S3[\"Correct a customer's address\"] --> S3A[\"transaction `TXN-CAVW` look first\"] --> S3B[\"transaction `TXN-CAUP` change and save\"]\n    S4[\"Take a payment at the counter\"] --> S4A[\"transaction `TXN-CB00` pay the balance in full\"]\n    S5[\"Print transactions for a period\"] --> S5A[\"transaction `TXN-CR00` submits the report job\"]\n    S6[\"Onboard a new clerk\"] --> S6A[\"transaction `TXN-CU00` check the id is free\"] --> S6B[\"transaction `TXN-CU01` add the record\"]\n    S7[\"Remove a leaver\"] --> S7A[\"transaction `TXN-CU03` delete the record\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class S1,S2,S3,S4,S5,S6,S7 core\n    class S1A,S1B,S2A,S2B,S3A,S3B,S4A,S5A,S6A,S6B,S7A good"
       },
       "items": [
         {
           "title": "`CC00` sign on — `TXN-CC00`, program `PGM-COSGN00C`, mapset `MAP-COSGN00`",
           "diagram": {
             "caption": "How a user moves through `CC00` (sign on) and where the conversation breaks",
-            "source": "flowchart LR\n    SGN[\"Sign-on `CC00` — map `COSGN0A`\"] -->|ENTER| INP[\"Check both fields are filled\"]\n    INP -->|read `USRSEC`| TYP{\"Security record type\"}\n    TYP -->|`A`| ADM[\"`PGM-COADM01C` admin menu\"]\n    TYP -->|`U`| MEN[\"`PGM-COMEN01C` main menu\"]\n    INP -->|blank, not found, bad password, other response| SGN\n    SGN -->|PF3| END[\"Thank-you text, task ends\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,INP,TYP core\n    class ADM,MEN good\n    class END gray"
+            "source": "flowchart LR\n    SGN[\"Sign-on `CC00` — map `COSGN0A`\"] -->|ENTER| INP[\"Check both fields are filled\"]\n    INP -->|read `USRSEC`| TYP{\"Security record type\"}\n    TYP -->|`A`| ADM[\"program `PGM-COADM01C` admin menu\"]\n    TYP -->|`U`| MEN[\"program `PGM-COMEN01C` main menu\"]\n    INP -->|blank, not found, bad password, other response| SGN\n    SGN -->|PF3| END[\"Thank-you text, task ends\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,INP,TYP core\n    class ADM,MEN good\n    class END gray"
           },
           "table": [
             {
               "element": "Kind",
-              "detail": "CICS online, and the entry point of every session: an empty `COMMAREA` (`EIBCALEN = 0`) sends the sign-on screen and each later entry of the conversation carries the session back, so it is the one transaction a user can start from a blank terminal (`app/cbl/COSGN00C.cbl#MAIN-PARA`)."
+              "detail": "CICS online, and the entry point of a session: an empty `COMMAREA` (`EIBCALEN = 0`) sends the sign-on screen and each later entry of the conversation carries the session back, so **`TXN-CC00` is the only transaction that serves the sign-on screen to a task with no `COMMAREA`** (`app/cbl/COSGN00C.cbl#MAIN-PARA`). Five other transactions answer a cold start with a screen of their own rather than transferring to the sign-on program: `TXN-CCLI` initialises the session and lists the card file from the top (`app/cbl/COCRDLIC.cbl#0000-MAIN`, lines 315-325); `TXN-CAVW` and `TXN-CCDL` set their prompt flag and prompt on their own map (`app/cbl/COACTVWC.cbl#1200-SETUP-SCREEN-VARS`, lines 462-463; `app/cbl/COCRDSLC.cbl#1200-SETUP-SCREEN-VARS`, lines 459-460); and `TXN-CAUP` and `TXN-CCUP` send their own map asking for the keys to fetch (`app/cbl/COACTUPC.cbl#0000-MAIN`, lines 964-973; `app/cbl/COCRDUPC.cbl#0000-MAIN`, lines 502-511)."
             },
             {
               "element": "Purpose",
-              "detail": "**Admit a user to the application**: take a user id and a password, check the pair against the user security file `USRSEC`, and hand the user to the administration menu when their security record says `A` and to the main menu otherwise."
+              "detail": "**Admit a user to the application**: take a user id and a password, check the pair against the user security file `USRSEC`, and hand the user to the administration menu when their security record says `A` and to the main menu otherwise (`app/cbl/COSGN00C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -83,7 +83,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`USRSEC:read` — `EXEC CICS READ DATASET(WS-USRSEC-FILE)` in `app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE` (line 211), the working-storage name resolved through `WS-USRSEC-FILE PIC X(08) VALUE 'USRSEC  '` at `app/cbl/COSGN00C.cbl#WS-USRSEC-FILE` (line 39). **This is the only file the program touches.**"
+              "detail": "`USRSEC:read` — store `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` — `EXEC CICS READ DATASET(WS-USRSEC-FILE)` in `app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE` (line 211), the working-storage name resolved through `WS-USRSEC-FILE PIC X(08) VALUE 'USRSEC  '` at `app/cbl/COSGN00C.cbl#WS-USRSEC-FILE` (line 39). **This is the only file the program touches.** The store identifiers in this section are the ones [[ref|3|data_stores|document 3]] defines."
             },
             {
               "element": "Copybooks",
@@ -102,6 +102,10 @@
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl` and `app/bms/COSGN00.bms`. [[ev|Inferred]] for the purpose's business framing — that the screen admits a user to the application and that the security record type `A` acts as an authority split — which the paragraph names and screen text carry: the member's header comment says only `Signon Screen for the CardDemo Application` (`app/cbl/COSGN00C.cbl:5`)."
+            },
+            {
               "_group": "`MAP-COSGN00` — map `COSGN0A` in mapset `COSGN00`"
             },
             {
@@ -111,6 +115,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COSGN00C` sends and receives mapset `COSGN00` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COSGN00C.cbl#SEND-SIGNON-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CC00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COSGN00.bms`, the mapset from `DEFINE MAPSET(COSGN00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COSGN00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COSGN00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -162,7 +174,7 @@
           "title": "`CM00` main menu — `TXN-CM00`, program `PGM-COMEN01C`, mapset `MAP-COMEN01`",
           "diagram": {
             "caption": "How a user moves through `CM00` (main menu) and where the conversation breaks",
-            "source": "flowchart LR\n    MEN[\"Main menu `CM00` — map `COMEN1A`\"] -->|ENTER with 1-10| CHK[\"Range check against `CDEMO-MENU-OPT-COUNT`\"]\n    CHK -->|valid| XFR[\"XCTL to the option's program\"]\n    CHK -->|out of range| MEN\n    XFR --> AV[\"`PGM-COACTVWC` `CAVW`\"]\n    XFR --> AU[\"`PGM-COACTUPC` `CAUP`\"]\n    XFR --> CL[\"`PGM-COCRDLIC` `CCLI`\"]\n    XFR --> CD[\"`PGM-COCRDSLC` `CCDL`\"]\n    XFR --> CU[\"`PGM-COCRDUPC` `CCUP`\"]\n    XFR --> TL[\"`PGM-COTRN00C` `CT00`\"]\n    XFR --> TV[\"`PGM-COTRN01C` `CT01`\"]\n    XFR --> TA[\"`PGM-COTRN02C` `CT02`\"]\n    XFR --> RP[\"`PGM-CORPT00C` `CR00`\"]\n    XFR --> BP[\"`PGM-COBIL00C` `CB00`\"]\n    MEN -->|PF3| SGN[\"`PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class MEN,CHK core\n    class XFR,AV,AU,CL,CD,CU,TL,TV,TA,RP,BP,SGN good"
+            "source": "flowchart LR\n    MEN[\"Main menu `CM00` — map `COMEN1A`\"] -->|ENTER with 1-10| CHK[\"Range check against `CDEMO-MENU-OPT-COUNT`\"]\n    CHK -->|valid| XFR[\"XCTL to the option's program\"]\n    CHK -->|out of range| MEN\n    XFR --> AV[\"program `PGM-COACTVWC` `CAVW`\"]\n    XFR --> AU[\"program `PGM-COACTUPC` `CAUP`\"]\n    XFR --> CL[\"program `PGM-COCRDLIC` `CCLI`\"]\n    XFR --> CD[\"program `PGM-COCRDSLC` `CCDL`\"]\n    XFR --> CU[\"program `PGM-COCRDUPC` `CCUP`\"]\n    XFR --> TL[\"program `PGM-COTRN00C` `CT00`\"]\n    XFR --> TV[\"program `PGM-COTRN01C` `CT01`\"]\n    XFR --> TA[\"program `PGM-COTRN02C` `CT02`\"]\n    XFR --> RP[\"program `PGM-CORPT00C` `CR00`\"]\n    XFR --> BP[\"program `PGM-COBIL00C` `CB00`\"]\n    MEN -->|PF3| SGN[\"program `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class MEN,CHK core\n    class XFR,AV,AU,CL,CD,CU,TL,TV,TA,RP,BP,SGN good"
           },
           "table": [
             {
@@ -171,7 +183,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Present the ten back-office functions** to a non-administrative user as numbered options and transfer control to the program bound to the option the user types."
+              "detail": "**Present the ten back-office functions** to a non-administrative user as numbered options and transfer control to the program bound to the option the user types (`app/cbl/COMEN01C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -202,6 +214,10 @@
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COMEN01C.cbl` and `app/bms/COMEN01.bms`. [[ev|Inferred]] for the purpose's business framing — that the ten options are the back-office functions a non-administrative user performs — which the option table and the programs it transfers to establish: the member's header comment says only `Main Menu for the Regular users` (`app/cbl/COMEN01C.cbl:5`)."
+            },
+            {
               "_group": "`MAP-COMEN01` — map `COMEN1A` in mapset `COMEN01`"
             },
             {
@@ -211,6 +227,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COMEN01C` sends and receives mapset `COMEN01` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COMEN01C.cbl#SEND-MENU-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CM00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COMEN01.bms`, the mapset from `DEFINE MAPSET(COMEN01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COMEN01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COMEN01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -298,7 +322,7 @@
           "title": "`CA00` administration menu — `TXN-CA00`, program `PGM-COADM01C`, mapset `MAP-COADM01`",
           "diagram": {
             "caption": "How a user moves through `CA00` (administration menu) and where the conversation breaks",
-            "source": "flowchart LR\n    ADM[\"Admin menu `CA00` — map `COADM1A`\"] -->|ENTER with 1-4| CHK[\"Range check against `CDEMO-ADMIN-OPT-COUNT`\"]\n    CHK -->|valid| XFR[\"XCTL to the option's program\"]\n    CHK -->|out of range| ADM\n    XFR --> UL[\"`PGM-COUSR00C` `CU00`\"]\n    XFR --> UA[\"`PGM-COUSR01C` `CU01`\"]\n    XFR --> UU[\"`PGM-COUSR02C` `CU02`\"]\n    XFR --> UD[\"`PGM-COUSR03C` `CU03`\"]\n    ADM -->|PF3| SGN[\"`PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class ADM,CHK core\n    class XFR,UL,UA,UU,UD,SGN good"
+            "source": "flowchart LR\n    ADM[\"Admin menu `CA00` — map `COADM1A`\"] -->|ENTER with 1-4| CHK[\"Range check against `CDEMO-ADMIN-OPT-COUNT`\"]\n    CHK -->|valid| XFR[\"XCTL to the option's program\"]\n    CHK -->|out of range| ADM\n    XFR --> UL[\"program `PGM-COUSR00C` `CU00`\"]\n    XFR --> UA[\"program `PGM-COUSR01C` `CU01`\"]\n    XFR --> UU[\"program `PGM-COUSR02C` `CU02`\"]\n    XFR --> UD[\"program `PGM-COUSR03C` `CU03`\"]\n    ADM -->|PF3| SGN[\"program `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class ADM,CHK core\n    class XFR,UL,UA,UU,UD,SGN good"
           },
           "table": [
             {
@@ -307,7 +331,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Present the four user-administration functions** to an administrator and transfer control to the program bound to the option typed."
+              "detail": "**Present the four user-administration functions** to an administrator and transfer control to the program bound to the option typed (`app/cbl/COADM01C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -338,6 +362,10 @@
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COADM01C.cbl` and `app/bms/COADM01.bms`. [[ev|Inferred]] for the purpose's business framing — that the four options are user administration in full — which the option table and the programs it transfers to establish: the member's header comment says only `Admin Menu for Admin users` (`app/cbl/COADM01C.cbl:5`)."
+            },
+            {
               "_group": "`MAP-COADM01` — map `COADM1A` in mapset `COADM01`"
             },
             {
@@ -347,6 +375,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COADM01C` sends and receives mapset `COADM01` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COADM01C.cbl#SEND-MENU-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CA00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COADM01.bms`, the mapset from `DEFINE MAPSET(COADM01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COADM01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COADM01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -443,7 +479,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Show one account and the customer who holds it** on a single screen: account id, active status, open, expiration and reissue dates, credit and cash-credit limits, current balance, current-cycle credit and debit, ZIP, account group, and the holder's name, address, telephone numbers, date of birth, SSN, government id, EFT account and FICO score."
+              "detail": "**Show one account and the customer who holds it** on a single screen: account id, active status, open, expiration and reissue dates, credit and cash-credit limits, current balance, current-cycle credit and debit, ZIP, account group, and the holder's name, address, telephone numbers, date of birth, SSN, government id, EFT account and FICO score (`app/cbl/COACTVWC.cbl#0000-MAIN`)."
             },
             {
               "element": "Inputs",
@@ -451,15 +487,15 @@
             },
             {
               "element": "Outputs",
-              "detail": "The account record read from `ACCTDAT` and the holder record read from `CUSTDAT` mapped onto 37 named screen fields; an information line in `INFOMSG` and an error line in `ERRMSG`; the header carries `CAVW`, `COACTVWC`, date and time."
+              "detail": "The account record read from `ACCTDAT` and the holder record read from `CUSTDAT` mapped onto 37 named screen fields; an information line in `INFOMSG` and an error line in `ERRMSG`; the header carries `CAVW`, `COACTVWC`, date and time (`app/cbl/COACTVWC.cbl#1400-SEND-SCREEN`, line 583)."
             },
             {
               "element": "Files accessed",
-              "detail": "`CXACAIX:read` — `EXEC CICS READ DATASET(LIT-CARDXREFNAME-ACCT-PATH)` in `app/cbl/COACTVWC.cbl#9200-GETCARDXREF-BYACCT` (line 727), the literal set to `CXACAIX` at `app/cbl/COACTVWC.cbl#LIT-CARDXREFNAME-ACCT-PATH` (line 193) and used to find the card that ties the account to its customer. `ACCTDAT:read` — `EXEC CICS READ DATASET(LIT-ACCTFILENAME)` in `app/cbl/COACTVWC.cbl#9300-GETACCTDATA-BYACCT` (line 776), literal `ACCTDAT` at line 185. `CUSTDAT:read` — `EXEC CICS READ DATASET(LIT-CUSTFILENAME)` in `app/cbl/COACTVWC.cbl#9400-GETCUSTDATA-BYCUST` (line 826), literal `CUSTDAT` at line 189."
+              "detail": "`CXACAIX:read` — store `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` — `EXEC CICS READ DATASET(LIT-CARDXREFNAME-ACCT-PATH)` in `app/cbl/COACTVWC.cbl#9200-GETCARDXREF-BYACCT` (line 727), the literal set to `CXACAIX` at `app/cbl/COACTVWC.cbl#LIT-CARDXREFNAME-ACCT-PATH` (line 193) and used to find the card that ties the account to its customer. `ACCTDAT:read` — store `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` — `EXEC CICS READ DATASET(LIT-ACCTFILENAME)` in `app/cbl/COACTVWC.cbl#9300-GETACCTDATA-BYACCT` (line 776), literal `ACCTDAT` at line 185. `CUSTDAT:read` — store `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` — `EXEC CICS READ DATASET(LIT-CUSTFILENAME)` in `app/cbl/COACTVWC.cbl#9400-GETCUSTDATA-BYCUST` (line 826), literal `CUSTDAT` at line 189."
             },
             {
               "element": "Copybooks",
-              "detail": "`CPY-COCOM01Y`, `CPY-COACTVW` (symbolic map `CACTVWAI`/`CACTVWAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, the record copybooks `CPY-CVACT01Y`, `CPY-CVACT02Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COACTVWC.cbl#CVCUS01Y`)."
+              "detail": "`CPY-COCOM01Y`, `CPY-COACTVW` (symbolic map `CACTVWAI`/`CACTVWAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY` (the AID byte to `CCARD-AID-*` paragraph, copied at line 913), the record copybooks `CPY-CVACT01Y`, `CPY-CVACT02Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COACTVWC.cbl#CVCUS01Y`)."
             },
             {
               "element": "Calls",
@@ -474,6 +510,10 @@
               "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COACTVWC.cbl` and `app/bms/COACTVW.bms`. [[ev|Inferred]] for the purpose's business framing — that the customer record read from `CUSTDAT` is the holder of the account shown, a link the account id both reads carry and no comment states — the member's header comment says only `Accept and process Account View request` (`app/cbl/COACTVWC.cbl:4`)."
+            },
+            {
               "_group": "`MAP-COACTVW` — map `CACTVWA` in mapset `COACTVW`"
             },
             {
@@ -483,6 +523,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COACTVWC` sends and receives mapset `COACTVW` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COACTVWC.cbl#LIT-THISMAPSET`, line 147, and `#LIT-THISMAP`, line 149), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAVW`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COACTVW.bms`, the mapset from `DEFINE MAPSET(COACTVW)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COACTVW)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COACTVWC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -647,7 +695,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Change one account and its cardholder**: show the account and customer records with the fields a service call may alter opened for input, validate every accepted field, and write the amended account record back to `ACCTDAT` and the amended cardholder back to `CUSTDAT` in one update step."
+              "detail": "**Change one account and its cardholder**: show the account and customer records with the fields a service call may alter opened for input, validate every accepted field, and write the amended account record back to `ACCTDAT` and the amended cardholder back to `CUSTDAT` in one update step (`app/cbl/COACTUPC.cbl#0000-MAIN`)."
             },
             {
               "element": "Inputs",
@@ -655,15 +703,15 @@
             },
             {
               "element": "Outputs",
-              "detail": "The account and cardholder records laid out on 54 named screen fields with an information line that walks the user through fetch, change, validation and commit (`Looks Good.... so far`, `Changes validated.Press F5 to save`, `Changes committed to database`), and the amended rows written back to both master files."
+              "detail": "The account and cardholder records laid out on 54 named screen fields with an information line that walks the user through fetch, change, validation and commit (`Looks Good.... so far`, `Changes validated.Press F5 to save`, `Changes committed to database`), and the amended rows written back to both master files (`app/cbl/COACTUPC.cbl#3400-SEND-SCREEN`, line 3594; `app/cbl/COACTUPC.cbl#9600-WRITE-PROCESSING`, line 4065)."
             },
             {
               "element": "Files accessed",
-              "detail": "`CXACAIX:read` — `app/cbl/COACTUPC.cbl#9200-GETCARDXREF-BYACCT` (line 3654), literal `CXACAIX` at line 582. `ACCTDAT:read` — `app/cbl/COACTUPC.cbl#9300-GETACCTDATA-BYACCT` (line 3703), literal `ACCTDAT` at line 574. `CUSTDAT:read` — `app/cbl/COACTUPC.cbl#9400-GETCUSTDATA-BYCUST` (line 3753), literal `CUSTDAT` at line 576. `ACCTDAT:update` — `EXEC CICS READ FILE(LIT-ACCTFILENAME) UPDATE` at `app/cbl/COACTUPC.cbl#9600-WRITE-PROCESSING` (line 3894) followed by `EXEC CICS REWRITE` at line 4065. `CUSTDAT:update` — `EXEC CICS READ FILE(LIT-CUSTFILENAME) UPDATE` at line 3921 followed by `EXEC CICS REWRITE` at line 4085, in the same paragraph, so **both files are locked and written inside one update step**."
+              "detail": "`CXACAIX:read` — store `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` — `app/cbl/COACTUPC.cbl#9200-GETCARDXREF-BYACCT` (line 3654), literal `CXACAIX` at line 582. `ACCTDAT:read` — store `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` — `app/cbl/COACTUPC.cbl#9300-GETACCTDATA-BYACCT` (line 3703), literal `ACCTDAT` at line 574. `CUSTDAT:read` — store `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` — `app/cbl/COACTUPC.cbl#9400-GETCUSTDATA-BYCUST` (line 3753), literal `CUSTDAT` at line 576. `ACCTDAT:update` — store `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` — `EXEC CICS READ FILE(LIT-ACCTFILENAME) UPDATE` at `app/cbl/COACTUPC.cbl#9600-WRITE-PROCESSING` (line 3894) followed by `EXEC CICS REWRITE` at line 4065. `CUSTDAT:update` — store `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` — `EXEC CICS READ FILE(LIT-CUSTFILENAME) UPDATE` at line 3921 followed by `EXEC CICS REWRITE` at line 4085, in the same paragraph, so **both files are locked and written inside one update step**."
             },
             {
               "element": "Copybooks",
-              "detail": "`CPY-COCOM01Y`, `CPY-COACTUP` (symbolic map `CACTUPAI`/`CACTUPAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CVCRD01Y`, `CPY-CSLKPCDY` (the edit-pattern member used by the field validators), the record copybooks `CPY-CVACT01Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COACTUPC.cbl#CVCUS01Y`)."
+              "detail": "`CPY-COCOM01Y`, `CPY-COACTUP` (symbolic map `CACTUPAI`/`CACTUPAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CVCRD01Y`, `CPY-CSLKPCDY` (the edit-pattern member used by the field validators), `CPY-CSSETATY` (the screen-field error marking snippet, copied 39 times with `REPLACING` from line 3208), `CPY-CSUTLDPY` (the date-editing paragraphs, line 4232) together with the working storage they work on, `CPY-CSUTLDWY` (line 166), `CPY-CSSTRPFY` (the AID byte to `CCARD-AID-*` paragraph, line 4199), the record copybooks `CPY-CVACT01Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COACTUPC.cbl#CVCUS01Y`)."
             },
             {
               "element": "Calls",
@@ -678,6 +726,10 @@
               "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COACTUPC.cbl` and `app/bms/COACTUP.bms`. [[ev|Inferred]] for the purpose's business framing — that the editable field set is what a service call may alter and that the two rewrites commit as one change — the member's header comment says only `Accept and process ACCOUNT UPDATE` (`app/cbl/COACTUPC.cbl:4`)."
+            },
+            {
               "_group": "`MAP-COACTUP` — map `CACTUPA` in mapset `COACTUP`"
             },
             {
@@ -687,6 +739,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COACTUPC` sends and receives mapset `COACTUP` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COACTUPC.cbl#LIT-THISMAPSET`, line 537, and `#LIT-THISMAP`, line 539), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAUP`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COACTUP.bms`, the mapset from `DEFINE MAPSET(COACTUP)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COACTUP)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COACTUPC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -910,7 +970,7 @@
           "title": "`CCLI` credit card list — `TXN-CCLI`, program `PGM-COCRDLIC`, mapset `MAP-COCRDLI`",
           "diagram": {
             "caption": "How a user moves through `CCLI` (credit card list) and where the conversation breaks",
-            "source": "flowchart LR\n    CL[\"Card list `CCLI` — map `CCRDLIA`\"] -->|account, card, or neither| ED[\"Edit the filters\"]\n    ED -->|valid| BR[\"Browse `CARDDAT`, seven rows\"]\n    BR --> SH[\"Show the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`S` beside a row| D[\"`PGM-COCRDSLC` `CCDL`\"]\n    SH -->|`U` beside a row| U[\"`PGM-COCRDUPC` `CCUP`\"]\n    ED -->|bad filter| CL\n    SH -->|PF3| BK[\"XCTL to the menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class CL,ED,SH core\n    class BR store\n    class D,U,BK good"
+            "source": "flowchart LR\n    CL[\"Card list `CCLI` — map `CCRDLIA`\"] -->|account, card, or neither| ED[\"Edit the filters\"]\n    ED -->|valid| BR[\"Browse `CARDDAT`, seven rows\"]\n    BR --> SH[\"Show the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`S` beside a row| D[\"program `PGM-COCRDSLC` `CCDL`\"]\n    SH -->|`U` beside a row| U[\"program `PGM-COCRDUPC` `CCUP`\"]\n    ED -->|bad filter| CL\n    SH -->|PF3| BK[\"XCTL to the menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class CL,ED,SH core\n    class BR store\n    class D,U,BK good"
           },
           "table": [
             {
@@ -919,7 +979,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**List the credit cards that belong to an account**, seven to a page with forward and backward paging, and let the user mark one row for viewing or for update."
+              "detail": "**List the credit cards that belong to an account**, seven to a page with forward and backward paging, and let the user mark one row for viewing or for update (`app/cbl/COCRDLIC.cbl#0000-MAIN`)."
             },
             {
               "element": "Inputs",
@@ -927,19 +987,19 @@
             },
             {
               "element": "Outputs",
-              "detail": "Up to seven rows of account number, card number and card status in `ACCTNO1` to `CRDSTS7`, a page number in `PAGENO`, an information line `TYPE S FOR DETAIL, U TO UPDATE ANY RECORD` and an error line in `ERRMSG`."
+              "detail": "Up to seven rows of account number, card number and card status in `ACCTNO1` to `CRDSTS7`, a page number in `PAGENO`, an information line `TYPE S FOR DETAIL, U TO UPDATE ANY RECORD` and an error line in `ERRMSG` (`app/cbl/COCRDLIC.cbl#1500-SEND-SCREEN`, line 939)."
             },
             {
               "element": "Files accessed",
-              "detail": "`CARDDAT:read` — the card master is browsed: `EXEC CICS STARTBR DATASET(LIT-CARD-FILE)` at `app/cbl/COCRDLIC.cbl#9000-READ-FORWARD` (line 1129), `READNEXT` at lines 1146 and 1197, `ENDBR` at line 1258, then `STARTBR` again at 1273 with `READPREV` at 1294 and 1322 and `ENDBR` at 1375. The literal is `CARDDAT` (`app/cbl/COCRDLIC.cbl#LIT-CARD-FILE`, line 214). A second literal, `LIT-CARD-FILE-ACCT-PATH` set to `CARDAIX` at line 217, is declared but **no verb in the program uses it**, so the account alternate index is not read here."
+              "detail": "`CARDDAT:read` — store `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` — the card master is browsed: `EXEC CICS STARTBR DATASET(LIT-CARD-FILE)` at `app/cbl/COCRDLIC.cbl#9000-READ-FORWARD` (line 1129), `READNEXT` at lines 1146 and 1197, `ENDBR` at line 1258, then `STARTBR` again at 1273 with `READPREV` at 1294 and 1322 and `ENDBR` at 1375. The literal is `CARDDAT` (`app/cbl/COCRDLIC.cbl#LIT-CARD-FILE`, line 214). A second literal, `LIT-CARD-FILE-ACCT-PATH` set to `CARDAIX` at line 217, is declared but **no verb in the program uses it**, so the account alternate index is not read here."
             },
             {
               "element": "Copybooks",
-              "detail": "`CPY-COCOM01Y`, `CPY-COCRDLI` (symbolic map `CCRDLIAI`/`CCRDLIAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, the record copybooks `CPY-CVACT02Y` and `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDLIC.cbl#CVACT02Y`)."
+              "detail": "`CPY-COCOM01Y`, `CPY-COCRDLI` (symbolic map `CCRDLIAI`/`CCRDLIAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY` (the AID byte to `CCARD-AID-*` paragraph, line 1416), the record copybooks `CPY-CVACT02Y` and `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDLIC.cbl#CVACT02Y`)."
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CCARD-NEXT-PROG)` in `app/cbl/COCRDLIC.cbl#9000-READ-FORWARD` (lines 538 and 566): the selected row goes to `COCRDSLC` for `S` and to `COCRDUPC` for `U` (`LIT-CARDDTLPGM` and `LIT-CARDUPDPGM`); the menu is reached by the same `XCTL` with `LIT-MENUPGM` at line 402."
+              "detail": "`EXEC CICS XCTL PROGRAM(CCARD-NEXT-PROG)` in `app/cbl/COCRDLIC.cbl#0000-MAIN` (lines 538 and 566): the selected row goes to `COCRDSLC` for `S` and to `COCRDUPC` for `U` (`LIT-CARDDTLPGM` and `LIT-CARDUPDPGM`); the menu is reached by the same `XCTL` with `LIT-MENUPGM` at line 402 in the same paragraph."
             },
             {
               "element": "Error paths",
@@ -948,6 +1008,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COCRDLIC.cbl` and `app/bms/COCRDLI.bms`. [[ev|Inferred]] for the purpose's business framing — that the action code `S` hands the selected row to the detail screen and `U` to the update screen — which the input edit and the two transfer targets carry: the member's header comment stops at the words `List Credit Cards` with its administrator and account cases (`app/cbl/COCRDLIC.cbl:4-7`)."
             },
             {
               "_group": "`MAP-COCRDLI` — map `CCRDLIA` in mapset `COCRDLI`"
@@ -959,6 +1023,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COCRDLIC` sends and receives mapset `COCRDLI` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COCRDLIC.cbl#LIT-THISMAPSET`, line 183, and `#LIT-THISMAP`, line 185), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCLI`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDLI.bms`, the mapset from `DEFINE MAPSET(COCRDLI)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDLI)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDLIC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -1155,7 +1227,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Show one credit card in full** — card number, account, CVV, embossed name, expiration date and active status — whether the user arrived from the card list or typed the account and card numbers here."
+              "detail": "**Show one credit card in full** — card number, account, CVV, embossed name, expiration date and active status — whether the user arrived from the card list or typed the account and card numbers here (`app/cbl/COCRDSLC.cbl#0000-MAIN`)."
             },
             {
               "element": "Inputs",
@@ -1163,15 +1235,15 @@
             },
             {
               "element": "Outputs",
-              "detail": "The card fields on 15 named screen fields, an information line and an error line in `ERRMSG`, and the header lines for `CCDL` and `COCRDSLC`."
+              "detail": "The card fields on 15 named screen fields, an information line and an error line in `ERRMSG`, and the header lines for `CCDL` and `COCRDSLC` (`app/cbl/COCRDSLC.cbl#1400-SEND-SCREEN`, line 569)."
             },
             {
               "element": "Files accessed",
-              "detail": "`CARDDAT:read` — `EXEC CICS READ FILE(LIT-CARDFILENAME)` in `app/cbl/COCRDSLC.cbl#9100-GETCARD-BYACCTCARD` (line 742), literal `CARDDAT` at line 188. `CARDAIX:read` — `EXEC CICS READ FILE(LIT-CARDFILENAME-ACCT-PATH)` in `app/cbl/COCRDSLC.cbl#9150-GETCARD-BYACCT` (line 783), the alternate index over the account key, literal `CARDAIX` at line 190, read when the card number was not supplied."
+              "detail": "`CARDDAT:read` — store `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` — `EXEC CICS READ FILE(LIT-CARDFILENAME)` in `app/cbl/COCRDSLC.cbl#9100-GETCARD-BYACCTCARD` (line 742), literal `CARDDAT` at line 188. `CARDAIX:read` — store `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` — `EXEC CICS READ FILE(LIT-CARDFILENAME-ACCT-PATH)` in `app/cbl/COCRDSLC.cbl#9150-GETCARD-BYACCT` (line 783), the alternate index over the account key, literal `CARDAIX` at line 190, read when the card number was not supplied."
             },
             {
               "element": "Copybooks",
-              "detail": "`CPY-COCOM01Y`, `CPY-COCRDSL` (symbolic map `CCRDSLAI`/`CCRDSLAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, the record copybooks `CPY-CVACT02Y` and `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDSLC.cbl#CVCUS01Y`)."
+              "detail": "`CPY-COCOM01Y`, `CPY-COCRDSL` (symbolic map `CCRDSLAI`/`CCRDSLAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY` (the AID byte to `CCARD-AID-*` paragraph, line 855), the record copybooks `CPY-CVACT02Y` and `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDSLC.cbl#CVCUS01Y`)."
             },
             {
               "element": "Calls",
@@ -1186,6 +1258,10 @@
               "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COCRDSLC.cbl` and `app/bms/COCRDSL.bms`. [[ev|Inferred]] for the purpose's business framing — that the screen is the detail view the card list hands a selected row to — which the `COMMAREA` fields it accepts establish: the member's header comment says only `Accept and process credit card detail request` (`app/cbl/COCRDSLC.cbl:4`)."
+            },
+            {
               "_group": "`MAP-COCRDSL` — map `CCRDSLA` in mapset `COCRDSL`"
             },
             {
@@ -1195,6 +1271,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COCRDSLC` sends and receives mapset `COCRDSL` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COCRDSLC.cbl#LIT-THISMAPSET`, line 167, and `#LIT-THISMAP`, line 169), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCDL`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDSL.bms`, the mapset from `DEFINE MAPSET(COCRDSL)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDSL)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDSLC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -1271,7 +1355,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Change the mutable fields of one card** — embossed name, active status, expiration month and year — and write the card record back, which is how a lost or stolen card is blocked."
+              "detail": "**Change the mutable fields of one card** — embossed name, active status, expiration month and year — and write the card record back, which is how a lost or stolen card is blocked (`app/cbl/COCRDUPC.cbl#0000-MAIN`)."
             },
             {
               "element": "Inputs",
@@ -1279,15 +1363,15 @@
             },
             {
               "element": "Outputs",
-              "detail": "The card on 17 named screen fields with a message that walks the user from fetch to commit (`Details of selected card shown above`, `Changes validated.Press F5 to save`, `Changes committed to database`), and the amended card record written back to the card master. **The account the card belongs to is carried into the rewrite from the record being updated and is not editable here.**"
+              "detail": "The card on 17 named screen fields with a message that walks the user from fetch to commit (`Details of selected card shown above`, `Changes validated.Press F5 to save`, `Changes committed to database`), and the amended card record written back to the card master. **The account the card belongs to is carried into the rewrite from the record being updated and is not editable here.** (`app/cbl/COCRDUPC.cbl#3400-SEND-SCREEN`, line 1329; `app/cbl/COCRDUPC.cbl#9200-WRITE-PROCESSING`, line 1477)."
             },
             {
               "element": "Files accessed",
-              "detail": "`CARDDAT:read` — `EXEC CICS READ FILE(LIT-CARDFILENAME)` in `app/cbl/COCRDUPC.cbl#9100-GETCARD-BYACCTCARD` (line 1382), literal `CARDDAT` at line 252. `CARDDAT:update` — `EXEC CICS READ FILE(LIT-CARDFILENAME) UPDATE` at line 1427 followed by `EXEC CICS REWRITE FILE(LIT-CARDFILENAME)` at line 1477 in the same paragraph `app/cbl/COCRDUPC.cbl#9200-WRITE-PROCESSING`."
+              "detail": "`CARDDAT:read` — store `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` — `EXEC CICS READ FILE(LIT-CARDFILENAME)` in `app/cbl/COCRDUPC.cbl#9100-GETCARD-BYACCTCARD` (line 1382), literal `CARDDAT` at line 252. `CARDDAT:update` — store `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` — `EXEC CICS READ FILE(LIT-CARDFILENAME) UPDATE` at line 1427 followed by `EXEC CICS REWRITE FILE(LIT-CARDFILENAME)` at line 1477 in the same paragraph `app/cbl/COCRDUPC.cbl#9200-WRITE-PROCESSING`."
             },
             {
               "element": "Copybooks",
-              "detail": "`CPY-COCOM01Y`, `CPY-COCRDUP` (symbolic map `CCRDUPAI`/`CCRDUPAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, the record copybooks `CPY-CVACT02Y` and `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDUPC.cbl#CVCUS01Y`)."
+              "detail": "`CPY-COCOM01Y`, `CPY-COCRDUP` (symbolic map `CCRDUPAI`/`CCRDUPAO`), `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY` (the AID byte to `CCARD-AID-*` paragraph, line 1528), the record copybooks `CPY-CVACT02Y` and `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDUPC.cbl#CVCUS01Y`)."
             },
             {
               "element": "Calls",
@@ -1302,6 +1386,10 @@
               "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COCRDUPC.cbl` and `app/bms/COCRDUP.bms`. [[ev|Inferred]] for the purpose's business framing — that changing status and expiry here is how a lost or stolen card is blocked — and the header comment is no evidence for this purpose at all: it calls the program a `credit card detail request` (`app/cbl/COCRDUPC.cbl:4`) while the `READ` with the `UPDATE` option and the `REWRITE` above are what make it an update screen."
+            },
+            {
               "_group": "`MAP-COCRDUP` — map `CCRDUPA` in mapset `COCRDUP`"
             },
             {
@@ -1311,6 +1399,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COCRDUPC` sends and receives mapset `COCRDUP` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COCRDUPC.cbl#LIT-THISMAPSET`, line 223, and `#LIT-THISMAP`, line 225), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCUP`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDUP.bms`, the mapset from `DEFINE MAPSET(COCRDUP)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDUP)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDUPC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -1386,7 +1482,7 @@
           "title": "`CT00` transaction list — `TXN-CT00`, program `PGM-COTRN00C`, mapset `MAP-COTRN00`",
           "diagram": {
             "caption": "How a user moves through `CT00` (transaction list) and where the conversation breaks",
-            "source": "flowchart LR\n    TL[\"Transaction list `CT00` — map `COTRN0A`\"] -->|card number| BR[\"Browse `TRANSACT` by card and processed date\"]\n    BR --> SH[\"Ten rows on the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`S` beside a row| TV[\"`PGM-COTRN01C` `CT01`\"]\n    BR -->|end of file| SH\n    SH -->|PF3| BK[\"XCTL back to the calling program\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class TL,SH core\n    class BR store\n    class TV,BK good"
+            "source": "flowchart LR\n    TL[\"Transaction list `CT00` — map `COTRN0A`\"] -->|card number| BR[\"Browse `TRANSACT` by card and processed date\"]\n    BR --> SH[\"Ten rows on the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`S` beside a row| TV[\"program `PGM-COTRN01C` `CT01`\"]\n    BR -->|end of file| SH\n    SH -->|PF3| BK[\"XCTL back to the calling program\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class TL,SH core\n    class BR store\n    class TV,BK good"
           },
           "table": [
             {
@@ -1395,7 +1491,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**List the transactions held in the transaction master**, ten to a page, positioned by the transaction id the user types and paged forward or backward from there, and let the user mark one row to see that transaction in full."
+              "detail": "**List the transactions held in the transaction master**, ten to a page, positioned by the transaction id the user types and paged forward or backward from there, and let the user mark one row to see that transaction in full (`app/cbl/COTRN00C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -1407,7 +1503,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`TRANSACT:read` — the transaction master is browsed: `EXEC CICS STARTBR DATASET(WS-TRANSACT-FILE)` at `app/cbl/COTRN00C.cbl#STARTBR-TRANSACT-FILE` (line 593), `READNEXT` at line 626, `READPREV` at line 660 and `ENDBR` at line 694. The name is resolved through `WS-TRANSACT-FILE PIC X(08) VALUE 'TRANSACT'` at `app/cbl/COTRN00C.cbl#WS-TRANSACT-FILE` (line 39)."
+              "detail": "`TRANSACT:read` — store `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` — the transaction master is browsed: `EXEC CICS STARTBR DATASET(WS-TRANSACT-FILE)` at `app/cbl/COTRN00C.cbl#STARTBR-TRANSACT-FILE` (line 593), `READNEXT` at line 626, `READPREV` at line 660 and `ENDBR` at line 694. The name is resolved through `WS-TRANSACT-FILE PIC X(08) VALUE 'TRANSACT'` at `app/cbl/COTRN00C.cbl#WS-TRANSACT-FILE` (line 39)."
             },
             {
               "element": "Copybooks",
@@ -1415,7 +1511,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` twice in `app/cbl/COTRN00C.cbl#MAIN-PARA`: to `COTRN01C` when a row is selected (line 188), and to the calling program or the menu otherwise (line 192)."
+              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` twice: in `PROCESS-ENTER-KEY` to `COTRN01C` when a row is selected (`app/cbl/COTRN00C.cbl#PROCESS-ENTER-KEY`, line 193), and in `RETURN-TO-PREV-SCREEN` to the calling program, defaulted to `COSGN00C` when none is named (`app/cbl/COTRN00C.cbl#RETURN-TO-PREV-SCREEN`, line 519)."
             },
             {
               "element": "Error paths",
@@ -1424,6 +1520,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COTRN00C.cbl` and `app/bms/COTRN00.bms`. [[ev|Inferred]] for the purpose's business framing — that the ten-row page is the work list a row is selected from for viewing — which the selection code and its transfer target carry: the member's header comment says only `List Transactions from TRANSACT file` (`app/cbl/COTRN00C.cbl:5`)."
             },
             {
               "_group": "`MAP-COTRN00` — map `COTRN0A` in mapset `COTRN00`"
@@ -1435,6 +1535,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COTRN00C` sends and receives mapset `COTRN00` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COTRN00C.cbl#SEND-TRNLST-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN00.bms`, the mapset from `DEFINE MAPSET(COTRN00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -1687,7 +1795,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Show every field of one transaction** — its 16-character id, type, category, source, description, amount, original and processed timestamps, the card number and the merchant's id, name, city and ZIP — so that a query about a charge is answered from the original record."
+              "detail": "**Show every field of one transaction** — its 16-character id, type, category, source, description, amount, original and processed timestamps, the card number and the merchant's id, name, city and ZIP — so that a query about a charge is answered from the original record (`app/cbl/COTRN01C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -1695,11 +1803,11 @@
             },
             {
               "element": "Outputs",
-              "detail": "The transaction laid out on 21 named screen fields, and an error line in `ERRMSG`; the header carries `CT01` and `COTRN01C`."
+              "detail": "The transaction laid out on 21 named screen fields, and an error line in `ERRMSG`; the header carries `CT01` and `COTRN01C` (`app/cbl/COTRN01C.cbl#SEND-TRNVIEW-SCREEN`, line 219)."
             },
             {
               "element": "Files accessed",
-              "detail": "`TRANSACT:read` — `EXEC CICS READ DATASET(WS-TRANSACT-FILE) ... UPDATE` in `app/cbl/COTRN01C.cbl#READ-TRANSACT-FILE` (line 269). **The read is issued with the `UPDATE` option although the program never rewrites or deletes the record**, so a display-only screen takes a record lock for the length of the task; nothing in the program releases it explicitly and the task ends at `EXEC CICS RETURN`."
+              "detail": "`TRANSACT:update` — store `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` — `EXEC CICS READ DATASET(WS-TRANSACT-FILE) ... UPDATE` in `app/cbl/COTRN01C.cbl#READ-TRANSACT-FILE` (line 269). **The read is issued with the `UPDATE` option although the program never rewrites or deletes the record**, so a display-only screen takes a record lock for the length of the task; nothing in the program releases it explicitly and the task ends at `EXEC CICS RETURN`."
             },
             {
               "element": "Copybooks",
@@ -1707,7 +1815,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COTRN01C.cbl#MAIN-PARA`: to `COTRN00C` when the user came from the list (line 126), and to `COMEN01C` or the sign-on screen otherwise (lines 117 and 95)."
+              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` once, in `RETURN-TO-PREV-SCREEN` (`app/cbl/COTRN01C.cbl#RETURN-TO-PREV-SCREEN`, line 206), to whichever target the key sets in `MAIN-PARA`: `COTRN00C` on `PF5` (`app/cbl/COTRN01C.cbl#MAIN-PARA`, line 126), the calling program or `COMEN01C` on `PF3` (lines 115-122), and `COSGN00C` on an entry with no `COMMAREA` (line 95)."
             },
             {
               "element": "Error paths",
@@ -1716,6 +1824,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COTRN01C.cbl` and `app/bms/COTRN01.bms`. [[ev|Inferred]] for the purpose's business framing — that a query about a charge is answered from the original record rather than from a summary — the member's header comment says only `View a Transaction from TRANSACT file` (`app/cbl/COTRN01C.cbl:5`)."
             },
             {
               "_group": "`MAP-COTRN01` — map `COTRN1A` in mapset `COTRN01`"
@@ -1727,6 +1839,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COTRN01C` sends and receives mapset `COTRN01` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COTRN01C.cbl#SEND-TRNVIEW-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT01`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN01.bms`, the mapset from `DEFINE MAPSET(COTRN01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -1827,7 +1947,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Capture a transaction by hand** when one arrives outside the daily feed: validate the card, type, category, source, amount, description, dates and merchant details, and write the transaction to the file the inquiry screens read."
+              "detail": "**Capture a transaction by hand** when one arrives outside the daily feed: validate the card, type, category, source, amount, description, dates and merchant details, and write the transaction to the file the inquiry screens read (`app/cbl/COTRN02C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -1839,7 +1959,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`CXACAIX:read` — `app/cbl/COTRN02C.cbl#READ-CXACAIX-FILE` (line 578), literal `CXACAIX` at line 42, to check the account exists. `CCXREF:read` — `app/cbl/COTRN02C.cbl#READ-CCXREF-FILE` (line 611), literal `CCXREF` at line 41, to check the card belongs to the account. `TRANSACT:read` — browse used to find the last record: `STARTBR` at line 644, `READPREV` at line 675 and `ENDBR` at line 704 in `app/cbl/COTRN02C.cbl#STARTBR-TRANSACT-FILE`, literal `TRANSACT` at line 39. `TRANSACT:write` — `EXEC CICS WRITE DATASET(WS-TRANSACT-FILE)` in `app/cbl/COTRN02C.cbl#WRITE-TRANSACT-FILE` (line 713)."
+              "detail": "`CXACAIX:read` — store `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` — `app/cbl/COTRN02C.cbl#READ-CXACAIX-FILE` (line 578), literal `CXACAIX` at line 42, to check the account exists. `CCXREF:read` — store `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` — `app/cbl/COTRN02C.cbl#READ-CCXREF-FILE` (line 611), literal `CCXREF` at line 41, to check the card belongs to the account. `TRANSACT:read` — store `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` — browse used to find the last record: `STARTBR` at line 644, `READPREV` at line 675 and `ENDBR` at line 704 in `app/cbl/COTRN02C.cbl#STARTBR-TRANSACT-FILE`, literal `TRANSACT` at line 39. `TRANSACT:write` — store `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` — `EXEC CICS WRITE DATASET(WS-TRANSACT-FILE)` in `app/cbl/COTRN02C.cbl#WRITE-TRANSACT-FILE` (line 713)."
             },
             {
               "element": "Copybooks",
@@ -1847,7 +1967,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`CALL 'CSUTLDTC'` twice, at `app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS` lines 393 and 413, to validate the original and processed dates through the shared date routine `PGM-CSUTLDTC`; `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` at line 508 returns to the calling program or the menu."
+              "detail": "`CALL 'CSUTLDTC'` twice, at `app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS` lines 393 and 413, to validate the original and processed dates through the shared date routine `PGM-CSUTLDTC`; `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COTRN02C.cbl#RETURN-TO-PREV-SCREEN` (line 509) returns to the calling program, defaulted to `COSGN00C` when none is named."
             },
             {
               "element": "Error paths",
@@ -1856,6 +1976,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COTRN02C.cbl` and `app/bms/COTRN02.bms`. [[ev|Inferred]] for the purpose's business framing — that a hand-captured transaction is one that arrived outside the daily feed — the member's header comment says only `Add a new Transaction to TRANSACT file` (`app/cbl/COTRN02C.cbl:5`)."
             },
             {
               "_group": "`MAP-COTRN02` — map `COTRN2A` in mapset `COTRN02`"
@@ -1867,6 +1991,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COTRN02C` sends and receives mapset `COTRN02` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COTRN02C.cbl#SEND-TRNADD-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT02`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN02.bms`, the mapset from `DEFINE MAPSET(COTRN02)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN02)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN02C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -1967,7 +2099,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Ask for the transaction detail report over a date range**: validate the range, confirm it, and submit the report job to run in batch so that the report is produced by the same program a scheduled run would use."
+              "detail": "**Ask for the transaction detail report over a date range**: validate the range, confirm it, and submit the report job to run in batch so that the report is produced by the same program a scheduled run would use (`app/cbl/CORPT00C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -1979,7 +2111,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "**No CICS file is read or written.** `WS-TRANSACT-FILE PIC X(08) VALUE 'TRANSACT'` is declared at `app/cbl/CORPT00C.cbl#WS-TRANSACT-FILE` (line 40) but no file verb in the program uses it. `JOBS` (transient data, outbound) — `EXEC CICS WRITEQ TD QUEUE('JOBS') LENGTH(LENGTH OF JCL-RECORD)` at `app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ` (line 517). The queue is defined as `DEFINE TDQUEUE(JOBS)` with `TYPEFILE(OUTPUT) RECORDSIZE(80) DDNAME(INREADER)` (`app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`, lines 499-503)."
+              "detail": "**No CICS file is read or written.** `WS-TRANSACT-FILE PIC X(08) VALUE 'TRANSACT'` is declared at `app/cbl/CORPT00C.cbl#WS-TRANSACT-FILE` (line 40) but no file verb in the program uses it. `JOBS:write` — the `JOBS` transient-data queue (outbound), up to 1,000 80-byte records, one per JCL line of the generator table declared `OCCURS 1000 TIMES PIC X(80)` at line 127, written by `EXEC CICS WRITEQ TD QUEUE('JOBS') LENGTH(LENGTH OF JCL-RECORD)` at `app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ` (line 517). The queue is defined as `DEFINE TDQUEUE(JOBS)` with `TYPEFILE(OUTPUT) RECORDSIZE(80) DDNAME(INREADER)` (`app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`, lines 499-503)."
             },
             {
               "element": "Copybooks",
@@ -1987,7 +2119,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`CALL 'CSUTLDTC'` twice at `app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY` (lines 392 and 412) to validate the start and end dates through `PGM-CSUTLDTC`; `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` at line 548 returns to the menu or the sign-on screen."
+              "detail": "`CALL 'CSUTLDTC'` twice at `app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY` (lines 392 and 412) to validate the start and end dates through `PGM-CSUTLDTC`; `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/CORPT00C.cbl#RETURN-TO-PREV-SCREEN` (line 549) returns to the calling program, defaulted to `COSGN00C` when none is named."
             },
             {
               "element": "Error paths",
@@ -1996,6 +2128,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Refactor]] — `WAVE-B2`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl` and `app/bms/CORPT00.bms`. [[ev|Inferred]] for the purpose's business framing — that the range the user asks for is reported by the same program a scheduled run uses — which the JCL the program builds establishes: the member's header comment says only `Print Transaction reports by submitting batch job from online using extra partition TDQ` (`app/cbl/CORPT00C.cbl:5-6`)."
             },
             {
               "_group": "`MAP-CORPT00` — map `CORPT0A` in mapset `CORPT00`"
@@ -2007,6 +2143,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-CORPT00C` sends and receives mapset `CORPT00` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/CORPT00C.cbl#SEND-TRNRPT-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B2`, with its transaction `TXN-CR00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/CORPT00.bms`, the mapset from `DEFINE MAPSET(CORPT00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(CORPT00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/CORPT00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -2091,7 +2235,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Pay an account balance in full** from the screen and record a transaction for the payment, so that the money taken and the spending it settles are read from the same history."
+              "detail": "**Pay an account balance in full** from the screen and record a transaction for the payment, so that the money taken and the spending it settles are read from the same history (`app/cbl/COBIL00C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -2103,7 +2247,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`ACCTDAT:update` — `EXEC CICS READ DATASET(WS-ACCTDAT-FILE) ... UPDATE` in `app/cbl/COBIL00C.cbl#READ-ACCTDAT-FILE` (line 345) followed by `EXEC CICS REWRITE` in `app/cbl/COBIL00C.cbl#UPDATE-ACCTDAT-FILE` (line 379); literal `ACCTDAT` at line 41. `CXACAIX:read` — `EXEC CICS READ DATASET(WS-CXACAIX-FILE)` in `app/cbl/COBIL00C.cbl#READ-CXACAIX-FILE` (line 410), literal `CXACAIX` at line 42, to find the card the payment transaction is keyed by. `TRANSACT:read` — `STARTBR` at line 443, `READPREV` at line 474 and `ENDBR` at line 503 in `app/cbl/COBIL00C.cbl#STARTBR-TRANSACT-FILE`, to find the highest transaction id already used; literal `TRANSACT` at line 40. `TRANSACT:write` — `EXEC CICS WRITE DATASET(WS-TRANSACT-FILE)` in `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE` (line 512), the payment itself."
+              "detail": "`ACCTDAT:update` — store `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` — `EXEC CICS READ DATASET(WS-ACCTDAT-FILE) ... UPDATE` in `app/cbl/COBIL00C.cbl#READ-ACCTDAT-FILE` (line 345) followed by `EXEC CICS REWRITE` in `app/cbl/COBIL00C.cbl#UPDATE-ACCTDAT-FILE` (line 379); literal `ACCTDAT` at line 41. `CXACAIX:read` — store `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` — `EXEC CICS READ DATASET(WS-CXACAIX-FILE)` in `app/cbl/COBIL00C.cbl#READ-CXACAIX-FILE` (line 410), literal `CXACAIX` at line 42, to find the card the payment transaction is keyed by. `TRANSACT:read` — store `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` — `STARTBR` at line 443, `READPREV` at line 474 and `ENDBR` at line 503 in `app/cbl/COBIL00C.cbl#STARTBR-TRANSACT-FILE`, to find the highest transaction id already used; literal `TRANSACT` at line 40. `TRANSACT:write` — store `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` — `EXEC CICS WRITE DATASET(WS-TRANSACT-FILE)` in `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE` (line 512), the payment itself."
             },
             {
               "element": "Copybooks",
@@ -2122,6 +2266,10 @@
               "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COBIL00C.cbl` and `app/bms/COBIL00.bms`. [[ev|Inferred]] for the purpose's business framing — that the money taken and the spending it settles are then read from one history — which the two writes in the single task establish: the member's header comment reads `Bill Payment - Pay account balance in full and a tractionsaction for the online bill payment` (`app/cbl/COBIL00C.cbl:5-6`, reproducing the member's own spelling)."
+            },
+            {
               "_group": "`MAP-COBIL00` — map `COBIL0A` in mapset `COBIL00`"
             },
             {
@@ -2131,6 +2279,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COBIL00C` sends and receives mapset `COBIL00` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COBIL00C.cbl#SEND-BILLPAY-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CB00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COBIL00.bms`, the mapset from `DEFINE MAPSET(COBIL00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COBIL00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COBIL00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -2178,7 +2334,7 @@
           "title": "`CU00` list users — `TXN-CU00`, program `PGM-COUSR00C`, mapset `MAP-COUSR00`",
           "diagram": {
             "caption": "How a user moves through `CU00` (list users) and where the conversation breaks",
-            "source": "flowchart LR\n    UL[\"User list `CU00` — map `COUSR0A`\"] -->|optional user id| BR[\"Browse `USRSEC`\"]\n    BR --> SH[\"Ten rows on the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`U` beside a row| UU[\"`PGM-COUSR02C` `CU02`\"]\n    SH -->|`D` beside a row| UD[\"`PGM-COUSR03C` `CU03`\"]\n    SH -->|PF3| BK[\"XCTL to the admin menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class UL,SH core\n    class BR store\n    class UU,UD,BK good"
+            "source": "flowchart LR\n    UL[\"User list `CU00` — map `COUSR0A`\"] -->|optional user id| BR[\"Browse `USRSEC`\"]\n    BR --> SH[\"Ten rows on the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`U` beside a row| UU[\"program `PGM-COUSR02C` `CU02`\"]\n    SH -->|`D` beside a row| UD[\"program `PGM-COUSR03C` `CU03`\"]\n    SH -->|PF3| BK[\"XCTL to the admin menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class UL,SH core\n    class BR store\n    class UU,UD,BK good"
           },
           "table": [
             {
@@ -2187,7 +2343,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**List the security records** so an administrator can see who can sign on, under which user id and with which user type, and can mark one row to update or to delete."
+              "detail": "**List the security records** so an administrator can see who can sign on, under which user id and with which user type, and can mark one row to update or to delete (`app/cbl/COUSR00C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -2199,7 +2355,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`USRSEC:read` — `STARTBR` at `app/cbl/COUSR00C.cbl#STARTBR-USER-SEC-FILE` (line 588), `READNEXT` at line 621, `READPREV` at line 655 and `ENDBR` at line 689, the name resolved through `WS-USRSEC-FILE PIC X(08) VALUE 'USRSEC '` at `app/cbl/COUSR00C.cbl#WS-USRSEC-FILE` (line 39)."
+              "detail": "`USRSEC:read` — store `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` — `STARTBR` at `app/cbl/COUSR00C.cbl#STARTBR-USER-SEC-FILE` (line 588), `READNEXT` at line 621, `READPREV` at line 655 and `ENDBR` at line 689, the name resolved through `WS-USRSEC-FILE PIC X(08) VALUE 'USRSEC  '` at `app/cbl/COUSR00C.cbl#WS-USRSEC-FILE` (line 39)."
             },
             {
               "element": "Copybooks",
@@ -2218,6 +2374,10 @@
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
             },
             {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR00C.cbl` and `app/bms/COUSR00.bms`. [[ev|Inferred]] for the purpose's business framing — that the screen is an administrator's view of who may sign on — the member's header comment says only `List all users from USRSEC file` (`app/cbl/COUSR00C.cbl:5`)."
+            },
+            {
               "_group": "`MAP-COUSR00` — map `COUSR0A` in mapset `COUSR00`"
             },
             {
@@ -2227,6 +2387,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COUSR00C` sends and receives mapset `COUSR00` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COUSR00C.cbl#SEND-USRLST-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR00.bms`, the mapset from `DEFINE MAPSET(COUSR00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -2479,7 +2647,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Add a security record** so a new clerk or administrator can sign on: user id, first name, last name, password and user type."
+              "detail": "**Add a security record** so a new clerk or administrator can sign on: user id, first name, last name, password and user type (`app/cbl/COUSR01C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -2491,7 +2659,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`USRSEC:write` — `EXEC CICS WRITE DATASET(WS-USRSEC-FILE)` in `app/cbl/COUSR01C.cbl#WRITE-USER-SEC-FILE` (line 240), the name resolved through `WS-USRSEC-FILE PIC X(08) VALUE 'USRSEC '` at `app/cbl/COUSR01C.cbl#WS-USRSEC-FILE` (line 39). The program reads nothing, so **a user id that already exists is caught by the write, not by a prior look-up**."
+              "detail": "`USRSEC:write` — store `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` — `EXEC CICS WRITE DATASET(WS-USRSEC-FILE)` in `app/cbl/COUSR01C.cbl#WRITE-USER-SEC-FILE` (line 240), the name resolved through `WS-USRSEC-FILE PIC X(08) VALUE 'USRSEC  '` at `app/cbl/COUSR01C.cbl#WS-USRSEC-FILE` (line 39). The program reads nothing, so **a user id that already exists is caught by the write, not by a prior look-up**."
             },
             {
               "element": "Copybooks",
@@ -2499,7 +2667,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` at `app/cbl/COUSR01C.cbl#PROCESS-ENTER-KEY` (line 175) back to the administration menu, and to `COSGN00C` when the `COMMAREA` is empty (`app/cbl/COUSR01C.cbl#RETURN-TO-PREV-SCREEN`)."
+              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR01C.cbl#RETURN-TO-PREV-SCREEN` (line 176) back to the administration menu, and to `COSGN00C` when the `COMMAREA` is empty (the default `MOVE 'COSGN00C'` at line 168 in the same paragraph)."
             },
             {
               "element": "Error paths",
@@ -2508,6 +2676,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR01C.cbl` and `app/bms/COUSR01.bms`. [[ev|Inferred]] for the purpose's business framing — that a new clerk or administrator signs on with the record added here — the member's header comment says only `Add a new Regular/Admin user to USRSEC file` (`app/cbl/COUSR01C.cbl:5`)."
             },
             {
               "_group": "`MAP-COUSR01` — map `COUSR1A` in mapset `COUSR01`"
@@ -2519,6 +2691,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COUSR01C` sends and receives mapset `COUSR01` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COUSR01C.cbl#SEND-USRADD-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU01`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR01.bms`, the mapset from `DEFINE MAPSET(COUSR01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -2583,7 +2763,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Change a user's record** — first name, last name, password or user type — which is how a password is reset and how a user is promoted to administrator or demoted."
+              "detail": "**Change a user's record** — first name, last name, password or user type — which is how a password is reset and how a user is promoted to administrator or demoted (`app/cbl/COUSR02C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -2595,7 +2775,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`USRSEC:read` — `EXEC CICS READ DATASET(WS-USRSEC-FILE) ... UPDATE` in `app/cbl/COUSR02C.cbl#READ-USER-SEC-FILE` (line 322), name resolved at `app/cbl/COUSR02C.cbl#WS-USRSEC-FILE` (line 39). `USRSEC:update` — `EXEC CICS REWRITE DATASET(WS-USRSEC-FILE)` in `app/cbl/COUSR02C.cbl#UPDATE-USER-SEC-FILE` (line 360)."
+              "detail": "`USRSEC:update` — store `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` — `EXEC CICS READ DATASET(WS-USRSEC-FILE) ... UPDATE` in `app/cbl/COUSR02C.cbl#READ-USER-SEC-FILE` (line 322), name resolved at `app/cbl/COUSR02C.cbl#WS-USRSEC-FILE` (line 39), followed by the `EXEC CICS REWRITE DATASET(WS-USRSEC-FILE)` that writes the changed record back, in `app/cbl/COUSR02C.cbl#UPDATE-USER-SEC-FILE` (line 360)."
             },
             {
               "element": "Copybooks",
@@ -2603,7 +2783,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR02C.cbl#PROCESS-ENTER-KEY` (line 258) back to the administration menu, and to `COSGN00C` when the `COMMAREA` is empty."
+              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR02C.cbl#RETURN-TO-PREV-SCREEN` (line 259) back to the administration menu, and to `COSGN00C` when the `COMMAREA` is empty (the default `MOVE 'COSGN00C'` at line 253 in the same paragraph)."
             },
             {
               "element": "Error paths",
@@ -2612,6 +2792,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR02C.cbl` and `app/bms/COUSR02.bms`. [[ev|Inferred]] for the purpose's business framing — that this is how a password is reset and a user promoted or demoted — the member's header comment says only `Update a user in USRSEC file` (`app/cbl/COUSR02C.cbl:5`)."
             },
             {
               "_group": "`MAP-COUSR02` — map `COUSR2A` in mapset `COUSR02`"
@@ -2623,6 +2807,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COUSR02C` sends and receives mapset `COUSR02` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COUSR02C.cbl#SEND-USRUPD-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU02`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR02.bms`, the mapset from `DEFINE MAPSET(COUSR02)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR02)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR02C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -2687,7 +2879,7 @@
             },
             {
               "element": "Purpose",
-              "detail": "**Remove a security record** so that a leaver cannot sign on any more: read the user, show who it is, confirm, and delete the record."
+              "detail": "**Remove a security record** so that a leaver cannot sign on any more: read the user, show who it is, confirm, and delete the record (`app/cbl/COUSR03C.cbl#MAIN-PARA`)."
             },
             {
               "element": "Inputs",
@@ -2699,7 +2891,7 @@
             },
             {
               "element": "Files accessed",
-              "detail": "`USRSEC:read` — `EXEC CICS READ DATASET(WS-USRSEC-FILE) ... UPDATE` in `app/cbl/COUSR03C.cbl#READ-USER-SEC-FILE` (line 269), name resolved at `app/cbl/COUSR03C.cbl#WS-USRSEC-FILE` (line 39). `USRSEC:update` — `EXEC CICS DELETE DATASET(WS-USRSEC-FILE)` in `app/cbl/COUSR03C.cbl#DELETE-USER-SEC-FILE` (line 307). **Nothing prevents an administrator from deleting the record they are signed on with**, because the program never compares the id being deleted with `CDEMO-USER-ID`."
+              "detail": "`USRSEC:update` — store `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` — `EXEC CICS READ DATASET(WS-USRSEC-FILE) ... UPDATE` in `app/cbl/COUSR03C.cbl#READ-USER-SEC-FILE` (line 269), name resolved at `app/cbl/COUSR03C.cbl#WS-USRSEC-FILE` (line 39), followed by the `EXEC CICS DELETE DATASET(WS-USRSEC-FILE)` that removes the record, in `app/cbl/COUSR03C.cbl#DELETE-USER-SEC-FILE` (line 307). **Nothing prevents an administrator from deleting the record they are signed on with**, because the program never compares the id being deleted with `CDEMO-USER-ID`."
             },
             {
               "element": "Copybooks",
@@ -2707,7 +2899,7 @@
             },
             {
               "element": "Calls",
-              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR03C.cbl#PROCESS-ENTER-KEY` (line 205) back to the administration menu, and to `COSGN00C` when the `COMMAREA` is empty."
+              "detail": "`EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` in `app/cbl/COUSR03C.cbl#RETURN-TO-PREV-SCREEN` (line 206) back to the administration menu, and to `COSGN00C` when the `COMMAREA` is empty (the default `MOVE 'COSGN00C'` at line 200 in the same paragraph)."
             },
             {
               "element": "Error paths",
@@ -2716,6 +2908,10 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the `DEFINE` statements, the `EXEC CICS` verbs, the `DFHMDF` fields and the `COPY` members above, read from `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR03C.cbl` and `app/bms/COUSR03.bms`. [[ev|Inferred]] for the purpose's business framing — that a leaver cannot sign on once the record is gone — the member's header comment says only `Delete a user from USRSEC file` (`app/cbl/COUSR03C.cbl:5`)."
             },
             {
               "_group": "`MAP-COUSR03` — map `COUSR3A` in mapset `COUSR03`"
@@ -2727,6 +2923,14 @@
             {
               "element": "Sending program",
               "detail": "`PGM-COUSR03C` sends and receives mapset `COUSR03` with `EXEC CICS SEND MAP` and `EXEC CICS RECEIVE MAP` (`app/cbl/COUSR03C.cbl#SEND-USRDEL-SCREEN`), and is the only program that uses the map."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU03`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR03.bms`, the mapset from `DEFINE MAPSET(COUSR03)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR03)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR03C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
             },
             {
               "element": "TRNNAME",
@@ -2778,7 +2982,7 @@
           "title": "`CDV1` developer transaction 1 — `TXN-CDV1`, program `COCRDSEC` with no source member in `app/cbl`",
           "diagram": {
             "caption": "How a user moves through `CDV1` (developer transaction 1) and where the conversation breaks",
-            "source": "flowchart LR\n    T[\"`DEFINE TRANSACTION(CDV1)` — DEVELOPER TRANSACTION - 1\"] --> P[\"`DEFINE PROGRAM(COCRDSEC)` — CREDIT CARD SEARCH\"]\n    P --> X[\"No member `COCRDSEC` exists in `app/cbl`\"]\n    X --> Y[\"Inputs, outputs, files and error paths cannot be established\"]\n    Z[\"The card-search program that does exist is `COCRDSLC`, bound to `TXN-CCDL`\"] --> X\n    classDef crit fill:#fee2e2,stroke:#dc2626,color:#0f172a\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class T,P core\n    class X,Y crit\n    class Z gray"
+            "source": "flowchart LR\n    T[\"CSD statement `DEFINE TRANSACTION(CDV1)` — DEVELOPER TRANSACTION - 1\"] --> P[\"CSD statement `DEFINE PROGRAM(COCRDSEC)` — CREDIT CARD SEARCH\"]\n    P --> X[\"No member `COCRDSEC` exists in `app/cbl`\"]\n    X --> Y[\"Inputs, outputs, files and error paths cannot be established\"]\n    Z[\"The card-search program that does exist is `COCRDSLC`, bound to `TXN-CCDL`\"] --> X\n    classDef crit fill:#fee2e2,stroke:#dc2626,color:#0f172a\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class T,P core\n    class X,Y crit\n    class Z gray"
           },
           "table": [
             {
@@ -2816,17 +3020,21 @@
             {
               "element": "Disposition",
               "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Needs SME]] for everything the rows above state beyond the CSD, because the program they describe has no source: the `DEFINE TRANSACTION(CDV1)` and `DEFINE PROGRAM(COCRDSEC)` statements are [[ev|Observed]] in `app/csd/CARDDEMO.CSD`, but what the transaction does, reads, shows or writes cannot be established without `app/cbl/COCRDSEC.cbl`, which the repository does not hold — the question is in the gap register, [[ref|OG||document 10]]."
             }
           ]
         }
       ]
     },
     "state_and_conversation_management": {
-      "text": "**Every conversation is pseudo-conversational.** A program sends a screen, ends the task with `EXEC CICS RETURN TRANSID(...) COMMAREA(...)`, and the next entry of the same transaction rebuilds the screen and the program context from the `COMMAREA` it is given; nothing is held in a CICS temporary storage queue, and no `EXEC CICS WRITEQ TS`, `READQ TS` or `DELETEQ TS` exists in any of the seventeen programs. The carrier is the `CARDDEMO-COMMAREA` declared by `CPY-COCOM01Y`: **160 bytes, sixteen elementary items in five groups** — who the user is, which transaction and program they came from and are going to, a context flag (`0` enter, `1` re-enter), the customer, account and card they are working on, and the last map and mapset used. **Seven programs append their own group to it** after copying the member, so the structure a program receives can be longer than the one it sent, and the paging keys of the list screens live there rather than in working storage. The one program that keeps paging state in working storage is `PGM-COCRDLIC`, and whether that state survives a pseudo-conversational return is a runtime question this document does not answer (`app/cbl/COCRDLIC.cbl#WS-CA-LAST-CARDKEY`).",
+      "text": "**Every conversation is pseudo-conversational.** A program sends a screen, ends the task with `EXEC CICS RETURN TRANSID(...) COMMAREA(...)`, and the next entry of the same transaction rebuilds the screen and the program context from the `COMMAREA` it is given; nothing is held in a CICS temporary storage queue, and no `EXEC CICS WRITEQ TS`, `READQ TS` or `DELETEQ TS` exists in any of the seventeen programs. The carrier is the `CARDDEMO-COMMAREA` declared by `CPY-COCOM01Y`: **160 bytes, sixteen elementary items in five groups** — who the user is, which transaction and program they came from and are going to, a context flag (`0` enter, `1` re-enter), the customer, account and card they are working on, and the last map and mapset used. **Seven programs append their own group to it** after copying the member — `CDEMO-CT00-INFO`, `CDEMO-CT01-INFO`, `CDEMO-CT02-INFO`, `CDEMO-CB00-INFO`, `CDEMO-CU00-INFO`, `CDEMO-CU02-INFO` and `CDEMO-CU03-INFO`, each declared as a `05` level after the copy (`app/cbl/COTRN00C.cbl#CDEMO-CT00-INFO`) — so the structure a program receives can be longer than the one it sent, and the paging keys of those list screens live there rather than in working storage. Five more programs carry their own group the same way: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC` and `PGM-COCRDUPC` each declare a separate `WS-THIS-PROGCOMMAREA` and return it in a 2,000-byte buffer immediately after the 160-byte base (`app/cbl/COCRDLIC.cbl#WS-THIS-PROGCOMMAREA`, lines 229-248; `app/cbl/COCRDLIC.cbl#COMMON-RETURN`, lines 604-618), so every program that keeps paging state returns it with each `RETURN TRANSID` instead of relying on working storage surviving the task.",
       "table": [
         {
           "state_carrier": "`CARDDEMO-COMMAREA` (`CPY-COCOM01Y`)",
-          "used_by": "all 18 transactions; every program copies the member and passes the structure on with each `XCTL` and each `RETURN TRANSID`",
+          "used_by": "the seventeen transactions whose program is in `app/cbl`; every one of those programs copies the member and passes the structure on with each `XCTL` and each `RETURN TRANSID`. The eighteenth, `TXN-CDV1`, is bound to `COCRDSEC`, which has no source member, so nothing can be attributed to it ([[ref|OG||document 10]]).",
           "size_and_life": "160 bytes, 16 elementary items in 5 groups (`app/cpy/COCOM01Y.cpy#CARDDEMO-COMMAREA`); created by `TXN-CC00` at sign-on and alive until the user leaves with `PF3`",
           "what_it_holds": "from-transaction and from-program, to-transaction and to-program, user id, user type `A`/`U`, a program-context flag (`0` enter, `1` re-enter), customer id and three name parts, account id and account status, card number, last map and last mapset",
           "hidden_state": "**Yes.** It is read back without validation, every field in it is writable by any program that copies the member, and it is the only thing that tells a screen which user and which account it is working on."
@@ -2881,11 +3089,11 @@
           "hidden_state": "**Yes, and the most consequential one in the set**: the id of the security record to delete comes from the commarea, not from the screen field the administrator just read."
         },
         {
-          "state_carrier": "Working storage in `PGM-COCRDLIC`: `WS-CA-LAST-CARDKEY` and `WS-CA-NEXT-PAGE-IND`",
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDLIC` — the program's own group, appended after the 160-byte `CARDDEMO-COMMAREA` and returned in the same 2,000-byte `WS-COMMAREA` buffer the other card and account screens use",
           "used_by": "`TXN-CCLI`",
-          "size_and_life": "the last card number (16) and account id (11) shown plus a next-page flag, held in `WS-CA-...` at `app/cbl/COCRDLIC.cbl#WS-CA-LAST-CARDKEY` (lines 230-244); working storage is created for the task, not the conversation",
-          "what_it_holds": "the key of the last row on the page so that forward paging can resume, and whether a next page exists",
-          "hidden_state": "**Yes, and unlike the other list screens it is not in the commarea**, so whether `PF8` still works after the task ends cannot be settled from the source; the question is in [[ref|OG||document 10]]."
+          "size_and_life": "58 bytes: the last card key shown and the first card key on the page (each a 16-byte card number and an 11-digit account id), the screen number, the last-page flag, the next-page flag and a return flag, declared at `app/cbl/COCRDLIC.cbl#WS-THIS-PROGCOMMAREA` (lines 229-248) and carried in `WS-COMMAREA PIC X(2000)` at `app/cbl/COCRDLIC.cbl#WS-COMMAREA` (line 262); initialised when the task starts with no `COMMAREA` and restored from `DFHCOMMAREA` on every later entry (lines 315-332), so it lives as long as the conversation",
+          "what_it_holds": "the last card key shown and the first card key on the page, so `PF8` and `PF7` page on from where the last screen ended, the screen number the map displays as `PAGENO`, whether the last page has been shown, whether a next page exists, and a return flag",
+          "hidden_state": "**Yes, and it is carried in the commarea like every other screen's state**: `COMMON-RETURN` moves `WS-THIS-PROGCOMMAREA` into `WS-COMMAREA` immediately after the 160-byte base and returns the whole buffer with `EXEC CICS RETURN TRANSID (LIT-THISTRANID) COMMAREA (WS-COMMAREA)` (`app/cbl/COCRDLIC.cbl#COMMON-RETURN`, lines 604-618), and the next entry moves it back out of `DFHCOMMAREA` (lines 327-332), so a second entry of `TXN-CCLI` after the task ends resumes paging from the key the first one returned."
         },
         {
           "state_carrier": "`JOBS` transient data queue",
@@ -2918,93 +3126,100 @@
         },
         {
           "point": "Online capture and batch posting write the same transaction master",
-          "what_happens": "`TXN-CT02` and `TXN-CB00` add records to the transaction master with `EXEC CICS WRITE`, deriving the new key from the last record they can browse (`app/cbl/COTRN02C.cbl#COPY-LAST-TRAN-DATA`, `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE`); the interest program `CBACT04C` opens the same cluster for output and writes its system transactions (`app/cbl/CBACT04C.cbl#OPEN` line 309), and it rewrites the account master too (line 356).",
-          "when": "Online at any time the region is open; in batch during the closed window.",
-          "what_the_target_must_keep": "**One owner of the transaction key sequence.** The two paths do not share an allocator today, and a target that keeps deriving keys by reading the last record will collide as soon as the two run at the same time. This is the interaction the target design has to settle first."
+          "what_happens": "`TXN-CT02` and `TXN-CB00` add records to the transaction master with `EXEC CICS WRITE` (`app/cbl/COTRN02C.cbl#WRITE-TRANSACT-FILE`, `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE`), and both derive the new id the same way, by browsing to the last record and adding one (`app/cbl/COTRN02C.cbl#ADD-TRANSACTION` lines 444-449, `app/cbl/COBIL00C.cbl#PROCESS-ENTER-KEY` lines 212-219). The batch posting program `PGM-CBTRN02C` writes that same cluster, allocated to it as `TRANFILE DD DISP=SHR` (`app/jcl/POSTTRAN.jcl` lines 28-29), with `WRITE FD-TRANFILE-REC` (`app/cbl/CBTRN02C.cbl#2900-WRITE-TRANSACTION-FILE`) and the id the daily transaction record already carries (`app/cbl/CBTRN02C.cbl#2000-POST-TRANSACTION` line 425). The interest program `PGM-CBACT04C` writes no record to the cluster: its `TRANSACT` DD is the generation `AWS.M2.CARDDEMO.SYSTRAN(+1)` (`app/jcl/INTCALC.jcl` lines 37-41), opened for output at `app/cbl/CBACT04C.cbl#0400-TRANFILE-OPEN` lines 307-309 and keyed there from the run's date and a counter of its own (`app/cbl/CBACT04C.cbl#1300-B-WRITE-TX` lines 473-481); `JOB-COMBTRAN` merges that generation with the master's own backup — `SORTIN` reads `TRANSACT.BKUP(0)` and `SYSTRAN(0)` (`app/jcl/COMBTRAN.jcl` lines 23-26) — and `REPRO`s the result back into `TRANSACT.VSAM.KSDS` (`app/jcl/COMBTRAN.jcl#STEP10` lines 43-48). The interest program also rewrites the account master whose interest it recomputes (`app/cbl/CBACT04C.cbl#1050-UPDATE-ACCOUNT`).",
+          "when": "Whenever the region has `TRANSACT` open; in batch during the closed window.",
+          "what_the_target_must_keep": "**One owner of the transaction key sequence.** Three writers build a key by three different rules — the two online screens browse to the last record and add one, the posting program takes the id the daily transaction record already carries, and the interest program assembles one from the run's date and its own counter — and none of them consults the others, so a target that keeps any one of these rules will collide as soon as two writers run at the same time. This is the interaction the target design has to settle first."
         },
         {
           "point": "The security file the sign-on screen reads is seeded in batch",
-          "what_happens": "The member `app/jcl/DUSRSECJ.jcl#STEP01` builds `AWS.M2.CARDDEMO.USRSEC.PS` from eleven in-stream records, defines the cluster with `KEYS(8,0)` and `RECORDSIZE(80,80)` and copies the records in with IDCAMS `REPRO`. The online user transactions then write, rewrite and delete the same records through the CICS file definition `USRSEC` (`app/csd/CARDDEMO.CSD#DEFINE FILE(USRSEC)`).",
+          "what_happens": "The member `app/jcl/DUSRSECJ.jcl#STEP01` builds `AWS.M2.CARDDEMO.USRSEC.PS` from ten in-stream records (`app/jcl/DUSRSECJ.jcl:35-44`), defines the cluster with `KEYS(8,0)` and `RECORDSIZE(80,80)` and copies the records in with IDCAMS `REPRO`. The online user transactions then write, rewrite and delete the same records through the CICS file definition `USRSEC` (`app/csd/CARDDEMO.CSD#DEFINE FILE(USRSEC)`).",
           "when": "At installation and whenever a cycle is set up from known data.",
           "what_the_target_must_keep": "The 80-byte security record and its 8-character key. The layout is `CPY-CSUSR01Y` (id, first name, last name, password, user type, filler) and every sign-on and user-administration transaction in this catalog depends on it (`app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`)."
         }
       ]
     },
     "interfaces": {
-      "text": "The boundary crossings this catalog establishes, seen from the online side. The interface register that assigns an `IFC` identifier to each of them, counts them by mechanism and direction and states what the receiver checks, is in [[ref|2|interface_register|document 2]]: **it is written after this catalog, so this section names each crossing and cites the screen, file or queue behind it rather than inventing an identifier that document would have to honour.**",
+      "text": "The boundary crossings this catalog establishes, seen from the online side, each with the identifier the register has already assigned it. [[ref|2|interface_register|Document 2's interface register]] owns the `IFC-nn` identifiers, the direction, the coupling and the contract that states what the receiver checks, and **every row below cites the register's identifier for its crossing rather than defining an interface of its own.** The eight file rows share one identifier, `IFC-24`, because the register records the eight VSAM data sets the region and batch both hold open as a single crossing; it grades that crossing `Tight`, since the two sides share its record layouts and its key spaces. A row that reads `Loose` grades only its own one-way path — an alternate-index browse or a cross-reference lookup whose data the batch side owns and refreshes — so the per-file value and the register's aggregate answer different questions and do not conflict.",
       "table": [
         {
-          "id": "`3270` terminal sessions",
+          "id": "`IFC-23`",
           "direction": "Two-way",
-          "what": "the operator's screen: keystrokes and field values in, a formatted map and a message out, across seventeen mapsets and 441 named fields",
+          "what": "`3270` terminal session — the operator's screen: keystrokes and field values in, a formatted map and a message out, across seventeen mapsets and 441 named fields",
           "used_by": "all 18 transactions",
           "coupling": "Tight — the field positions in `app/bms` are the whole interface, and a screen-scraped consumer would depend on them line by line"
         },
         {
-          "id": "`USRSEC` (CICS file)",
+          "id": "`IFC-24`",
           "direction": "Two-way",
-          "what": "the security master: read at sign-on and by the user list, written by add, rewritten by update and deleted by delete, keyed on the 8-character user id",
+          "what": "`USRSEC` — the security master: read at sign-on and by the user list, written by add, rewritten by update and deleted by delete, keyed on the 8-character user id",
           "used_by": "`TXN-CC00`, `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`",
           "coupling": "Tight"
         },
         {
-          "id": "`ACCTDAT` (CICS file)",
+          "id": "`IFC-24`",
           "direction": "Two-way",
-          "what": "the account master: read for inquiry and for the account update screen, read for update and rewritten by account update and by bill payment",
+          "what": "`ACCTDAT` — the account master: read for inquiry and for the account update screen, read for update and rewritten by account update and by bill payment",
           "used_by": "`TXN-CAVW`, `TXN-CAUP`, `TXN-CB00`",
           "coupling": "Tight"
         },
         {
-          "id": "`CUSTDAT` (CICS file)",
+          "id": "`IFC-24`",
           "direction": "Two-way",
-          "what": "the customer master: read by account view and account update, read for update and rewritten by account update alone",
+          "what": "`CUSTDAT` — the customer master: read by account view and account update, read for update and rewritten by account update alone",
           "used_by": "`TXN-CAVW`, `TXN-CAUP`",
           "coupling": "Tight"
         },
         {
-          "id": "`CARDDAT` (CICS file)",
+          "id": "`IFC-24`",
           "direction": "Two-way",
-          "what": "the card master: browsed for the card list, read for card view, read for update and rewritten by card update",
+          "what": "`CARDDAT` — the card master: browsed for the card list, read for card view, read for update and rewritten by card update",
           "used_by": "`TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`",
           "coupling": "Tight"
         },
         {
-          "id": "`CARDAIX` (CICS file, alternate index path)",
+          "id": "`IFC-24`",
           "direction": "Inbound",
-          "what": "the card alternate index by account key, read when the user gives an account but no card number",
+          "what": "`CARDAIX` — the card alternate index by account key, read when the user gives an account but no card number",
           "used_by": "`TXN-CCDL`",
           "coupling": "Loose — a read-only path over data the card master already holds"
         },
         {
-          "id": "`CXACAIX` (CICS file, alternate index path)",
+          "id": "`IFC-24`",
           "direction": "Inbound",
-          "what": "the card cross-reference alternate index by account key, read to find the card that ties an account to its customer and to its transactions",
+          "what": "`CXACAIX` — the card cross-reference alternate index by account key, read to find the card that ties an account to its customer and to its transactions",
           "used_by": "`TXN-CAVW`, `TXN-CAUP`, `TXN-CB00`, `TXN-CT02`",
           "coupling": "Loose"
         },
         {
-          "id": "`CCXREF` (CICS file)",
+          "id": "`IFC-24`",
           "direction": "Inbound",
-          "what": "the card-to-account cross reference by card number, read to check that a card belongs to the account a transaction is being captured for",
+          "what": "`CCXREF` — the card-to-account cross reference by card number, read to check that a card belongs to the account a transaction is being captured for",
           "used_by": "`TXN-CT02`",
           "coupling": "Loose"
         },
         {
-          "id": "`TRANSACT` (CICS file)",
+          "id": "`IFC-24`",
           "direction": "Two-way",
-          "what": "the transaction master: browsed and read by the three transaction screens, and added to by transaction capture and by bill payment",
+          "what": "`TRANSACT` — the transaction master: browsed and read by the three transaction screens, and added to by transaction capture and by bill payment",
           "used_by": "`TXN-CT00`, `TXN-CT01`, `TXN-CT02`, `TXN-CB00`",
           "coupling": "Tight — the key an added transaction is given is derived by browsing this file, so the online side and the batch side share its key space"
         },
         {
-          "id": "`JOBS` transient data queue to `INREADER`",
+          "id": "`IFC-25`",
           "direction": "Outbound",
-          "what": "a submitted report job: 80-byte JCL records written one at a time, ending with `/*EOF`",
+          "what": "`JOBS` transient data queue to `INREADER` — a submitted report job: 80-byte JCL records written one at a time, ending with `/*EOF`",
           "used_by": "`TXN-CR00`",
           "coupling": "Loose — a queue write with no reply, so a failure is only reported on the screen"
+        },
+        {
+          "id": "`IFC-26`",
+          "direction": "Inbound",
+          "what": "the operator command boundary into region `CICSAWSA` that takes the CSD file definitions away from it and gives them back: `app/jcl/CLOSEFIL.jcl:22-30` issues `/F CICSAWSA,'CEMT SET FIL(TRANSACT ) CLO'` and its four companions on `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` through SDSF, and `app/jcl/OPENFIL.jcl:22-30` issues the matching `OPE`; the load jobs issue the same pair for the files they replace themselves — `CARDDAT` and `CARDAIX` in `app/jcl/CARDFILE.jcl:26-27`, reopened at `:122-123`; `CUSTDAT` in `app/jcl/CUSTFILE.jcl:26`, reopened at `:80`; and `TRANSACT` with `CXACAIX` again in `app/jcl/TRANFILE.jcl:26-27`, reopened at `:120-121`",
+          "used_by": "`JOB-CLOSEFIL`, `JOB-OPENFIL`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-TRANFILE`",
+          "coupling": "Loose — a console command to the region's command queue, so either side can be replaced without the other's code changing"
         }
       ],
-      "text_2": "**What a target has to preserve at these edges.** Four of them are plain record interfaces over VSAM and can be replaced by any store that keeps the keys: the user id for `USRSEC`, the account id for the account master, and the card number and account key paths for the card and cross-reference files. The transaction master is the exception, because two writers derive its keys independently. The queue is the second exception, because the report's parameters travel inside the job's own JCL rather than as job arguments or a scheduler prompt. And the screen interface is the one that is easiest to overlook: seventeen mapsets of fixed field positions are what an operator sees, and a replacement that changes a position changes the interface for anyone automating against it."
+      "text_2": "**What a target has to preserve at these edges.** Seven of the eight VSAM crossings in the table are plain record interfaces and can be replaced by any store that keeps the keys: the user id for `USRSEC`, the account id for the account master, the customer id for the customer master `CUSTDAT` (`KEYS(9 0)` at `app/jcl/CUSTFILE.jcl:50`), and the card number and account key paths for the card and cross-reference files. The transaction master is the exception, because three writers share its key space: `TXN-CT02` and `TXN-CB00` derive the key of the record they add by browsing to the last record and adding one (`app/cbl/COTRN02C.cbl#ADD-TRANSACTION` lines 444-449, `app/cbl/COBIL00C.cbl#PROCESS-ENTER-KEY` lines 212-219) and write it with `EXEC CICS WRITE` (`app/cbl/COTRN02C.cbl#WRITE-TRANSACT-FILE`, `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE`), and the batch posting program `PGM-CBTRN02C` appends to the same cluster from the daily transaction file (`app/jcl/POSTTRAN.jcl:28-29`, `app/cbl/CBTRN02C.cbl#2900-WRITE-TRANSACTION-FILE`). The queue is the second exception, because the report's parameters travel inside the job's own JCL rather than as job arguments or a scheduler prompt. And the screen interface is the one that is easiest to overlook: seventeen mapsets of fixed field positions are what an operator sees, and a replacement that changes a position changes the interface for anyone automating against it."
     }
   }
 }

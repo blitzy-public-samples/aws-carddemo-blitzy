@@ -57,7 +57,7 @@
         },
         {
           "level": "Interface",
-          "what_is_tested": "The boundaries [[ref|2|interface_register|document 2]] registers: the extract-to-cluster loads `IFC-01` to `IFC-10`, the posting read of `AWS.M2.CARDDEMO.DALYTRAN.PS` (`IFC-11`), the reject generation (`IFC-12`), the generation hand-offs `IFC-14` to `IFC-22`, the 3270 conversation (`IFC-23`), the eight CICS file definitions (`IFC-24`), the `JOBS` transient data queue (`IFC-25`) and the console commands that close and reopen files (`IFC-26`).",
+          "what_is_tested": "The boundaries [[ref|2|interface_register|document 2]] registers: the extract-to-cluster loads `IFC-01` to `IFC-10`, the posting read of `AWS.M2.CARDDEMO.DALYTRAN.PS` (`IFC-11`), the reject generation (`IFC-12`), the generation hand-offs `IFC-14` to `IFC-22`, the 3270 conversation (`IFC-23`), the eight CICS file definitions (`IFC-24`), the `JOBS` transient data queue (`IFC-25`), the console commands that close and reopen files (`IFC-26`) and the four `SYSOUT`/`SYSPRINT` listings of a whole master file (`IFC-27` to `IFC-30`).",
           "source_of_expected_result": "The attributes the sources state: `DCB=(RECFM=F,LRECL=430)` on the reject DD (`app/jcl/POSTTRAN.jcl:34-38`), the key order each cluster is defined with, and `DEFINE TDQUEUE(JOBS)` with `TYPE(EXTRA)`, `DDNAME(INREADER)` and `RECORDSIZE(80)` (`app/csd/CARDDEMO.CSD:499-505`). A fault injected into a record is judged against what the reader's code actually does with it, not against what it ought to do.",
           "where_it_runs": "Test partner directories and a test CICS region. No production data set is read or written and no console command is issued against a production region.",
           "suites": "`TS-06`, `TS-07`"

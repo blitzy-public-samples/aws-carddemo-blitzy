@@ -2,7 +2,7 @@
   "informs": "What happens to the code and the data of each wave, how old and new run side by side while it happens, how the data is converted, and how to get back out — the execution half of the move order document 7 sets.",
   "intro": [
     "This document disposes of the five waves [[ref|7|recommended_wave_sequence|document 7]] fixes. It defines no identifier of its own: every `WAVE-Bn`, `CLU-nn`, `SEAM-nn`, `IFC-nn`, `TS-nn`, `JOB-`, `PGM-`, `TXN-`, `MAP-`, `TBL-` and `FIL-` it names is defined in document 7, 2, 9, 4, 5 or 3, and this document only says what becomes of it. The one exception is the risk tag in the last section — `R-01` to `R-09` are local labels, defined here and nowhere else, because no other document in the set holds a risk register.",
-    "Its one act on another file is the write-back. **Each unit's disposition now stands on the row that defines it**: a `[[disp|…]]` badge prefixes all 39 store rows of [[ref|3|data_stores|document 3]], every job and batch-program row of [[ref|4|workflows|document 4]] and every transaction item of [[ref|5|workflows|document 5]] — 96 rows covering the 130 units those three documents define; the 131st, the date routine `PGM-CSUTLDTC`, is defined by document 1 and is disposed of in the `WAVE-B1` row below. A reader who arrives at a unit's definition therefore sees its fate without opening this document, and this document does not restate the unit's facts: it says what will happen to them.",
+    "Its one act on another file is the write-back. **Each unit's disposition now stands on the row that defines it**: a `[[disp|…]]` badge prefixes all 39 store rows of [[ref|3|data_stores|document 3]], every job and batch-program row of [[ref|4|workflows|document 4]] and every transaction item and every map band of [[ref|5|workflows|document 5]] — 113 rows covering the 130 units those three documents define; the 131st, the date routine `PGM-CSUTLDTC`, is defined by document 1 and is disposed of in the `WAVE-B1` row below. A reader who arrives at a unit's definition therefore sees its fate without opening this document, and this document does not restate the unit's facts: it says what will happen to them.",
     "What the reader gets, wave by wave: the pattern the move uses, how the old and the new coexist while it runs, and how to get back out; the bridges that make coexistence possible and the point at which each is retired; the conversion hazards in the data; the go/no-go inputs and the rollback for each wave; and the risks the sources themselves evidence. **Nothing here carries a date, a duration, a blackout window, a cost or a staffing estimate.** No source in the checkout holds one — there is no scheduler definition, no run book and no run history — so a value that would need one is left to a gap (`OG-01`, `OG-38`) in [[ref|OG||document 10]] rather than invented."
   ],
   "sections": {
@@ -19,7 +19,7 @@
           "label": "units disposed of: 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps"
         },
         {
-          "value": "96",
+          "value": "113",
           "label": "rows in documents 3, 4 and 5 that now carry a `[[disp|…]]` badge",
           "tone": "ok"
         },

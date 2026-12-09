@@ -1,7 +1,7 @@
 {
   "informs": "Tells a modernization team which facts the discovery set could not establish, what would close each one, which documents and clusters depend on it, and how bad it is — the question list to clear before a wave is planned or a cutover committed.",
   "intro": [
-    "Every question this discovery set could not answer is recorded here, once, with an identifier the other documents cite. **The register holds 46 gaps: 10 missing sources, 13 conflicts of evidence, 17 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.**",
+    "**The register holds 47 gaps: 10 missing sources, 13 conflicts of evidence, 18 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.**",
     "Each entry carries the same eight facts: the identifier, its kind, what is missing or unclear, what the analysis could establish anyway and how, the single item that would close it, the documents whose content rests on it, the clusters it affects and the impact. **A gap never removes a unit from its owner document.** The unit stays in the inventory with the facts that were established, and the gap states which fact could not be.",
     "The four kinds are used strictly, not as shades of doubt. **Missing source** means the source that would answer the question is not in the repository at all. **Conflicting evidence** means two sources state different things; both readings are kept with their references and neither is chosen, because choosing one silently would make an unverified fact look verified. **Needs confirmation** means the source exists and answers in part. **Needs runtime evidence** means only executing the application could establish the fact, so no reading of the checkout can.",
     "A gap whose missing source has a name names it in the text of the gap, because the register has no field for it. A gap that touches the whole estate rather than named clusters carries `all` in its clusters. Identifiers run in the order the gaps were recorded, by the document that raised them, and a later discovery is appended rather than inserted, so a citation once written stays valid. Each of the other eleven documents names the entry that carries the question it raises — a row that turns on one question cites its `OG-nn` beside its link to this register — and the identifiers below are the register's own ordering, so a document points at one question by citing the identifier that already describes it."
@@ -468,7 +468,7 @@
     {
       "id": "OG-28",
       "kind": "Conflicting evidence",
-      "gap": "**The transaction alternate index is created by two members and destroyed by a third.** `app/jcl/TRANFILE.jcl:82-111` and `app/jcl/TRANIDX.jcl:25-52` both define `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX`, its path and its `BLDINDEX`, with no `COND=` and no delete first, so a second run of either fails at the define; and the backup job deletes the index and redefines only the base cluster, leaving CICS file `CXACAIX` pointing at nothing until the rebuild runs (`app/jcl/TRANIDX.jcl:25`). Both readings are kept.",
+      "gap": "**The transaction alternate index is created by two members and destroyed by a third.** `app/jcl/TRANFILE.jcl:82-111` and `app/jcl/TRANIDX.jcl:25-52` both define `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX`, its path and its `BLDINDEX`, with no `COND=` and no delete first, so a second run of either fails at the define; and the backup job deletes the index and redefines only the base cluster, leaving no alternate index over `TRANSACT` until the rebuild runs (`app/jcl/TRANIDX.jcl:25`); the close-and-open pair covers `CXACAIX` itself (`app/jcl/CLOSEFIL.jcl:29`, `app/jcl/OPENFIL.jcl:29`) but reopens the file without reconstructing the index. Both readings are kept.",
       "known": "Which member runs where in the two documented orders — the load job in the setup order, the index job in the full-batch order — and that the delete-and-redefine gap is covered only by the close and open jobs that bracket the cycle.",
       "close": "Operations' statement of which member owns the index, and confirmation of whether the rebuild is part of the nightly cycle.",
       "documents": [
@@ -557,7 +557,7 @@
     {
       "id": "OG-33",
       "kind": "Missing source",
-      "gap": "**No estate dependency map exists in the checkout.** Every one of the 26 interfaces in document 2 is marked as new because there is no map to cite an estate identifier from, so which neighbouring application supplies the daily transaction file, who receives the statements and how this application sits in the estate cannot be stated from the repository (`app/jcl/POSTTRAN.jcl:22-26`).",
+      "gap": "**No estate dependency map exists in the checkout.** Every one of the 30 interfaces in document 2 is marked as new because there is no map to cite an estate identifier from, so which neighbouring application supplies the daily transaction file, who receives the statements and how this application sits in the estate cannot be stated from the repository (`app/jcl/POSTTRAN.jcl:22-26`).",
       "known": "Every crossing the repository itself evidences: nine file feeds in, the statement and report files out, the 3270 sessions, the job-to-job hand-overs and the submitted-job queue, each with the statement that evidences it.",
       "close": "The estate's dependency map, or the interface register of the programme that owns it.",
       "documents": [
@@ -574,9 +574,9 @@
     {
       "id": "OG-34",
       "kind": "Missing source",
-      "gap": "**Nothing in the checkout says who receives the output files.** No step prints, mails or transfers the reject file, the category-balance report, the transaction detail report or the two statement files; they are written and left on the volume, and no recipient, service level or transmission medium appears anywhere (`app/jcl/PRTCATBL.jcl:59-63`).",
+      "gap": "**Nothing in the checkout says who receives the output files.** No step prints, mails or transfers the reject file, the category-balance report, the transaction detail report or the two statement files, and the four `SYSOUT` and `SYSPRINT` listings that `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` print of a whole master file are left in the spool of the job that wrote them, with no collection or distribution step either; the files are written and left on the volume, and no recipient, service level or transmission medium appears anywhere (`app/jcl/PRTCATBL.jcl:59-63`, `app/jcl/READACCT.jcl:27-28`).",
       "known": "That the files are produced, in what format and with what record length, and that the reject file has no reader at all in the estate.",
-      "close": "The distribution list or transfer job for the four outputs, and the operations run book that names where each goes.",
+      "close": "The distribution list or transfer job for the four outputs and the four spool listings, and the operations run book that names where each goes.",
       "documents": [
         "2",
         "4",
@@ -625,7 +625,7 @@
       "id": "OG-37",
       "kind": "Needs confirmation",
       "gap": "**The close and open jobs check nothing.** Neither member reads the result of the `CEMT` command it issues, so a refused close or a refused open is invisible until a later step fails on a data set; and whether the pair is ever skipped — leaving the files closed to CICS for a whole cycle or open to it during batch — is not established (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`).",
-      "known": "Which five files the pair closes and reopens — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) — and that the remaining three of the CSD's eight file definitions are closed and reopened by their own load jobs rather than by this pair: `CARDDAT` and `CARDAIX` by `JOB-CARDFILE` (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`) and `CUSTDAT` by `JOB-CUSTFILE` (`app/jcl/CUSTFILE.jcl:26`, `:80`), so the dedicated pair is not the only close in the cycle.",
+      "known": "Which five files the pair closes and reopens — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`) — and that the remaining three of the CSD's eight file definitions are closed and reopened by their own load jobs rather than by this pair: `CARDDAT` and `CARDAIX` by `JOB-CARDFILE` (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`) and `CUSTDAT` by `JOB-CUSTFILE` (`app/jcl/CUSTFILE.jcl:26`, `:80`), and `TRANSACT` and `CXACAIX` are closed a second time for their own reload by `JOB-TRANFILE` (`app/jcl/TRANFILE.jcl:26-27`, `:120-121`), so the dedicated pair is not the only close in the cycle.",
       "close": "The console log or CICS job output of one cycle, showing the `CEMT` response codes.",
       "documents": [
         "2",
@@ -697,8 +697,8 @@
     {
       "id": "OG-41",
       "kind": "Needs runtime evidence",
-      "gap": "**What happens online while batch holds the files is a runtime fact.** Five of the eight CICS file definitions are closed for the window, so a sign-on attempt cannot read the user security file and each transaction answers through its own not-found or error branch; but how long the window lasts, what a user actually sees, and how locking behaves if a file is left open are stated by no source (`app/jcl/CLOSEFIL.jcl`).",
-      "known": "Which files are closed, which branch of each transaction answers during the window, read from the programs' response evaluations, and the five file names from the close and open jobs.",
+      "gap": "**What happens online while batch holds the files is a runtime fact.** Every one of the eight CICS file definitions is closed to the region during the cycle — five by `CLOSEFIL`/`OPENFIL` and three by their own load jobs — so a sign-on attempt during the window cannot read the user security file and each transaction answers through its own not-found or error branch; but how long the window lasts, what a user actually sees, and how locking behaves if a file is left open are stated by no source (`app/jcl/CLOSEFIL.jcl`).",
+      "known": "Which files are closed, which branch of each transaction answers during the window, read from the programs' response evaluations, and the eight file definitions with the job that closes each.",
       "close": "A CICS log and a set of SMF records covering one batch window, showing what users were refused and for how long.",
       "documents": [
         "0",
@@ -798,6 +798,22 @@
         "CLU-08"
       ],
       "impact": "Low"
+    },
+    {
+      "id": "OG-47",
+      "kind": "Needs confirmation",
+      "gap": "**What the combined-stream copy does with two records that share a transaction key is not established.** `JOB-COMBTRAN` concatenates the backup generation with the system-transaction generation in one `SORTIN` and sorts them on `TRAN-ID` alone, with no `SUM` and no `OMIT` (`app/jcl/COMBTRAN.jcl:22-31`), so a transaction id present in both inputs reaches the sorted file twice; the `REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` that follows (`app/jcl/COMBTRAN.jcl:41-48`) carries no `REPLACE` operand and says nothing about a key that is already in the cluster, and nothing in the member reports which of the two records ends up in `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`.",
+      "known": "That both feeds are concatenated into one `SORTIN`, that the sort key is `TRAN-ID` alone, and that the only reported result of the copy is the `IDCAMS` `SYSPRINT` the member allocates to `SYSOUT` (`app/jcl/COMBTRAN.jcl:42`).",
+      "close": "An `IDCAMS` `SYSPRINT` listing from a run whose merged file holds two records with one transaction id and the resulting cluster contents, or the operations run book's statement of which feed wins.",
+      "documents": [
+        "2",
+        "4"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-06"
+      ],
+      "impact": "Medium"
     }
   ]
 }
