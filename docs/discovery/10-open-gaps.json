@@ -544,6 +544,8 @@
       "close": "The source member `app/cbl/COCRDSEC.cbl`, or a load-module listing for it, showing what the installed program does.",
       "documents": [
         "0",
+        "1",
+        "2",
         "5",
         "7",
         "8",

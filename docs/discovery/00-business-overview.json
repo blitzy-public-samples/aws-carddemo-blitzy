@@ -41,7 +41,7 @@
       ]
     },
     "what_bil_is_for": {
-      "text": "The business functions the application performs, in the order a clerk or a customer meets them. Each row names the function the way a business person would, what the application actually does for it, and what goes wrong for the business when it fails. No cluster, component or program name is offered as an explanation here; those belong to the documents that cite them.",
+      "text": "The table groups the application's work into six functions, listed in the order a clerk or a customer meets them: sign on and be sent to the right menu; look at an account and change it; maintain credit cards; review, capture and post the card transactions; report on spending, bill the customer and settle the balance; and administer the users of the application. Each row names one of the six in business terms, says **what the application actually does for it and what goes wrong for the business when it fails**, and offers no cluster, component or program name as the explanation; those belong to the documents that cite them. The six are read from the two menu definitions (`app/cpy/COMEN02Y.cpy#CDEMO-MENU-OPTIONS-DATA`, `app/cpy/COADM02Y.cpy#CDEMO-ADMIN-OPTIONS-DATA`), from the transaction definitions in `app/csd/CARDDEMO.CSD` and from the data each step touches, not from a run book.",
       "table": [
         {
           "business_function": "Sign on and be sent to the right menu",
@@ -76,7 +76,7 @@
       ]
     },
     "business_capability_by_workflow": {
-      "text": "What each batch stream and each online screen does for the business, and which business function it serves. Capability is read from the code, from the menu definitions and from the data each step touches, not from a run book, because the checkout holds none; the per-job steps, data sets and program facts are in [[ref|4|workflows|document 4]] and the per-transaction screens in [[ref|5|workflows|document 5]].",
+      "text": "This section shows the same six functions from the two sides that deliver them: the **seven batch streams** that group the twenty-nine JCL members, and the **eighteen transactions** installed in the `CARDDEMO` group. Each stream row names the business function the stream serves and what it does for the business; each screen row takes one transaction, names the program and, where the sources give one, the mapset behind it, and states what that screen does for the business. What the two tables leave out is the machinery: the per-job steps, data sets and program facts are in [[ref|4|workflows|document 4]] and the per-transaction screens in [[ref|5|workflows|document 5]].",
       "batch_streams_table": [
         {
           "stream": "**Setup and definition** — `JOB-DEFGDGB`, `JOB-DUSRSECJ`, `JOB-TRANIDX`",
@@ -287,13 +287,13 @@
           "neighbor": "The people who work the application, at 3270 terminals",
           "relationship": "Two-way: they work it and it answers them",
           "what_bil_gives_or_gets": "Back-office and administration users sign on through `TXN-CC00` and work the ten main-menu and four administration functions. CardDemo gives them the screens, refuses an unknown user id, a wrong password or an unreadable security file with a message on the sign-on screen, and sends each user to the menu their security record entitles them to (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`).",
-          "connection": "3270 terminal sessions in the CICS region that the close and open jobs address as `CICSAWSA` (`app/jcl/CLOSEFIL.jcl#CLCIFIL`); eighteen transactions and seventeen mapsets are installed in the `CARDDEMO` group (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`). To be registered as an interface in [[ref|2||document 2]]."
+          "connection": "3270 terminal sessions in the CICS region that the close and open jobs address as `CICSAWSA` (`app/jcl/CLOSEFIL.jcl#CLCIFIL`); eighteen transactions and seventeen mapsets are installed in the `CARDDEMO` group (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`). The crossing is registered as an interface in [[ref|2|interface_register|document 2]]."
         },
         {
           "neighbor": "The producer of the daily card transaction feed",
           "relationship": "Upstream",
           "what_bil_gives_or_gets": "CardDemo gets one fixed-width file of the day's transactions, `AWS.M2.CARDDEMO.DALYTRAN.PS`, and posts it to the account, category-balance and transaction files. **No member of `app/jcl` writes that data set**, so whatever produces it lies outside the application and is named nowhere in the checkout.",
-          "connection": "`app/jcl/POSTTRAN.jcl#DALYTRAN`, the allocation that binds the file to the posting program. To be registered as an interface in [[ref|2||document 2]]."
+          "connection": "`app/jcl/POSTTRAN.jcl#DALYTRAN`, the allocation that binds the file to the posting program. The crossing is registered as an interface in [[ref|2|interface_register|document 2]]."
         },
         {
           "neighbor": "Whatever loads the master-file fixtures",
@@ -311,7 +311,7 @@
       "note": [
         "**No other application appears anywhere in the sources.** The estate edge of CardDemo is made of the people at 3270 terminals, the file that feeds it the day's transactions, the fixtures that load its master files, and the statement and report files it leaves behind. Anything further would have to come from an estate map the checkout does not hold, so it is not claimed here; what remains unestablished about the estate edge is registered (`OG-33`, `OG-35`) in [[ref|OG||document 10]].",
         "The online and batch sides are one application, not two: `TXN-CR00` asks for the transaction report by writing the job's JCL to the `JOBS` transient data queue, which the batch reader then runs (`app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`).",
-        "The batch window is defined by two jobs rather than by a clock: `JOB-CLOSEFIL` closes five of the eight CICS file definitions — `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` — and `JOB-OPENFIL` reopens the same five (`app/jcl/OPENFIL.jcl#OPCIFIL`). That is evidence of an order, not of a time, and no source states what the online users can do while it holds.",
+        "Two members take five of the eight CICS file definitions away from the online region and give them back: `app/jcl/CLOSEFIL.jcl#CLCIFIL` closes `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC`, and `app/jcl/OPENFIL.jcl#OPCIFIL` opens the same five again. That is evidence of an order, not of a time, and no source states what the online users can do while it holds.",
         "Every program runs from one library: the CICS resource definition names `AWS.M2.CARDDEMO.LOADLIB` for both of its libraries, and every batch step that runs a COBOL program puts that same library in its `STEPLIB` (`app/csd/CARDDEMO.CSD#DEFINE LIBRARY(CARDDLIB)`). A migration that leaves the library where it is changes nothing about how the work is bound to its code."
       ]
     }

@@ -2,7 +2,7 @@
   "informs": "What happens to the code and the data of each wave, how old and new run side by side while it happens, how the data is converted, and how to get back out — the execution half of the move order document 7 sets.",
   "intro": [
     "This document disposes of the five waves [[ref|7|recommended_wave_sequence|document 7]] fixes. It defines no identifier of its own: every `WAVE-Bn`, `CLU-nn`, `SEAM-nn`, `IFC-nn`, `TS-nn`, `JOB-`, `PGM-`, `TXN-`, `MAP-`, `TBL-` and `FIL-` it names is defined in document 7, 2, 9, 4, 5 or 3, and this document only says what becomes of it. The one exception is the risk tag in the last section — `R-01` to `R-09` are local labels, defined here and nowhere else, because no other document in the set holds a risk register.",
-    "Its one act on another file is the write-back. **Each unit's disposition now stands on the row that defines it**: a `[[disp|…]]` badge prefixes all 39 store rows of [[ref|3|data_stores|document 3]], every job and batch-program row of [[ref|4|workflows|document 4]] and every transaction item and every map band of [[ref|5|workflows|document 5]] — 113 rows covering the 130 units those three documents define; the 131st, the date routine `PGM-CSUTLDTC`, is defined by document 1 and is disposed of in the `WAVE-B1` row below. A reader who arrives at a unit's definition therefore sees its fate without opening this document, and this document does not restate the unit's facts: it says what will happen to them.",
+    "Its one act on another file is the write-back. **Each unit's disposition stands on the row that defines it**: a `[[disp|…]]` badge prefixes all 39 store rows of [[ref|3|data_stores|document 3]], every job and batch-program row of [[ref|4|workflows|document 4]] and every transaction item and every map band of [[ref|5|workflows|document 5]] — 113 rows covering the 130 units those three documents define; the 131st, the date routine `PGM-CSUTLDTC`, is the one unit outside the write-back ([[ref|A|disposition_vocabulary|A's disposition vocabulary]] records why it is the exception), and is disposed of in the `WAVE-B1` row below. A reader who arrives at a unit's definition therefore sees its fate without opening this document, and this document does not restate the unit's facts: it says what will happen to them.",
     "What the reader gets, wave by wave: the pattern the move uses, how the old and the new coexist while it runs, and how to get back out; the bridges that make coexistence possible and the point at which each is retired; the conversion hazards in the data; the go/no-go inputs and the rollback for each wave; and the risks the sources themselves evidence. **Nothing here carries a date, a duration, a blackout window, a cost or a staffing estimate.** No source in the checkout holds one — there is no scheduler definition, no run book and no run history — so a value that would need one is left to a gap (`OG-01`, `OG-38`) in [[ref|OG||document 10]] rather than invented."
   ],
   "sections": {
@@ -20,7 +20,7 @@
         },
         {
           "value": "113",
-          "label": "rows in documents 3, 4 and 5 that now carry a `[[disp|…]]` badge",
+          "label": "rows in documents 3, 4 and 5 carrying a `[[disp|…]]` badge",
           "tone": "ok"
         },
         {
@@ -64,7 +64,7 @@
         {
           "wave": "`WAVE-B1`",
           "disposition": "[[disp|Rehost]], [[disp|Replace]]",
-          "pattern": "Strangler by session, one entry point at a time. The seven sign-on, menu and user-administration screens are lifted and recompiled unchanged (`Rehost`, `CLU-05`), and every badge row of the wave takes that same term; the wave's one `Replace` is `PGM-CSUTLDTC`, the date routine of `CLU-09` and the only unit of the 131 with no badge row, which the target reimplements once rather than carrying across — document 7's own seam row says so (`SEAM-09`).",
+          "pattern": "Strangler by session, one entry point at a time. The seven sign-on, menu and user-administration screens are lifted and recompiled unchanged (`Rehost`, `CLU-05`), and every badge row of the wave takes that same term; the wave's one `Replace` is `PGM-CSUTLDTC`, the date routine of `CLU-09` and the one unit outside the write-back ([[ref|A|disposition_vocabulary|A's disposition vocabulary]] defines the exception), which the target reimplements once rather than carrying across — document 7's own seam row says so (`SEAM-09`).",
           "how_old_and_new_coexist": "The mainframe keeps the dispatcher and the `COMMAREA` contract until the target carries both. Every online program leaves through `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` and `COPY COCOM01Y` is in all 17 of them, so the two sides coexist through two bridges: one answers the `USRSEC` read for the mainframe sign-on, the other reproduces the transfer for the screens that have not moved (`SEAM-08`). The security data itself needs no extract — `JOB-DUSRSECJ` builds the file from ten records held inside the JCL member (`app/jcl/DUSRSECJ.jcl:32-44`).",
           "back_out": "Switch the bridges off and leave the session on the mainframe. `USRSEC` is rebuilt from the same inline records by re-running `JOB-DUSRSECJ` (`app/jcl/DUSRSECJ.jcl:32-44`), and `TXN-CC00` on `MAP-COSGN00` resumes as the only entry point. No other cluster has moved and no store of another cluster was written, so nothing else has to be put back."
         },
@@ -95,7 +95,7 @@
         "Freeze the captures first. `TS-01` records what each batch program writes for fixed input before any program is recompiled, because after the first rebuild there is no untouched system to compare against.",
         "Move in the dependency order document 7 fixes, and do not open a wave until the one before it has passed its go/no-go inputs — the comparison `WAVE-B2` produces is what every later cutover is judged on.",
         "Give each store one writer before the cluster that owns it leaves, and let the bridge be that writer while both sides are live. No wave in this plan relies on two systems writing the same record.",
-        "Write each unit's disposition back where the unit is defined, which is what the badges on documents 3, 4 and 5 now do, so the plan cannot drift away from the rows it describes without the drift being visible on those rows.",
+        "Write each unit's disposition back where the unit is defined, which is what the badges on documents 3, 4 and 5 do, so the plan cannot drift away from the rows it describes without the drift being visible on those rows.",
         "Carry every unestablished value into the gap register rather than into the plan. No budget, calendar or staffing figure appears in this document because no source holds one, and a conversion detail the checkout cannot settle is a gap rather than an assumption."
       ]
     },
@@ -246,11 +246,10 @@
         }
       ],
       "note": [
-        "**No wave carries a date, a duration, a blackout window or a staffing estimate.** The checkout holds no scheduler definition, no run book and no run history, so a plan that named one would be the only unevidenced figure in the set. The questions are in [[ref|OG||document 10]] (`OG-01`, `OG-38`).",
-        "The `TS-` inputs above are `Inferred` in their design and `Observed` in the units they exercise, as [[ref|9|test_suite_catalog|document 9]] says of itself, so a go/no-go input is a plan decision and not a measurement.",
+        "**A go/no-go cannot be calendared from the checkout**, so each gate above is triggered by its evidence rather than by a time; the calendar is `OG-01` and the duration `OG-38`, both held in [[ref|OG||document 10]].",
+        "**A go/no-go input is a plan decision, so it is `Inferred`, while the units it exercises are `Observed`.** The `TS-` suites above are this plan's choice of evidence, as [[ref|9|test_suite_catalog|document 9]] says of itself: every `JOB-`, `TXN-` and `IFC-` unit a suite names is an `Observed` row of documents 2, 4 and 5. Each rollback action above is `Inferred` for the same kind of reason — it is derived from the member that deletes and redefines its object rather than from a run of it — because a rollback nothing has executed is a design, and it is tagged as one.",
         "Every rollback action above assumes the extract a load consumes is current. `FIL-AWS.M2.CARDDEMO.DATEPARM` is the counter-example: it exists in the catalog and no member in the checkout creates it, which is why the report of `WAVE-B2` cannot be rehearsed from the repository alone.",
-        "The restores are bounded by retention rather than by design. Where the only copy is a generation with `LIMIT(5) SCRATCH` behind it (`app/jcl/DEFGDGB.jcl:24-29`), the fifth-oldest backup is the oldest state the estate can reach, and that bound travels into the target as a requirement rather than as a rollback plan.",
-        "**Every go/no-go input and every rollback action is `Inferred`**: the suites are a plan decision, as document 9 says of itself, and each restore is derived from the member that deletes and redefines its object rather than from a run of it. A rollback nothing has executed is a design, and it is tagged as one."
+        "The restores are bounded by retention rather than by design. Where the only copy is a generation with `LIMIT(5) SCRATCH` behind it (`app/jcl/DEFGDGB.jcl:24-29`), the fifth-oldest backup is the oldest state the estate can reach, and that bound travels into the target as a requirement rather than as a rollback plan."
       ]
     },
     "technical_risks": {
@@ -287,13 +286,13 @@
         },
         {
           "id": "R-06",
-          "risk": "The catalog snapshot is anonymised — `CATALOG.XXXXXXXX.YYYY` (`app/catlg/LISTCAT.txt:6`) and `VOLSER------------YYYYTU` (`:19`) — so record sizes and key lengths are usable and volumes, placement and catalog names are not.",
+          "risk": "**The catalog snapshot is anonymised** (`app/catlg/LISTCAT.txt:6`, `:19`), so a target sized from it would be sized from placeholders.",
           "wave": "All waves",
           "mitigation": "Use the snapshot only for the structural facts document 3 derives from it, and size the target from a measurement taken on the real catalog."
         },
         {
           "id": "R-07",
-          "risk": "`cardxref.txt` is 36 characters wide where the record is 50 bytes (`app/data/ASCII/cardxref.txt` against `app/cpy/CVACT03Y.cpy:4-8` and `README.md:73`), so a load built from the fixture pads or truncates 14 bytes per record and the mistake is silent because the key sits inside the first 36.",
+          "risk": "**The `cardxref.txt` width fault is silent**: a load built from the fixture pads or truncates each record and no count check catches it, because the key sits inside the fixture's first 36 characters (`app/data/ASCII/cardxref.txt`, `app/cpy/CVACT03Y.cpy:4-8`).",
           "wave": "`WAVE-B0`, `WAVE-B3`",
           "mitigation": "Load from the 50-byte EBCDIC member or pad the fixture explicitly, and check the `LRECL` at the boundary (`TS-06`) as well as the record count (`TS-03`), because a padding fault passes a count check."
         },
@@ -305,7 +304,7 @@
         },
         {
           "id": "R-09",
-          "risk": "Two copybooks declare the same record. `CUSTOMER-RECORD` is declared by `app/cpy/CUSTREC.cpy:4` and by `app/cpy/CVCUS01Y.cpy:4`, both 500 bytes, and the date-of-birth field is spelled `CUST-DOB-YYYYMMDD` in one (`:19`) and `CUST-DOB-YYYY-MM-DD` in the other (`:19`).",
+          "risk": "**`CUSTOMER-RECORD` is declared twice** and the two declarations disagree (`app/cpy/CUSTREC.cpy:4`, `:19`; `app/cpy/CVCUS01Y.cpy:4`, `:19`), so a target model built from either one drops the other's field names without saying so.",
           "wave": "`WAVE-B4`",
           "mitigation": "Convert by position from `CVCUS01Y`, which `README.md:72` names as the data set's layout, and record the difference so that a target model does not inherit two definitions of one entity."
         }

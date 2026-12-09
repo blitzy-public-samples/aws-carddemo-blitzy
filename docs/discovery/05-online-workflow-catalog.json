@@ -3,8 +3,8 @@
   "intro": [
     "This is the reference for the **online half of CardDemo**: every CICS transaction installed in the group `CARDDEMO`, every BMS map behind them, every online COBOL program that serves them, and the state the conversations carry between screens. It is written to be read without a mainframe: each transaction is described by what a user types, what the screen shows, which files are read or written and in which mode, and what happens when something fails.",
     "The counts are the repository's own. Eighteen `DEFINE TRANSACTION` statements are installed (`app/csd/CARDDEMO.CSD`), seventeen mapsets are defined and seventeen BMS map sources exist member for member, and seventeen COBOL programs in `app/cbl` receive control: one transaction, `TXN-CDV1`, is bound to a program whose source is not in the repository, and that is recorded as a gap rather than filled in. The eight CICS file definitions are all used by at least one online program.",
-    "Three conventions hold across the set. A transaction is identified as `TXN-` followed by the CICS transaction id, an online program as `PGM-` followed by the member name, and a mapset as `MAP-` followed by the mapset name; this document defines those identifiers and every other document cites them. Access mode is always read from the verb in the source — `EXEC CICS READ` is `read`, `READ ... UPDATE`, `REWRITE` and `DELETE` are `update`, `EXEC CICS WRITE` is `write` — and never assumed from the name of the file. Every fact read from the source ends with the repository path and the paragraph, field or copybook level it came from, so the reader can see where it was read; the disposition on each unit is document 8's and is cited to it in [[ref|8|transition_strategy|document 8]]; and where the sources do not settle a question this document says so and the question is registered (`OG-32`) in [[ref|OG||document 10]].",
-    "The fields of each map are listed one row per named `DFHMDF`, with the length, the input or protected attribute and the source line, because those positions are what a replacement screen or a screen-scraping consumer would have to reproduce. Unnamed `DFHMDF` fields carry static text and are counted, not listed."
+    "Three conventions hold across the set. A transaction is identified as `TXN-` followed by the CICS transaction id, an online program as `PGM-` followed by the member name, and a mapset as `MAP-` followed by the mapset name; this document defines those identifiers and every other document cites them. Access mode is always read from the verb in the source — `EXEC CICS READ` is `read`, `READ ... UPDATE`, `REWRITE` and `DELETE` are `update`, `EXEC CICS WRITE` is `write` — and never assumed from the name of the file. Every fact read from the source ends with the repository path and the paragraph, field or copybook level it came from, so the reader can see where it was read; the disposition on each unit is document 8's, and the pattern, the bridge and the back-out that go with it are in [[ref|8|transition_strategy|document 8]] rather than restated on the row; and where the sources do not settle a question this document says so and the question is registered (`OG-32`) in [[ref|OG||document 10]].",
+    "The fields of each map are listed one row per named `DFHMDF`, with the length, the input or protected attribute and the source line, because those positions are what a replacement screen or a screen-scraping consumer would have to reproduce. Unnamed `DFHMDF` fields carry static text and are counted, not listed; reading each unnamed `DFHMDF` as static screen text is `Inferred`, not `Observed`, because it follows from the statement form — a `LENGTH` and no field name — and no comment states it."
   ],
   "sections": {
     "summary": {
@@ -99,7 +99,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -118,11 +118,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CC00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CC00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COSGN00.bms`, the mapset from `DEFINE MAPSET(COSGN00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COSGN00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COSGN00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COSGN00.bms`, the mapset from `DEFINE MAPSET(COSGN00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COSGN00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COSGN00C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -211,7 +211,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -230,11 +230,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CM00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CM00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COMEN01.bms`, the mapset from `DEFINE MAPSET(COMEN01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COMEN01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COMEN01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COMEN01.bms`, the mapset from `DEFINE MAPSET(COMEN01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COMEN01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COMEN01C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -359,7 +359,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -378,11 +378,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CA00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CA00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COADM01.bms`, the mapset from `DEFINE MAPSET(COADM01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COADM01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COADM01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COADM01.bms`, the mapset from `DEFINE MAPSET(COADM01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COADM01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COADM01C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -507,7 +507,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
             },
             {
               "element": "Evidence",
@@ -526,11 +526,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAVW`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAVW`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COACTVW.bms`, the mapset from `DEFINE MAPSET(COACTVW)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COACTVW)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COACTVWC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COACTVW.bms`, the mapset from `DEFINE MAPSET(COACTVW)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COACTVW)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COACTVWC.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -723,7 +723,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
             },
             {
               "element": "Evidence",
@@ -742,11 +742,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAUP`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAUP`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COACTUP.bms`, the mapset from `DEFINE MAPSET(COACTUP)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COACTUP)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COACTUPC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COACTUP.bms`, the mapset from `DEFINE MAPSET(COACTUP)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COACTUP)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COACTUPC.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -1007,7 +1007,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
             },
             {
               "element": "Evidence",
@@ -1026,11 +1026,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCLI`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCLI`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDLI.bms`, the mapset from `DEFINE MAPSET(COCRDLI)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDLI)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDLIC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDLI.bms`, the mapset from `DEFINE MAPSET(COCRDLI)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDLI)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDLIC.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -1255,7 +1255,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
             },
             {
               "element": "Evidence",
@@ -1274,11 +1274,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCDL`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCDL`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDSL.bms`, the mapset from `DEFINE MAPSET(COCRDSL)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDSL)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDSLC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDSL.bms`, the mapset from `DEFINE MAPSET(COCRDSL)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDSL)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDSLC.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -1383,7 +1383,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
             },
             {
               "element": "Evidence",
@@ -1402,11 +1402,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCUP`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCUP`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDUP.bms`, the mapset from `DEFINE MAPSET(COCRDUP)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDUP)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDUPC.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COCRDUP.bms`, the mapset from `DEFINE MAPSET(COCRDUP)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COCRDUP)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COCRDUPC.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -1519,7 +1519,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
             },
             {
               "element": "Evidence",
@@ -1538,11 +1538,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN00.bms`, the mapset from `DEFINE MAPSET(COTRN00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN00.bms`, the mapset from `DEFINE MAPSET(COTRN00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN00C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -1823,7 +1823,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
             },
             {
               "element": "Evidence",
@@ -1842,11 +1842,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT01`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT01`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN01.bms`, the mapset from `DEFINE MAPSET(COTRN01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN01.bms`, the mapset from `DEFINE MAPSET(COTRN01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN01C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -1975,7 +1975,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
             },
             {
               "element": "Evidence",
@@ -1994,11 +1994,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT02`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT02`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN02.bms`, the mapset from `DEFINE MAPSET(COTRN02)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN02)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN02C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COTRN02.bms`, the mapset from `DEFINE MAPSET(COTRN02)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COTRN02)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COTRN02C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -2127,7 +2127,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B2`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B2`."
             },
             {
               "element": "Evidence",
@@ -2146,11 +2146,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B2`, with its transaction `TXN-CR00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B2`, with its transaction `TXN-CR00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/CORPT00.bms`, the mapset from `DEFINE MAPSET(CORPT00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(CORPT00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/CORPT00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/CORPT00.bms`, the mapset from `DEFINE MAPSET(CORPT00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(CORPT00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/CORPT00C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -2263,7 +2263,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
             },
             {
               "element": "Evidence",
@@ -2282,11 +2282,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CB00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CB00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COBIL00.bms`, the mapset from `DEFINE MAPSET(COBIL00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COBIL00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COBIL00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COBIL00.bms`, the mapset from `DEFINE MAPSET(COBIL00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COBIL00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COBIL00C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -2371,7 +2371,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -2390,11 +2390,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU00`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR00.bms`, the mapset from `DEFINE MAPSET(COUSR00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR00C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR00.bms`, the mapset from `DEFINE MAPSET(COUSR00)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR00)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR00C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -2675,7 +2675,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -2694,11 +2694,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU01`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU01`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR01.bms`, the mapset from `DEFINE MAPSET(COUSR01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR01C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR01.bms`, the mapset from `DEFINE MAPSET(COUSR01)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR01)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR01C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -2791,7 +2791,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -2810,11 +2810,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU02`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU02`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR02.bms`, the mapset from `DEFINE MAPSET(COUSR02)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR02)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR02C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR02.bms`, the mapset from `DEFINE MAPSET(COUSR02)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR02)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR02C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -2907,7 +2907,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
             },
             {
               "element": "Evidence",
@@ -2926,11 +2926,11 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU03`: the map has no disposition of its own and is disposed of with the transaction that sends it. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU03`: the map has no disposition of its own and is disposed of with the transaction that sends it."
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR03.bms`, the mapset from `DEFINE MAPSET(COUSR03)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR03)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR03C.cbl`. [[ev|Inferred]] for reading each unnamed `DFHMDF` as static screen text, which follows from the statement form — a `LENGTH` and no field name — and from no comment."
+              "detail": "[[ev|Observed]] for the map, the mapset, the sending program and every field row above — each `DFHMDF` field name, `Length:` and `Attribute:` read from `app/bms/COUSR03.bms`, the mapset from `DEFINE MAPSET(COUSR03)` (`app/csd/CARDDEMO.CSD#DEFINE MAPSET(COUSR03)`) and the `SEND MAP`/`RECEIVE MAP` pair from `app/cbl/COUSR03C.cbl`."
             },
             {
               "element": "TRNNAME",
@@ -3019,7 +3019,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`. The pattern, the bridge and the back-out for this unit are in [[ref|8|transition_strategy|document 8]]."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
             },
             {
               "element": "Evidence",
@@ -3114,7 +3114,7 @@
         },
         {
           "point": "The card master, its alternate-index path and the customer master are closed by their own load jobs",
-          "what_happens": "**All eight CICS file definitions are closed by some member, and only five of them by the shared pair.** `CARDDAT` and its alternate-index path `CARDAIX` are closed and reopened by the job that replaces them — `app/jcl/CARDFILE.jcl#CLCIFIL` (lines 26-27) ahead of its IDCAMS steps and `app/jcl/CARDFILE.jcl#OPCIFIL` (lines 122-123) after the last one — and `CUSTDAT` the same way by `app/jcl/CUSTFILE.jcl#CLCIFIL` (line 26) and `app/jcl/CUSTFILE.jcl#OPCIFIL` (line 80), so no card or customer master is replaced while the region still holds it. `TRANSACT` and its alternate-index path `CXACAIX`, already closed by `app/jcl/CLOSEFIL.jcl#CLCIFIL`, are closed a second time in the documented setup order by `app/jcl/TRANFILE.jcl#CLCIFIL` (lines 26-27) and given back by `app/jcl/TRANFILE.jcl#OPCIFIL` (lines 120-121). `CCXREF`, `ACCTDAT` and `USRSEC` are named in no other member, so for those three the shared pair is the only mechanism that takes them away. `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COACTVWC` and `PGM-COACTUPC` read or write the card, card-index and customer files.",
+          "what_happens": "**All eight CICS file definitions are closed by some member, and only five of them by the shared pair.** `CARDDAT` and its alternate-index path `CARDAIX` are closed and reopened by the job that replaces them — `app/jcl/CARDFILE.jcl#CLCIFIL` (lines 26-27) ahead of its IDCAMS steps and `app/jcl/CARDFILE.jcl#OPCIFIL` (lines 122-123) after the last one — and `CUSTDAT` the same way by `app/jcl/CUSTFILE.jcl#CLCIFIL` (line 26) and `app/jcl/CUSTFILE.jcl#OPCIFIL` (line 80), so no card or customer master is replaced while the region still holds it. `TRANSACT` and its alternate-index path `CXACAIX`, already closed by `app/jcl/CLOSEFIL.jcl#CLCIFIL`, are closed a second time in the documented setup order by `app/jcl/TRANFILE.jcl#CLCIFIL` (lines 26-27) and given back by `app/jcl/TRANFILE.jcl#OPCIFIL` (lines 120-121). `CCXREF` and `ACCTDAT` are named in no other member, so for those two the shared pair is the only mechanism that takes them away. **`USRSEC` has a third mechanism as well:** `JOB-DUSRSECJ` deletes the cluster `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` and defines it again with `KEYS(8,0)` and `RECORDSIZE(80,80)` before copying the records back in with IDCAMS `REPRO` (`app/jcl/DUSRSECJ.jcl:62-73`, and the `REPRO` at `:87`), and in the documented installation order that member runs ahead of `CLOSEFIL` (`README.md:86-87`), so it belongs in the set of members that must be sequenced against the region. What the region does when the cluster is deleted and redefined underneath it is stated by no source and is the runtime gap `OG-41` in [[ref|OG||document 10]]. `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COACTVWC` and `PGM-COACTUPC` read or write the card, card-index and customer files.",
           "when": "Each window is bounded by the member that owns it rather than by the shared pair: `CARDDAT` and `CARDAIX` are shut for the length of `CARDFILE` and `CUSTDAT` for the length of `CUSTFILE`, both of which sit between `CLOSEFIL` and `OPENFIL` in the documented orders (`README.md`, the installation job list and `README.md#Running full batch`); the second close of `TRANSACT` and `CXACAIX` falls inside that same span in the installation order, which is the only order that runs `TRANFILE`.",
           "what_the_target_must_keep": "A decision about what a card or account enquiry may see while the master it reads is being replaced, and about what the operator commands actually do to the region. The repository does not say what happens today, so the behaviour has to be established before it is replaced and is recorded as a runtime gap (`OG-41`) in [[ref|OG||document 10]]."
         },
@@ -3145,7 +3145,7 @@
           "id": "`IFC-23`",
           "direction": "Two-way",
           "what": "`3270` terminal session — the operator's screen: keystrokes and field values in, a formatted map and a message out, across seventeen mapsets and 441 named fields",
-          "used_by": "all 18 transactions",
+          "used_by": "17 of the 18 transactions, each against its documented mapset, plus `TXN-CDV1`, whose program `COCRDSEC` has no source member and no mapset (`OG-32`)",
           "coupling": "Tight — the field positions in `app/bms` are the whole interface, and a screen-scraped consumer would depend on them line by line"
         },
         {
@@ -3219,7 +3219,7 @@
           "coupling": "Loose — a console command to the region's command queue, so either side can be replaced without the other's code changing"
         }
       ],
-      "text_2": "**What a target has to preserve at these edges.** Seven of the eight VSAM crossings in the table are plain record interfaces and can be replaced by any store that keeps the keys: the user id for `USRSEC`, the account id for the account master, the customer id for the customer master `CUSTDAT` (`KEYS(9 0)` at `app/jcl/CUSTFILE.jcl:50`), and the card number and account key paths for the card and cross-reference files. The transaction master is the exception, because three writers share its key space: `TXN-CT02` and `TXN-CB00` derive the key of the record they add by browsing to the last record and adding one (`app/cbl/COTRN02C.cbl#ADD-TRANSACTION` lines 444-449, `app/cbl/COBIL00C.cbl#PROCESS-ENTER-KEY` lines 212-219) and write it with `EXEC CICS WRITE` (`app/cbl/COTRN02C.cbl#WRITE-TRANSACT-FILE`, `app/cbl/COBIL00C.cbl#WRITE-TRANSACT-FILE`), and the batch posting program `PGM-CBTRN02C` appends to the same cluster from the daily transaction file (`app/jcl/POSTTRAN.jcl:28-29`, `app/cbl/CBTRN02C.cbl#2900-WRITE-TRANSACTION-FILE`). The queue is the second exception, because the report's parameters travel inside the job's own JCL rather than as job arguments or a scheduler prompt. And the screen interface is the one that is easiest to overlook: seventeen mapsets of fixed field positions are what an operator sees, and a replacement that changes a position changes the interface for anyone automating against it."
+      "text_2": "**What a target has to preserve at these edges.** Seven of the eight VSAM crossings in the table are plain record interfaces and can be replaced by any store that keeps the keys: the user id for `USRSEC`, the account id for the account master, the customer id for the customer master `CUSTDAT` (`KEYS(9 0)` at `app/jcl/CUSTFILE.jcl:50`), and the card number and account key paths for the card and cross-reference files. The transaction master is the exception: a store that keeps its keys does not settle it, because its key sequence has more than one owner today, and **the target has to decide which writer owns that sequence before the file can move**. The rules the writers follow are set out once, in [[ref|5|online_and_batch_interaction_points|the interaction point on the transaction master]]. The queue is the second exception, because the report's parameters travel inside the job's own JCL rather than as job arguments or a scheduler prompt. And the screen interface is the one that is easiest to overlook: seventeen mapsets of fixed field positions are what an operator sees, and a replacement that changes a position changes the interface for anyone automating against it."
     }
   }
 }
