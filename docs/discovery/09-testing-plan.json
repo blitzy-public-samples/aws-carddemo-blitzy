@@ -288,7 +288,7 @@
         }
       ],
       "note": [
-        "**Widths are measured, not assumed.** Every width above comes from the file's own records, and the `README.md` dataset table agrees with all of them except `cardxref.txt`, which holds 36 characters where its record is 50.",
+        "**The `README.md` dataset table agrees with every width above except `cardxref.txt`**, whose 36 characters sit against the 50-byte record it is loaded into (`README.md:73`).",
         "**Nothing here has a volume.** The record counts are what the sample files hold; production sizes, growth and peak-day volumes are absent from the checkout and are carried as gaps rather than estimated here.",
         "**The fixtures are the input, not the expected result.** An expected result is captured from the current system for the same input: the fixture alone proves only that the same bytes went in, which is why every suite pairs its fixture row with a captured output."
       ]
