@@ -57,7 +57,7 @@
         },
         {
           "level": "Interface",
-          "what_is_tested": "The boundaries [[ref|2|interface_register|document 2]] registers: the extract-to-cluster loads `IFC-01` to `IFC-10`, the posting read of `AWS.M2.CARDDEMO.DALYTRAN.PS` (`IFC-11`), the reject generation (`IFC-12`), the generation hand-offs `IFC-14` to `IFC-22`, the 3270 conversation (`IFC-23`), the eight CICS file definitions (`IFC-24`), the `JOBS` transient data queue (`IFC-25`), the console commands that close and reopen files (`IFC-26`) and the four `SYSOUT`/`SYSPRINT` listings of a whole master file (`IFC-27` to `IFC-30`).",
+          "what_is_tested": "The boundaries [[ref|2|interface_register|document 2]] registers: the extract-to-cluster loads `IFC-01` to `IFC-10`, the posting read of `AWS.M2.CARDDEMO.DALYTRAN.PS` (`IFC-11`), the reject generation (`IFC-12`), the date-window parameter record `AWS.M2.CARDDEMO.DATEPARM` (`IFC-13`, its case blocked against `OG-36` in [[ref|OG||document 10]] until the governing date source is settled), the generation hand-offs `IFC-14` to `IFC-22`, the 3270 conversation (`IFC-23`), the eight CICS file definitions (`IFC-24`), the `JOBS` transient data queue (`IFC-25`), the console commands that close and reopen files (`IFC-26`) and the four `SYSOUT`/`SYSPRINT` listings of a whole master file (`IFC-27` to `IFC-30`).",
           "source_of_expected_result": "The attributes the sources state: `DCB=(RECFM=F,LRECL=430)` on the reject DD (`app/jcl/POSTTRAN.jcl:34-38`), the key order each cluster is defined with, and `DEFINE TDQUEUE(JOBS)` with `TYPE(EXTRA)`, `DDNAME(INREADER)` and `RECORDSIZE(80)` (`app/csd/CARDDEMO.CSD:499-505`). A fault injected into a record is judged against what the reader's code actually does with it, not against what it ought to do.",
           "where_it_runs": "Test partner directories and a test CICS region. No production data set is read or written and no console command is issued against a production region.",
           "suites": "`TS-06`, `TS-07`"
@@ -154,7 +154,7 @@
           "id": "TS-06",
           "suite": "File-boundary interface contracts",
           "purpose": "Check every file boundary at the attributes document 2 registers — record length, `DCB` `LRECL` and `RECFM`, key order, and what the reader does with a record it does not expect — before any data moves across it.",
-          "scope": "The loads behind `IFC-01` to `IFC-10` (`JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DUSRSECJ`, `JOB-TRANFILE`), the posting read and its reject file `IFC-11` and `IFC-12` (`JOB-POSTTRAN`), the generation hand-offs `IFC-14` to `IFC-22` (`JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-PRTCATBL`, `JOB-CREASTMT`), and the three definition jobs no run order schedules — `JOB-DEFCUST`, `JOB-REPTFILE` and `JOB-CBADMCDJ` — whose statements are checked for the idempotence a rerun needs — [[ref|2|interface_register|document 2]].",
+          "scope": "The loads behind `IFC-01` to `IFC-10` (`JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DUSRSECJ`, `JOB-TRANFILE`), the posting read and its reject file `IFC-11` and `IFC-12` (`JOB-POSTTRAN`), the date-window parameter record `IFC-13` that `JOB-TRANREPT` reads (case blocked against `OG-36` in [[ref|OG||document 10]]), the generation hand-offs `IFC-14` to `IFC-22` (`JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-PRTCATBL`, `JOB-CREASTMT`), and the three definition jobs no run order schedules — `JOB-DEFCUST`, `JOB-REPTFILE` and `JOB-CBADMCDJ` — whose statements are checked for the idempotence a rerun needs — [[ref|2|interface_register|document 2]].",
           "level": "Interface",
           "waves": "`WAVE-B0`, `WAVE-B4`",
           "mode": "Automated, run against test partner directories and a test region's own `IDCAMS` and `SORT` steps"
@@ -274,7 +274,7 @@
         {
           "data_set": "`FIL-AWS.M2.CARDDEMO.DATEPARM` — **must be built**",
           "contents": "One 80-byte record carrying the date window the transaction report filters on (`FD FD-DATEPARM-REC PIC X(80)`, `app/cbl/CBTRN03C.cbl:87-88`). No member in `app/jcl` creates it, and the same window is also written as two `SYMNAMES` literals (`app/proc/TRANREPT.prc:41-42`) and inline by `PGM-CORPT00C` (`app/cbl/CORPT00C.cbl:116-125`), so **which source governs has to be settled before this row can be used**. The delivery team must build the record once it is, and the question is recorded (`OG-13`, `OG-36`) in [[ref|OG||document 10]].",
-          "used_by": "`TS-05`, `TS-08`"
+          "used_by": "`TS-05`, `TS-06`, `TS-08`"
         },
         {
           "data_set": "Copies of the masters at production scale — **must be built, owner to be named**",
