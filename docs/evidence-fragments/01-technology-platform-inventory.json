@@ -1,0 +1,379 @@
+{
+  "entries": [
+    {
+      "id": "EV-01-001",
+      "source": "samples/proc/BUILDONL.prc",
+      "location": "the //BLDONL PROC statement and the IGYCRCTL compile step",
+      "detail": "Compile parameters for the online build: `IGYCRCTL` with `PARM=(CICS,NODYNAM,RENT,NOSEQ)`, which translates each `EXEC CICS` command into a CICS API call. `SYSLIB` points at the CICS copy library."
+    },
+    {
+      "id": "EV-01-002",
+      "source": "samples/proc/BUILDBAT.prc",
+      "location": "the //BLDBAT PROC statement and the IGYCRCTL compile step",
+      "detail": [
+        "Compile parameters for the batch build: `IGYCRCTL` with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)` — quoted literals, no CICS translation and no `RENT`.",
+        "The same procedure declares `COBLIB=IGY.SIGYCOMP.V63`."
+      ]
+    },
+    {
+      "id": "EV-01-003",
+      "source": "samples/proc",
+      "location": "the three build procedures BUILDBAT.prc, BUILDBMS.prc and BUILDONL.prc",
+      "detail": [
+        "297 lines. `BUILDBAT.prc` declares `//BLDBAT PROC`, `BUILDONL.prc` declares `//BLDONL PROC` and `BUILDBMS.prc` declares `//BUILDBMS PROC`, so the member name and the procedure name differ for the first two and neither can be derived from the other. The member that exists is `BUILDBMS.prc`; a member named `BUILDMS.prc` does not.",
+        "`BUILDBAT.prc` declares five symbolic parameters with their defaults: `COBLIB=IGY.SIGYCOMP.V63`, `CPYBKS=&HLQ..CARDDEMO.CPY`, `SOURCE=&HLQ..CARDDEMO.CBL`, `LOADLIB=&HLQ..CARDDEMO.LOADLIB` and `LISTING=&HLQ..CARDDEMO.LST`. They are the compile parameters because the `IGYCRCTL` step reads `&SOURCE(&MEM)` as its `SYSIN` and `&CPYBKS` as its `SYSLIB`.",
+        "`BUILDONL.prc` repeats the same five and adds `DFHLOAD`, `DFHCOB` and `DFHSAMP` for the CICS build. `BUILDBMS.prc` carries `SRCCODE`, `LOADLIB`, `CPYBKS`, `CICSMAC` and `LISTING` in their place for the map build.",
+        "The link-edit step is `EXEC PGM=HEWL`, and the link-edit libraries are `CEE.SCEELKED` and `CEE.SCEELKEX` with the compile step reading `CEE.SCEESAMP`."
+      ]
+    },
+    {
+      "id": "EV-01-004",
+      "source": "app/jcl",
+      "location": "the 29 members, counted across their EXEC statements",
+      "detail": "The 79 `EXEC` statements break down as 3 that invoke the procedure `REPROC` and 76 that run a program: 51 `IDCAMS`, 8 `SDSF`, 4 `SORT`, 3 `IEFBR14`, 1 `IEBGENER`, 1 `DFHCSDUP` and 8 application programs. With the procedure members' single `IDCAMS` step the estate holds 52 `IDCAMS` steps of 83 `EXEC` statements in total."
+    },
+    {
+      "id": "EV-01-005",
+      "source": "samples/jcl",
+      "location": "the three build members BATCMP.jcl, BMSCMP.jcl and CICCMP.jcl",
+      "detail": "`BATCMP.jcl` carries `JOB CNJBATMP` with `EXEC BUILDBAT`; `BMSCMP.jcl` carries `JOB CBLDBMS` with `EXEC BUILDBMS,MAPNAME=CICSMAP`; `CICCMP.jcl` carries `JOB CICCMP` with `EXEC BUILDONL`. The `JOB` names differ from the member names. `README.md` calls these samples to be adapted to the local environment rather than the production build."
+    },
+    {
+      "id": "EV-01-006",
+      "source": "app/bms",
+      "location": "the 17 map sources, each holding DFHMSD, DFHMDI and DFHMDF statements",
+      "detail": [
+        "Each source holds a `DFHMSD` control statement, a `DFHMDI` map and 24 to 128 `DFHMDF` fields, of which 10 to 59 are named.",
+        "`samples/proc/BUILDBMS.prc` assembles each source twice: with `ASMA90 PARM='SYSPARM(MAP),DECK,NOLOAD'` for the physical map and with `SYSPARM(DSECT)` for the symbolic map copybook."
+      ]
+    },
+    {
+      "id": "EV-01-007",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "the DEFINE statements in GROUP(CARDDEMO)",
+      "detail": [
+        "505 lines holding 18 `DEFINE TRANSACTION`, 17 `DEFINE MAPSET`, 18 `DEFINE PROGRAM`, 8 `DEFINE FILE`, 2 `DEFINE LIBRARY` and 1 `DEFINE TDQUEUE`, every one of them in `GROUP(CARDDEMO)`.",
+        "`CARDDLIB` is `STATUS(ENABLED)` and `COM2DOLL` is `STATUS(DISABLED)`; both point at `DSNAME01(AWS.M2.CARDDEMO.LOADLIB)`. The transient data queue is `JOBS`.",
+        "There is no `DEFINE GROUP` statement and no `ADD` or `REPLACE` control statement, so the member is a list of definitions rather than an installation script. The estate's only `DFHCSDUP` step carries a second copy of them inline in `JOB-CBADMCDJ`."
+      ]
+    },
+    {
+      "id": "EV-01-008",
+      "source": "app/jcl",
+      "location": "the IDCAMS control statements, inline across 52 steps",
+      "detail": [
+        "Counted across the 52 steps: `DEFINE CLUSTER` 13 statements, two of them written `DEFINE    CLUSTER` with several spaces between the words, `DEFINE ALTERNATEINDEX` 4, `DEFINE PATH` 4, `DEFINE GENERATIONDATAGROUP` 1, `BLDINDEX` 4, `REPRO` 12 and `DELETE` 18.",
+        "They are the only definition of the VSAM and GDG estate outside the catalog snapshot, so the data architecture of document 3 is read as much from IDCAMS as from the CSD."
+      ]
+    },
+    {
+      "id": "EV-01-009",
+      "source": "app/jcl/COMBTRAN.jcl",
+      "location": "the SYMNAMES card of the SORT step",
+      "detail": "`SYMNAMES` and `OUTREC` cards are written inline in five members: `COMBTRAN.jcl`, `CREASTMT.JCL`, `PRTCATBL.jcl`, `TRANREPT.jcl` and `app/proc/TRANREPT.prc`. The cards declare record layouts and reformat output, so part of the batch logic sits in the sort rather than in a COBOL program."
+    },
+    {
+      "id": "EV-01-010",
+      "source": "app/jcl/CLOSEFIL.jcl",
+      "location": "the SDSF steps carrying CEMT SET FIL commands",
+      "detail": [
+        "Lines of the form `/F CICSAWSA,'CEMT SET FIL(...) CLO'` or `... OPE'`, with the CICS file named in place of the dots, are fed to `SDSF` steps in `CLOSEFIL`, `OPENFIL`, `TRANFILE`, `CARDFILE` and `CUSTFILE`.",
+        "The batch estate stops and restarts CICS files by console command, and the region it names, `CICSAWSA`, appears in no other member."
+      ]
+    },
+    {
+      "id": "EV-01-011",
+      "source": "app/data/ASCII",
+      "location": "the nine fixed-width load files",
+      "detail": "626 records in total with no header record: 300-byte account records, 150-byte card records, 36-byte card cross-references, 500-byte customer records, 350-byte daily transactions and four reference files of 50 to 60 bytes. They are the load input for the master-file jobs, and the shape of each record is the record copybook's."
+    },
+    {
+      "id": "EV-01-012",
+      "source": "app/data/EBCDIC",
+      "location": "the twelve binary members and the .gitkeep placeholder",
+      "detail": "Twelve binary members including one `.INIT` skeleton (`AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`) and a `.gitkeep` placeholder. Their contents are EBCDIC rather than fixed-width ASCII, so what they hold is gap `OG-12` in document 10."
+    },
+    {
+      "id": "EV-01-013",
+      "source": "app/cpy/CVTRA07Y.cpy",
+      "location": "the edited numeric pictures in the report copybook and their counterparts in the programs",
+      "detail": [
+        "Presentation editing is part of the record definition, so the statement and report formats are data structures rather than a presentation layer.",
+        "The width each declaration takes in its record follows its picture: 15 bytes for the five `ZZZ`-edited fields, one `+ZZZ,ZZZ,ZZZ.99` in `COACTUPC` and four `-ZZZ,ZZZ,ZZZ.ZZ` and `+ZZZ,ZZZ,ZZZ.ZZ` fields in the report copybook; 14 for `+9999999999.99` in `COBIL00C`; 13 for `9(9).99-` and the two `Z(9).99-` fields in `CBSTM03A`; and 12 for the six `+99999999.99` fields.",
+        "One further declaration is commented out in `COACTVWC`."
+      ]
+    },
+    {
+      "id": "EV-01-014",
+      "source": "app/cpy/CVCRD01Y.cpy",
+      "location": "column 1 to 8 of the fixed-format members",
+      "detail": [
+        "`CVCRD01Y` and `CSMSG02Y` are fixed-format throughout, carrying sequence numbers in columns 1 to 6 and code from column 8 onward; `CSUTLDPY` holds one fixed-format statement of that same form, the sequence number `005100` followed by `CALL 'CSUTLDTC'`.",
+        "A reformat that ignores columns rewrites them, so column handling has to be a deliberate step rather than a side effect of an editor."
+      ]
+    },
+    {
+      "id": "EV-01-015",
+      "source": "app/cbl/CBSTM03A.CBL",
+      "location": "the COMP3-VARIABLES group and the other packed decimal declarations",
+      "detail": [
+        "The amount case is `WS-TOTAL-AMT PIC S9(9)V99` in the `COMP3-VARIABLES` group of `CBSTM03A`, with further declarations in `CBTRN03C`, `COACTUPC`, `COCRDLIC` and `COBIL00C`.",
+        "Amounts are binary-coded decimal with an implied scale, so the arithmetic and its rounding must survive conversion exactly."
+      ]
+    },
+    {
+      "id": "EV-01-016",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "the DEFINE PROGRAM and DEFINE FILE statements",
+      "detail": [
+        "Program attributes are `CONCURRENCY(QUASIRENT)`, `EXECKEY(USER)`, `DATALOCATION(ANY)`, `API(CICSAPI)`, `DYNAMIC(NO)` and `CEDF(YES)`.",
+        "File attributes are `RLSACCESS(NO)`, `LSRPOOLNUM(1)`, `READINTEG(UNCOMMITTED)` and `DSNSHARING(ALLREQS)`, with no record-level sharing, no journaling and no forward recovery.",
+        "The CSD records a change agent release but no version. The only version evidence is the sample build procedures' `OEM.CICSTS.V05R06M0.CICS.SDFHLOAD` and `SDFHCOB` data sets, so the release is inferred rather than stated."
+      ]
+    },
+    {
+      "id": "EV-01-017",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "the DEFINE FILE statements and the browse verbs in the online programs",
+      "detail": [
+        "`BROWSE`, `ADD`, `DELETE`, `READ` and `UPDATE` are enabled on every file definition.",
+        "The online programs browse with `STARTBR` in 5 members, read on with `READNEXT` in 3 and end with `ENDBR` in 5 for paging, as in `COCRDLIC`.",
+        "Six clusters are exposed to CICS through 8 file definitions, two of them alternate-index paths; the batch jobs define the alternate index and path they use."
+      ]
+    },
+    {
+      "id": "EV-01-018",
+      "source": "app/bms/COSGN00.bms",
+      "location": "the DFHMSD control statement and the DFHMDF fields",
+      "detail": [
+        "Map attributes are `CTRL=(ALARM,FREEKB)`, `EXTATT=YES`, `LANG=COBOL`, `MODE=INOUT`, `STORAGE=AUTO` and `TIOAPFX=YES`.",
+        "Each map carries 24 to 128 `DFHMDF` fields with `ATTRB`, `COLOR` and `POS`, of which 10 to 59 are named. The generated copy of each map carries the input view and its `REDEFINES` output view."
+      ]
+    },
+    {
+      "id": "EV-01-019",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "the DEFINE TDQUEUE statement",
+      "detail": [
+        "`DEFINE TDQUEUE(JOBS) TYPE(EXTRA) DDNAME(INREADER) TYPEFILE(OUTPUT) RECORDSIZE(80)`. The report request program writes to it with `EXEC CICS WRITEQ TD QUEUE('JOBS')`.",
+        "No MQ call, no other transient data queue and no temporary storage queue is used anywhere in the 28 programs."
+      ]
+    },
+    {
+      "id": "EV-01-020",
+      "source": "app/jcl/DUSRSECJ.jcl",
+      "location": "the IEBGENER step that copies the seeded security file",
+      "detail": "One application step copies the seeded security file in `JOB-DUSRSECJ`, and five build steps use `IEBGENER`: three put a listing on SYSOUT, one copies the CICS stub `DFHEILID` forward and one copies the map source forward for a later step."
+    },
+    {
+      "id": "EV-01-021",
+      "source": "app/cbl/CSUTLDTC.cbl",
+      "location": "the PROCEDURE DIVISION USING parameters, the CEEDAYS call and the paragraph names",
+      "detail": "Validates one date string against a format mask and returns a severity and a message: its interface is `PROCEDURE DIVISION USING LS-DATE, LS-DATE-FORMAT, LS-RESULT` with three `PIC X` parameters (`app/cbl/CSUTLDTC.cbl`), it calls `CEEDAYS` to convert the string to a Lillian day number, maps the nine CEEDAYS feedback codes to a fifteen-character result and moves the severity to `RETURN-CODE`. Its callers accept severity `0000` as a valid date and message `2513` as an acceptable blank (`app/cbl/CORPT00C.cbl`). It declares its own working storage (`app/cbl/CSUTLDTC.cbl`) and copies no copybook; the shape its callers pass is `PIC X(10)`, `PIC X(10)` and an 80-byte result area whose last 61 bytes are the message text (`app/cbl/COTRN02C.cbl`, where `CSUTLDTC-RESULT` is `X(04)` + `X(11)` + `X(04)` + `X(61)`), the same 80 bytes the callee declares as `01 LS-RESULT PIC X(80)` (`app/cbl/CSUTLDTC.cbl`). No job and no transaction reaches it directly: it is only ever called."
+    },
+    {
+      "id": "EV-01-022",
+      "source": "app/cpy/COADM02Y.cpy",
+      "location": "01-level CARDDEMO-ADMIN-MENU-OPTIONS",
+      "detail": "`01 CARDDEMO-ADMIN-MENU-OPTIONS` (`app/cpy/COADM02Y.cpy`): `CDEMO-ADMIN-OPT-COUNT` PIC 9(02) VALUE 4, then four option entries of `FILLER` PIC 9(02), PIC X(35) holding the option text and PIC X(08) holding the program to transfer to, redefined as `CDEMO-ADMIN-OPT OCCURS 9 TIMES` of `CDEMO-ADMIN-OPT-NUM` PIC 9(02), `CDEMO-ADMIN-OPT-NAME` PIC X(35) and `CDEMO-ADMIN-OPT-PGMNAME` PIC X(08). Four options exist and nine slots are reserved: 9(02) + 4 x (9(02) + X(35) + X(08)) = 182 bytes. The nine-slot view is the longer of the two: the `OCCURS 9` redefinition is 405 bytes against the 180-byte data view it redefines (`app/cpy/COADM02Y.cpy`), so the 01-level allocates 407 bytes — 225 more than the 182 the four entries account for — while only those four entries carry values, and `PGM-COADM01C` bounds both its option check and its menu-build loop at `CDEMO-ADMIN-OPT-COUNT` (`app/cbl/COADM01C.cbl`), so the reserved slots are never read. Used by: `PGM-COADM01C` (`app/cbl/COADM01C.cbl`). Length: 182."
+    },
+    {
+      "id": "EV-01-023",
+      "source": "app/cpy/COCOM01Y.cpy",
+      "location": "01-level CARDDEMO-COMMAREA",
+      "detail": "`01 CARDDEMO-COMMAREA` (`app/cpy/COCOM01Y.cpy`) in five groups: `CDEMO-GENERAL-INFO` with `CDEMO-FROM-TRANID` PIC X(04), `CDEMO-FROM-PROGRAM` PIC X(08), `CDEMO-TO-TRANID` PIC X(04), `CDEMO-TO-PROGRAM` PIC X(08), `CDEMO-USER-ID` PIC X(08), `CDEMO-USER-TYPE` PIC X(01) with 88-level values `A` for an administrator and `U` for a user, and the re-entry flag `CDEMO-PGM-CONTEXT` PIC 9(01) (`app/cpy/COCOM01Y.cpy`) with 88-level values `0` for a first entry and `1` for a re-entry; `CDEMO-CUSTOMER-INFO` with `CDEMO-CUST-ID` PIC 9(09) and the first, middle and last names PIC X(25) each; `CDEMO-ACCOUNT-INFO` with `CDEMO-ACCT-ID` PIC 9(11) and `CDEMO-ACCT-STATUS` PIC X(01); `CDEMO-CARD-INFO` with `CDEMO-CARD-NUM` PIC 9(16); and `CDEMO-MORE-INFO` with `CDEMO-LAST-MAP` and `CDEMO-LAST-MAPSET` PIC X(7) each. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl`). Length: 160."
+    },
+    {
+      "id": "EV-01-024",
+      "source": "app/cpy/COMEN02Y.cpy",
+      "location": "01-level CARDDEMO-MAIN-MENU-OPTIONS",
+      "detail": "`01 CARDDEMO-MAIN-MENU-OPTIONS` (`app/cpy/COMEN02Y.cpy`): `CDEMO-MENU-OPT-COUNT` PIC 9(02) VALUE 10, then ten option entries of `FILLER` PIC 9(02) (option number), PIC X(35) (option text), PIC X(08) (program name) and PIC X(01) (user type), redefined as `CDEMO-MENU-OPT OCCURS 12 TIMES` of `CDEMO-MENU-OPT-NUM` PIC 9(02), `CDEMO-MENU-OPT-NAME` PIC X(35), `CDEMO-MENU-OPT-PGMNAME` PIC X(08) and `CDEMO-MENU-OPT-USRTYPE` PIC X(01). Ten options exist and twelve slots are reserved: 9(02) + 10 x 46 = 462 bytes. The twelve-slot view is the longer of the two: the `OCCURS 12` redefinition is 552 bytes against the 460-byte data view it redefines (`app/cpy/COMEN02Y.cpy`), so the 01-level allocates 554 bytes — 92 more than the 462 the ten entries account for — while only those ten entries carry values, and `PGM-COMEN01C` bounds both its option check and its menu-build loop at `CDEMO-MENU-OPT-COUNT` (`app/cbl/COMEN01C.cbl`), so the reserved slots are never read. Used by: `PGM-COMEN01C` (`app/cbl/COMEN01C.cbl`). Length: 462."
+    },
+    {
+      "id": "EV-01-025",
+      "source": "app/cpy/COSTM01.CPY",
+      "location": "01-level TRNX-RECORD",
+      "detail": "`01 TRNX-RECORD` (`app/cpy/COSTM01.CPY`), a 350-byte transaction record resequenced for the statement: `TRNX-KEY` with `TRNX-CARD-NUM` PIC X(16) and `TRNX-ID` PIC X(16), then `TRNX-REST` with `TRNX-TYPE-CD` PIC X(02), `TRNX-CAT-CD` PIC 9(04), `TRNX-SOURCE` PIC X(10), `TRNX-DESC` PIC X(100), `TRNX-AMT` PIC S9(09)V99, `TRNX-MERCHANT-ID` PIC 9(09), `TRNX-MERCHANT-NAME` PIC X(50), `TRNX-MERCHANT-CITY` PIC X(50), `TRNX-MERCHANT-ZIP` PIC X(10), `TRNX-ORIG-TS` and `TRNX-PROC-TS` PIC X(26) each and `FILLER` PIC X(20). It is not a store record — the transaction master's layout is `app/cpy/CVTRA05Y.cpy`, defined in [[ref|3|data_layouts|document 3]] — it is the printed record the statement program builds. Used by: `PGM-CBSTM03A` (`app/cbl/CBSTM03A.CBL`). Length: 350."
+    },
+    {
+      "id": "EV-01-026",
+      "source": "app/cpy/COTTL01Y.cpy",
+      "location": "01-level CCDA-SCREEN-TITLE",
+      "detail": "`01 CCDA-SCREEN-TITLE` (`app/cpy/COTTL01Y.cpy`): `CCDA-TITLE01` PIC X(40) VALUE ' AWS Mainframe Modernization ', `CCDA-TITLE02` PIC X(40) VALUE ' CardDemo ' and `CCDA-THANK-YOU` PIC X(40) VALUE 'Thank you for using CCDA application... '. Every screen carries the same two title lines. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl`). Length: 120."
+    },
+    {
+      "id": "EV-01-027",
+      "source": "app/cpy/CSDAT01Y.cpy",
+      "location": "01-level WS-DATE-TIME",
+      "detail": "`01 WS-DATE-TIME` (`app/cpy/CSDAT01Y.cpy`): `WS-CURDATE-DATA` holding `WS-CURDATE` (year 9(04), month 9(02), day 9(02)) with `WS-CURDATE-N` REDEFINES PIC 9(08) and `WS-CURTIME` (hours, minutes, seconds and hundredths 9(02) each) with `WS-CURTIME-N` REDEFINES PIC 9(08); `WS-CURDATE-MM-DD-YY` as 9(02)/'/'/9(02)/'/'/9(02); `WS-CURTIME-HH-MM-SS` as 9(02)/':'/9(02)/':'/9(02); and `WS-TIMESTAMP` as 9(04)'-'9(02)'-'9(02)' '9(02)':'9(02)':'9(02)'.9(06). Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl`). Length: 58."
+    },
+    {
+      "id": "EV-01-028",
+      "source": "app/cpy/CSLKPCDY.cpy",
+      "location": "01-levels WS-US-PHONE-AREA-CODE-TO-EDIT, US-STATE-CODE-TO-EDIT and US-STATE-ZIPCODE-TO-EDIT",
+      "detail": "Three 01-levels and 1,276 values, with no storage beyond four short fields: `WS-US-PHONE-AREA-CODE-TO-EDIT` PIC XXX (`app/cpy/CSLKPCDY.cpy`) carrying three separate 88-level lists — 490 phone area codes, 410 general-purpose codes and 80 easy-recognition area codes; `US-STATE-CODE-TO-EDIT` PIC X(2) with 56 state and territory codes; and `US-STATE-ZIPCODE-TO-EDIT`, which declares two fields, `US-STATE-AND-FIRST-ZIP2` PIC X(4) carrying 240 state-plus-ZIP combinations and `LAST-3-OF-ZIP` PIC X(3) carrying the last three digits of the ZIP code. The 1,318 lines are almost all value lists. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl`). Length: 12 (3 + 2 + 4 + 3)."
+    },
+    {
+      "id": "EV-01-029",
+      "source": "app/cpy/CSMSG01Y.cpy",
+      "location": "01-level CCDA-COMMON-MESSAGES",
+      "detail": "`01 CCDA-COMMON-MESSAGES` (`app/cpy/CSMSG01Y.cpy`): `CCDA-MSG-THANK-YOU` PIC X(50) VALUE 'Thank you for using CardDemo application... ' and `CCDA-MSG-INVALID-KEY` PIC X(50) VALUE 'Invalid key pressed. Please see below... '. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl`). Length: 100."
+    },
+    {
+      "id": "EV-01-030",
+      "source": "app/cpy/CSMSG02Y.cpy",
+      "location": "01-level ABEND-DATA",
+      "detail": "`01 ABEND-DATA` (`app/cpy/CSMSG02Y.cpy`, in fixed format with sequence numbers in columns 1-6): `ABEND-CODE` PIC X(4), `ABEND-CULPRIT` PIC X(8), `ABEND-REASON` PIC X(50) and `ABEND-MSG` PIC X(72), all initialised to spaces. The original member header names it `CABENDD.CPY`, so the member was renamed at some point and only the header remembers the old name. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC` (`app/cbl/COACTUPC.cbl`). Length: 134."
+    },
+    {
+      "id": "EV-01-031",
+      "source": "app/cpy/CSSETATY.cpy",
+      "location": "the procedure snippet, which declares no data",
+      "detail": "No data levels: ten lines of procedure code (`app/cpy/CSSETATY.cpy`) that set a screen field red and put '*' in it when its flag is blank, written against placeholder names `(TESTVAR1)`, `(SCRNVAR2)` and `(MAPNAME3)`. It can therefore only be used through `COPY CSSETATY REPLACING`, which `COACTUPC` does 39 times (`app/cbl/COACTUPC.cbl`). Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl`). Length: 0 (a snippet with no data description)."
+    },
+    {
+      "id": "EV-01-032",
+      "source": "app/cpy/CSSTRPFY.cpy",
+      "location": "paragraph YYYY-STORE-PFKEY",
+      "detail": "No data levels: one paragraph, `YYYY-STORE-PFKEY` (`app/cpy/CSSTRPFY.cpy`), with an `EVALUATE TRUE` over `EIBAID` that sets one `CCARD-AID-*` condition for ENTER, CLEAR, PA1, PA2 and each PF key, ending at `YYYY-STORE-PFKEY-EXIT`. The paragraph name is copied literally — none of the five programs that copy the member passes a `REPLACING` clause — and every one of them `PERFORM`s `YYYY-STORE-PFKEY` verbatim (`app/cbl/COACTUPC.cbl`, `app/cbl/COACTVWC.cbl`, `app/cbl/COCRDSLC.cbl`). Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC` (`app/cbl/COACTUPC.cbl`). Length: 0 (a paragraph with no data description)."
+    },
+    {
+      "id": "EV-01-033",
+      "source": "app/cpy/CSUTLDPY.cpy",
+      "location": "paragraphs EDIT-DATE-CCYYMMDD to EDIT-DATE-OF-BIRTH",
+      "detail": "No data levels: the paragraphs `EDIT-DATE-CCYYMMDD`, `EDIT-YEAR-CCYY`, `EDIT-MONTH`, `EDIT-DAY`, `EDIT-DAY-MONTH-YEAR`, `EDIT-DATE-LE` and `EDIT-DATE-OF-BIRTH` with their `-EXIT` paragraphs (`app/cpy/CSUTLDPY.cpy`). `EDIT-DATE-LE` calls `CALL 'CSUTLDTC'` with the date the edits above have assembled and the `YYYYMMDD` mask, and sets the day, month and year error flags when the routine returns a severity other than `0`; `EDIT-DATE-OF-BIRTH` compares against `FUNCTION CURRENT-DATE`; each edit leaves its paragraph with `GO TO` under a comment that calls it an intentional deviation from structured programming. The fields the paragraphs work on are declared by `CPY-CSUTLDWY`. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl`). Length: 0 (procedure text only)."
+    },
+    {
+      "id": "EV-01-034",
+      "source": "app/cpy/CSUTLDWY.cpy",
+      "location": "level-10 areas WS-EDIT-DATE-CCYYMMDD to WS-DATE-VALIDATION-RESULT",
+      "detail": "Seven level-10 areas with no 01-level, copied into a program's working storage (`app/cpy/CSUTLDWY.cpy`): `WS-EDIT-DATE-CCYYMMDD` (century `PIC X(2)`, year `PIC X(2)`, month and day `PIC X(2)` each, with numeric REDEFINES and 88-level checks for century 20/19, month 1-12 and day ranges); `WS-EDIT-DATE-CCYYMMDD-N` REDEFINES PIC 9(8); `WS-EDIT-DATE-BINARY` PIC S9(9) BINARY; `WS-CURRENT-DATE` with a `PIC X(8)` date, its numeric REDEFINES and a binary form; `WS-EDIT-DATE-FLGS` with `WS-EDIT-YEAR-FLG`, `WS-EDIT-MONTH` and `WS-EDIT-DAY` PIC X(01) each and valid, not-ok and blank 88-level values; `WS-DATE-FORMAT` PIC X(08) VALUE 'YYYYMMDD'; and `WS-DATE-VALIDATION-RESULT`, the severity, message number, result text, test date and mask the caller reads back. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl`). Length: 115 across the seven areas."
+    },
+    {
+      "id": "EV-01-035",
+      "source": "app/cpy/CVCRD01Y.cpy",
+      "location": "01-level CC-WORK-AREAS",
+      "detail": "`01 CC-WORK-AREAS` (`app/cpy/CVCRD01Y.cpy`, in fixed format with sequence numbers in columns 1-6): `CCARD-AID` PIC X(5) with 88-level values for ENTER, CLEAR, PA1, PA2 and PF1 to PF12; `CCARD-NEXT-PROG` PIC X(8), `CCARD-NEXT-MAPSET` and `CCARD-NEXT-MAP` PIC X(7) each; `CCARD-ERROR-MSG` and `CCARD-RETURN-MSG` PIC X(75) each, the latter with an 88-level value of LOW-VALUES meaning 'no message'; and the three identifiers `CC-ACCT-ID` PIC X(11), `CC-CARD-NUM` PIC X(16) and `CC-CUST-ID` PIC X(09), each with a numeric REDEFINES. Three further fields are commented out in the member — `CCARD-LAST-PROG`, `CCARD-RETURN-TO-PROG` and `CCARD-FUNCTION` with its two 88-level values — so the layout has drifted from the one the early screens were written against. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC` (`app/cbl/COACTUPC.cbl`). Length: 213."
+    },
+    {
+      "id": "EV-01-036",
+      "source": "app/cpy/CVTRA07Y.cpy",
+      "location": "01-levels REPORT-NAME-HEADER to REPORT-GRAND-TOTALS",
+      "detail": "Seven 01-levels: `REPORT-NAME-HEADER` (`app/cpy/CVTRA07Y.cpy`) with `REPT-SHORT-NAME` PIC X(38), `REPT-LONG-NAME` PIC X(41), `REPT-DATE-HEADER` PIC X(12), `REPT-START-DATE` and `REPT-END-DATE` PIC X(10) and a `FILLER` PIC X(04) ' to '; `TRANSACTION-DETAIL-REPORT` with `TRAN-REPORT-TRANS-ID` PIC X(16), `TRAN-REPORT-ACCOUNT-ID` PIC X(11), `TRAN-REPORT-TYPE-CD` PIC X(02), `TRAN-REPORT-TYPE-DESC` PIC X(15), `TRAN-REPORT-CAT-CD` PIC 9(04), `TRAN-REPORT-CAT-DESC` PIC X(29), `TRAN-REPORT-SOURCE` PIC X(10), `TRAN-REPORT-AMT` PIC -ZZZ,ZZZ,ZZZ.ZZ and the `FILLER` separators between them; `TRANSACTION-HEADER-1` with seven `FILLER` items PIC X(17), X(12), X(19), X(35), X(14), X(01) (a one-byte spacer between the 'Tran Source' heading and the amount heading) and X(16); `TRANSACTION-HEADER-2` PIC X(133) VALUE ALL '-'; and the three total lines `REPORT-PAGE-TOTALS`, `REPORT-ACCOUNT-TOTALS` and `REPORT-GRAND-TOTALS`, each a heading, a dotted filler and a total PIC +ZZZ,ZZZ,ZZZ.ZZ. Used by: `PGM-CBTRN03C` (`app/cbl/CBTRN03C.cbl`). Length: 812 across the seven 01-levels (115, 114, 114, 133, 112, 112, 112)."
+    },
+    {
+      "id": "EV-01-037",
+      "source": "app/cpy/UNUSED1Y.cpy",
+      "location": "01-level UNUSED-DATA",
+      "detail": "`01 UNUSED-DATA` (`app/cpy/UNUSED1Y.cpy`) declares `UNUSED-ID` PIC X(08), `UNUSED-FNAME` and `UNUSED-LNAME` PIC X(20) each, `UNUSED-PWD` PIC X(08), `UNUSED-TYPE` PIC X(01) and `UNUSED-FILLER` PIC X(23) — the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy`, field for field, under different names (`app/cpy/CSUSR01Y.cpy`). Whether it is a discarded variant or a member kept for a compile that no longer exists is not established. Used by: none (no `COPY` statement in `app/cbl` names it). Length: 80."
+    },
+    {
+      "id": "EV-01-038",
+      "source": "app/cpy-bms/COACTUP.CPY",
+      "location": "01-levels CACTUPAI and CACTUPAO",
+      "detail": "Generated symbolic map of the `COACTUP` map in `app/bms/COACTUP.bms`: input view `CACTUPAI` and output view `CACTUPAO REDEFINES CACTUPAI`, both 1095 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `ACSTTUSI`/`ACSTTUSO` PIC X(1), `OPNYEARI`/`OPNYEARO` PIC X(4), `OPNMONI`/`OPNMONO` PIC X(2), `OPNDAYI`/`OPNDAYO` PIC X(2), `ACRDLIMI`/`ACRDLIMO` PIC X(15), `EXPYEARI`/`EXPYEARO` PIC X(4), `EXPMONI`/`EXPMONO` PIC X(2), `EXPDAYI`/`EXPDAYO` PIC X(2), `ACSHLIMI`/`ACSHLIMO` PIC X(15), `RISYEARI`/`RISYEARO` PIC X(4), `RISMONI`/`RISMONO` PIC X(2), `RISDAYI`/`RISDAYO` PIC X(2), `ACURBALI`/`ACURBALO` PIC X(15), `ACRCYCRI`/`ACRCYCRO` PIC X(15), `AADDGRPI`/`AADDGRPO` PIC X(10), `ACRCYDBI`/`ACRCYDBO` PIC X(15), `ACSTNUMI`/`ACSTNUMO` PIC X(9), `ACTSSN1I`/`ACTSSN1O` PIC X(3), `ACTSSN2I`/`ACTSSN2O` PIC X(2), `ACTSSN3I`/`ACTSSN3O` PIC X(4), `DOBYEARI`/`DOBYEARO` PIC X(4), `DOBMONI`/`DOBMONO` PIC X(2), `DOBDAYI`/`DOBDAYO` PIC X(2), `ACSTFCOI`/`ACSTFCOO` PIC X(3), `ACSFNAMI`/`ACSFNAMO` PIC X(25), `ACSMNAMI`/`ACSMNAMO` PIC X(25), `ACSLNAMI`/`ACSLNAMO` PIC X(25), `ACSADL1I`/`ACSADL1O` PIC X(50), `ACSSTTEI`/`ACSSTTEO` PIC X(2), `ACSADL2I`/`ACSADL2O` PIC X(50), `ACSZIPCI`/`ACSZIPCO` PIC X(5), `ACSCITYI`/`ACSCITYO` PIC X(50), `ACSCTRYI`/`ACSCTRYO` PIC X(3), `ACSPH1AI`/`ACSPH1AO` PIC X(3), `ACSPH1BI`/`ACSPH1BO` PIC X(3), `ACSPH1CI`/`ACSPH1CO` PIC X(4), `ACSGOVTI`/`ACSGOVTO` PIC X(20), `ACSPH2AI`/`ACSPH2AO` PIC X(3), `ACSPH2BI`/`ACSPH2BO` PIC X(3), `ACSPH2CI`/`ACSPH2CO` PIC X(4), `ACSEFTCI`/`ACSEFTCO` PIC X(10), `ACSPFLGI`/`ACSPFLGO` PIC X(1), `INFOMSGI`/`INFOMSGO` PIC X(45), `ERRMSGI`/`ERRMSGO` PIC X(78), `FKEYSI`/`FKEYSO` PIC X(21), `FKEY05I`/`FKEY05O` PIC X(7), `FKEY12I`/`FKEY12O` PIC X(10). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 54 x 7 + 705 = 1095` bytes. The 54 named `DFHMDF` fields in `app/bms/COACTUP.bms` carry the same 705 data bytes in total. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl`). Length: 1095."
+    },
+    {
+      "id": "EV-01-039",
+      "source": "app/cpy-bms/COACTVW.CPY",
+      "location": "01-levels CACTVWAI and CACTVWAO",
+      "detail": "Generated symbolic map of the `COACTVW` map in `app/bms/COACTVW.bms`: input view `CACTVWAI` and output view `CACTVWAO REDEFINES CACTVWAI`, both 955 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI` PIC 99999999999 / `ACCTSIDO` PIC X(11), `ACSTTUSI`/`ACSTTUSO` PIC X(1), `ADTOPENI`/`ADTOPENO` PIC X(10), `ACRDLIMI` PIC X(15) / `ACRDLIMO` PIC +ZZZ,ZZZ,ZZZ.99, `AEXPDTI`/`AEXPDTO` PIC X(10), `ACSHLIMI` PIC X(15) / `ACSHLIMO` PIC +ZZZ,ZZZ,ZZZ.99, `AREISDTI`/`AREISDTO` PIC X(10), `ACURBALI` PIC X(15) / `ACURBALO` PIC +ZZZ,ZZZ,ZZZ.99, `ACRCYCRI` PIC X(15) / `ACRCYCRO` PIC +ZZZ,ZZZ,ZZZ.99, `AADDGRPI`/`AADDGRPO` PIC X(10), `ACRCYDBI` PIC X(15) / `ACRCYDBO` PIC +ZZZ,ZZZ,ZZZ.99, `ACSTNUMI`/`ACSTNUMO` PIC X(9), `ACSTSSNI`/`ACSTSSNO` PIC X(12), `ACSTDOBI`/`ACSTDOBO` PIC X(10), `ACSTFCOI`/`ACSTFCOO` PIC X(3), `ACSFNAMI`/`ACSFNAMO` PIC X(25), `ACSMNAMI`/`ACSMNAMO` PIC X(25), `ACSLNAMI`/`ACSLNAMO` PIC X(25), `ACSADL1I`/`ACSADL1O` PIC X(50), `ACSSTTEI`/`ACSSTTEO` PIC X(2), `ACSADL2I`/`ACSADL2O` PIC X(50), `ACSZIPCI`/`ACSZIPCO` PIC X(5), `ACSCITYI`/`ACSCITYO` PIC X(50), `ACSCTRYI`/`ACSCTRYO` PIC X(3), `ACSPHN1I`/`ACSPHN1O` PIC X(13), `ACSGOVTI`/`ACSGOVTO` PIC X(20), `ACSPHN2I`/`ACSPHN2O` PIC X(13), `ACSEFTCI`/`ACSEFTCO` PIC X(10), `ACSPFLGI`/`ACSPFLGO` PIC X(1), `INFOMSGI`/`INFOMSGO` PIC X(45), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 37 x 7 + 684 = 955` bytes. The 37 named `DFHMDF` fields in `app/bms/COACTVW.bms` carry the same 684 data bytes in total. The output view names the same fields with an `O` suffix and edits the six numeric ones — `ACCTSIDO` PIC X(11) and `ACRDLIMO`, `ACSHLIMO`, `ACURBALO`, `ACRCYCRO` and `ACRCYDBO` each PIC +ZZZ,ZZZ,ZZZ.99 — every edited picture occupying the same bytes as the input picture it replaces (`app/cpy-bms/COACTVW.CPY`), so both views are the same length. Used by: `PGM-COACTVWC` (`app/cbl/COACTVWC.cbl`). Length: 955."
+    },
+    {
+      "id": "EV-01-040",
+      "source": "app/cpy-bms/COADM01.CPY",
+      "location": "01-levels COADM1AI and COADM1AO",
+      "detail": "Generated symbolic map of the `COADM01` map in `app/bms/COADM01.bms`: input view `COADM1AI` and output view `COADM1AO REDEFINES COADM1AI`, both 820 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `OPTN001I`/`OPTN001O` PIC X(40), `OPTN002I`/`OPTN002O` PIC X(40), `OPTN003I`/`OPTN003O` PIC X(40), `OPTN004I`/`OPTN004O` PIC X(40), `OPTN005I`/`OPTN005O` PIC X(40), `OPTN006I`/`OPTN006O` PIC X(40), `OPTN007I`/`OPTN007O` PIC X(40), `OPTN008I`/`OPTN008O` PIC X(40), `OPTN009I`/`OPTN009O` PIC X(40), `OPTN010I`/`OPTN010O` PIC X(40), `OPTN011I`/`OPTN011O` PIC X(40), `OPTN012I`/`OPTN012O` PIC X(40), `OPTIONI`/`OPTIONO` PIC X(2), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 20 x 7 + 668 = 820` bytes. The 20 named `DFHMDF` fields in `app/bms/COADM01.bms` carry the same 668 data bytes in total. Used by: `PGM-COADM01C` (`app/cbl/COADM01C.cbl`). Length: 820."
+    },
+    {
+      "id": "EV-01-041",
+      "source": "app/cpy-bms/COBIL00.CPY",
+      "location": "01-levels COBIL0AI and COBIL0AO",
+      "detail": "Generated symbolic map of the `COBIL00` map in `app/bms/COBIL00.bms`: input view `COBIL0AI` and output view `COBIL0AO REDEFINES COBIL0AI`, both 294 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACTIDINI`/`ACTIDINO` PIC X(11), `CURBALI`/`CURBALO` PIC X(14), `CONFIRMI`/`CONFIRMO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 10 x 7 + 212 = 294` bytes. The 10 named `DFHMDF` fields in `app/bms/COBIL00.bms` carry the same 212 data bytes in total. Used by: `PGM-COBIL00C` (`app/cbl/COBIL00C.cbl`). Length: 294."
+    },
+    {
+      "id": "EV-01-042",
+      "source": "app/cpy-bms/COCRDLI.CPY",
+      "location": "01-levels CCRDLIAI and CCRDLIAO",
+      "detail": "Generated symbolic map of the `COCRDLI` map in `app/bms/COCRDLI.bms`: input view `CCRDLIAI` and output view `CCRDLIAO REDEFINES CCRDLIAI`, both 797 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `PAGENOI`/`PAGENOO` PIC X(3), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `CARDSIDI`/`CARDSIDO` PIC X(16), `CRDSEL1I`/`CRDSEL1O` PIC X(1), `ACCTNO1I`/`ACCTNO1O` PIC X(11), `CRDNUM1I`/`CRDNUM1O` PIC X(16), `CRDSTS1I`/`CRDSTS1O` PIC X(1), `CRDSEL2I`/`CRDSEL2O` PIC X(1), `CRDSTP2I`/`CRDSTP2O` PIC X(1), `ACCTNO2I`/`ACCTNO2O` PIC X(11), `CRDNUM2I`/`CRDNUM2O` PIC X(16), `CRDSTS2I`/`CRDSTS2O` PIC X(1), `CRDSEL3I`/`CRDSEL3O` PIC X(1), `CRDSTP3I`/`CRDSTP3O` PIC X(1), `ACCTNO3I`/`ACCTNO3O` PIC X(11), `CRDNUM3I`/`CRDNUM3O` PIC X(16), `CRDSTS3I`/`CRDSTS3O` PIC X(1), `CRDSEL4I`/`CRDSEL4O` PIC X(1), `CRDSTP4I`/`CRDSTP4O` PIC X(1), `ACCTNO4I`/`ACCTNO4O` PIC X(11), `CRDNUM4I`/`CRDNUM4O` PIC X(16), `CRDSTS4I`/`CRDSTS4O` PIC X(1), `CRDSEL5I`/`CRDSEL5O` PIC X(1), `CRDSTP5I`/`CRDSTP5O` PIC X(1), `ACCTNO5I`/`ACCTNO5O` PIC X(11), `CRDNUM5I`/`CRDNUM5O` PIC X(16), `CRDSTS5I`/`CRDSTS5O` PIC X(1), `CRDSEL6I`/`CRDSEL6O` PIC X(1), `CRDSTP6I`/`CRDSTP6O` PIC X(1), `ACCTNO6I`/`ACCTNO6O` PIC X(11), `CRDNUM6I`/`CRDNUM6O` PIC X(16), `CRDSTS6I`/`CRDSTS6O` PIC X(1), `CRDSEL7I`/`CRDSEL7O` PIC X(1), `CRDSTP7I`/`CRDSTP7O` PIC X(1), `ACCTNO7I`/`ACCTNO7O` PIC X(11), `CRDNUM7I`/`CRDNUM7O` PIC X(16), `CRDSTS7I`/`CRDSTS7O` PIC X(1), `INFOMSGI`/`INFOMSGO` PIC X(45), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 45 x 7 + 470 = 797` bytes. The 45 named `DFHMDF` fields in `app/bms/COCRDLI.bms` carry the same 470 data bytes in total. Used by: `PGM-COCRDLIC` (`app/cbl/COCRDLIC.cbl`). Length: 797."
+    },
+    {
+      "id": "EV-01-043",
+      "source": "app/cpy-bms/COCRDSL.CPY",
+      "location": "01-levels CCRDSLAI and CCRDSLAO",
+      "detail": "Generated symbolic map of the `COCRDSL` map in `app/bms/COCRDSL.bms`: input view `CCRDSLAI` and output view `CCRDSLAO REDEFINES CCRDSLAI`, both 504 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `CARDSIDI`/`CARDSIDO` PIC X(16), `CRDNAMEI`/`CRDNAMEO` PIC X(50), `CRDSTCDI`/`CRDSTCDO` PIC X(1), `EXPMONI`/`EXPMONO` PIC X(2), `EXPYEARI`/`EXPYEARO` PIC X(4), `INFOMSGI`/`INFOMSGO` PIC X(40), `ERRMSGI`/`ERRMSGO` PIC X(80), `FKEYSI`/`FKEYSO` PIC X(75). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 15 x 7 + 387 = 504` bytes. The 15 named `DFHMDF` fields in `app/bms/COCRDSL.bms` carry the same 387 data bytes in total. Used by: `PGM-COCRDSLC` (`app/cbl/COCRDSLC.cbl`). Length: 504."
+    },
+    {
+      "id": "EV-01-044",
+      "source": "app/cpy-bms/COCRDUP.CPY",
+      "location": "01-levels CCRDUPAI and CCRDUPAO",
+      "detail": "Generated symbolic map of the `COCRDUP` map in `app/bms/COCRDUP.bms`: input view `CCRDUPAI` and output view `CCRDUPAO REDEFINES CCRDUPAI`, both 484 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `CARDSIDI`/`CARDSIDO` PIC X(16), `CRDNAMEI`/`CRDNAMEO` PIC X(50), `CRDSTCDI`/`CRDSTCDO` PIC X(1), `EXPMONI`/`EXPMONO` PIC X(2), `EXPYEARI`/`EXPYEARO` PIC X(4), `EXPDAYI`/`EXPDAYO` PIC X(2), `INFOMSGI`/`INFOMSGO` PIC X(40), `ERRMSGI`/`ERRMSGO` PIC X(80), `FKEYSI`/`FKEYSO` PIC X(21), `FKEYSCI`/`FKEYSCO` PIC X(18). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 17 x 7 + 353 = 484` bytes. The 17 named `DFHMDF` fields in `app/bms/COCRDUP.bms` carry the same 353 data bytes in total. Used by: `PGM-COCRDUPC` (`app/cbl/COCRDUPC.cbl`). Length: 484."
+    },
+    {
+      "id": "EV-01-045",
+      "source": "app/cpy-bms/COMEN01.CPY",
+      "location": "01-levels COMEN1AI and COMEN1AO",
+      "detail": "Generated symbolic map of the `COMEN01` map in `app/bms/COMEN01.bms`: input view `COMEN1AI` and output view `COMEN1AO REDEFINES COMEN1AI`, both 820 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `OPTN001I`/`OPTN001O` PIC X(40), `OPTN002I`/`OPTN002O` PIC X(40), `OPTN003I`/`OPTN003O` PIC X(40), `OPTN004I`/`OPTN004O` PIC X(40), `OPTN005I`/`OPTN005O` PIC X(40), `OPTN006I`/`OPTN006O` PIC X(40), `OPTN007I`/`OPTN007O` PIC X(40), `OPTN008I`/`OPTN008O` PIC X(40), `OPTN009I`/`OPTN009O` PIC X(40), `OPTN010I`/`OPTN010O` PIC X(40), `OPTN011I`/`OPTN011O` PIC X(40), `OPTN012I`/`OPTN012O` PIC X(40), `OPTIONI`/`OPTIONO` PIC X(2), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 20 x 7 + 668 = 820` bytes. The 20 named `DFHMDF` fields in `app/bms/COMEN01.bms` carry the same 668 data bytes in total. Used by: `PGM-COMEN01C` (`app/cbl/COMEN01C.cbl`). Length: 820."
+    },
+    {
+      "id": "EV-01-046",
+      "source": "app/cpy-bms/CORPT00.CPY",
+      "location": "01-levels CORPT0AI and CORPT0AO",
+      "detail": "Generated symbolic map of the `CORPT00` map in `app/bms/CORPT00.bms`: input view `CORPT0AI` and output view `CORPT0AO REDEFINES CORPT0AI`, both 337 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `MONTHLYI`/`MONTHLYO` PIC X(1), `YEARLYI`/`YEARLYO` PIC X(1), `CUSTOMI`/`CUSTOMO` PIC X(1), `SDTMMI`/`SDTMMO` PIC X(2), `SDTDDI`/`SDTDDO` PIC X(2), `SDTYYYYI`/`SDTYYYYO` PIC X(4), `EDTMMI`/`EDTMMO` PIC X(2), `EDTDDI`/`EDTDDO` PIC X(2), `EDTYYYYI`/`EDTYYYYO` PIC X(4), `CONFIRMI`/`CONFIRMO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 17 x 7 + 206 = 337` bytes. The 17 named `DFHMDF` fields in `app/bms/CORPT00.bms` carry the same 206 data bytes in total. Used by: `PGM-CORPT00C` (`app/cbl/CORPT00C.cbl`). Length: 337."
+    },
+    {
+      "id": "EV-01-047",
+      "source": "app/cpy-bms/COSGN00.CPY",
+      "location": "01-levels COSGN0AI and COSGN0AO",
+      "detail": "Generated symbolic map of the `COSGN00` map in `app/bms/COSGN00.bms`: input view `COSGN0AI` and output view `COSGN0AO REDEFINES COSGN0AI`, both 308 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(9), `APPLIDI`/`APPLIDO` PIC X(8), `SYSIDI`/`SYSIDO` PIC X(8), `USERIDI`/`USERIDO` PIC X(8), `PASSWDI`/`PASSWDO` PIC X(8), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 11 x 7 + 219 = 308` bytes. The 11 named `DFHMDF` fields in `app/bms/COSGN00.bms` carry the same 219 data bytes in total. Used by: `PGM-COSGN00C` (`app/cbl/COSGN00C.cbl`). Length: 308."
+    },
+    {
+      "id": "EV-01-048",
+      "source": "app/cpy-bms/COTRN00.CPY",
+      "location": "01-levels COTRN0AI and COTRN0AO",
+      "detail": "Generated symbolic map of the `COTRN00` map in `app/bms/COTRN00.bms`: input view `COTRN0AI` and output view `COTRN0AO REDEFINES COTRN0AI`, both 1265 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `PAGENUMI`/`PAGENUMO` PIC X(8), `TRNIDINI`/`TRNIDINO` PIC X(16), `SEL0001I`/`SEL0001O` PIC X(1), `TRNID01I`/`TRNID01O` PIC X(16), `TDATE01I`/`TDATE01O` PIC X(8), `TDESC01I`/`TDESC01O` PIC X(26), `TAMT001I`/`TAMT001O` PIC X(12), `SEL0002I`/`SEL0002O` PIC X(1), `TRNID02I`/`TRNID02O` PIC X(16), `TDATE02I`/`TDATE02O` PIC X(8), `TDESC02I`/`TDESC02O` PIC X(26), `TAMT002I`/`TAMT002O` PIC X(12), `SEL0003I`/`SEL0003O` PIC X(1), `TRNID03I`/`TRNID03O` PIC X(16), `TDATE03I`/`TDATE03O` PIC X(8), `TDESC03I`/`TDESC03O` PIC X(26), `TAMT003I`/`TAMT003O` PIC X(12), `SEL0004I`/`SEL0004O` PIC X(1), `TRNID04I`/`TRNID04O` PIC X(16), `TDATE04I`/`TDATE04O` PIC X(8), `TDESC04I`/`TDESC04O` PIC X(26), `TAMT004I`/`TAMT004O` PIC X(12), `SEL0005I`/`SEL0005O` PIC X(1), `TRNID05I`/`TRNID05O` PIC X(16), `TDATE05I`/`TDATE05O` PIC X(8), `TDESC05I`/`TDESC05O` PIC X(26), `TAMT005I`/`TAMT005O` PIC X(12), `SEL0006I`/`SEL0006O` PIC X(1), `TRNID06I`/`TRNID06O` PIC X(16), `TDATE06I`/`TDATE06O` PIC X(8), `TDESC06I`/`TDESC06O` PIC X(26), `TAMT006I`/`TAMT006O` PIC X(12), `SEL0007I`/`SEL0007O` PIC X(1), `TRNID07I`/`TRNID07O` PIC X(16), `TDATE07I`/`TDATE07O` PIC X(8), `TDESC07I`/`TDESC07O` PIC X(26), `TAMT007I`/`TAMT007O` PIC X(12), `SEL0008I`/`SEL0008O` PIC X(1), `TRNID08I`/`TRNID08O` PIC X(16), `TDATE08I`/`TDATE08O` PIC X(8), `TDESC08I`/`TDESC08O` PIC X(26), `TAMT008I`/`TAMT008O` PIC X(12), `SEL0009I`/`SEL0009O` PIC X(1), `TRNID09I`/`TRNID09O` PIC X(16), `TDATE09I`/`TDATE09O` PIC X(8), `TDESC09I`/`TDESC09O` PIC X(26), `TAMT009I`/`TAMT009O` PIC X(12), `SEL0010I`/`SEL0010O` PIC X(1), `TRNID10I`/`TRNID10O` PIC X(16), `TDATE10I`/`TDATE10O` PIC X(8), `TDESC10I`/`TDESC10O` PIC X(26), `TAMT010I`/`TAMT010O` PIC X(12), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 59 x 7 + 840 = 1265` bytes. The 59 named `DFHMDF` fields in `app/bms/COTRN00.bms` carry the same 840 data bytes in total. Used by: `PGM-COTRN00C` (`app/cbl/COTRN00C.cbl`). Length: 1265."
+    },
+    {
+      "id": "EV-01-049",
+      "source": "app/cpy-bms/COTRN01.CPY",
+      "location": "01-levels COTRN1AI and COTRN1AO",
+      "detail": "Generated symbolic map of the `COTRN01` map in `app/bms/COTRN01.bms`: input view `COTRN1AI` and output view `COTRN1AO REDEFINES COTRN1AI`, both 575 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `TRNIDINI`/`TRNIDINO` PIC X(16), `TRNIDI`/`TRNIDO` PIC X(16), `CARDNUMI`/`CARDNUMO` PIC X(16), `TTYPCDI`/`TTYPCDO` PIC X(2), `TCATCDI`/`TCATCDO` PIC X(4), `TRNSRCI`/`TRNSRCO` PIC X(10), `TDESCI`/`TDESCO` PIC X(60), `TRNAMTI`/`TRNAMTO` PIC X(12), `TORIGDTI`/`TORIGDTO` PIC X(10), `TPROCDTI`/`TPROCDTO` PIC X(10), `MIDI`/`MIDO` PIC X(9), `MNAMEI`/`MNAMEO` PIC X(30), `MCITYI`/`MCITYO` PIC X(25), `MZIPI`/`MZIPO` PIC X(10), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 21 x 7 + 416 = 575` bytes. The 21 named `DFHMDF` fields in `app/bms/COTRN01.bms` carry the same 416 data bytes in total. Used by: `PGM-COTRN01C` (`app/cbl/COTRN01C.cbl`). Length: 575."
+    },
+    {
+      "id": "EV-01-050",
+      "source": "app/cpy-bms/COTRN02.CPY",
+      "location": "01-levels COTRN2AI and COTRN2AO",
+      "detail": "Generated symbolic map of the `COTRN02` map in `app/bms/COTRN02.bms`: input view `COTRN2AI` and output view `COTRN2AO REDEFINES COTRN2AI`, both 555 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACTIDINI`/`ACTIDINO` PIC X(11), `CARDNINI`/`CARDNINO` PIC X(16), `TTYPCDI`/`TTYPCDO` PIC X(2), `TCATCDI`/`TCATCDO` PIC X(4), `TRNSRCI`/`TRNSRCO` PIC X(10), `TDESCI`/`TDESCO` PIC X(60), `TRNAMTI`/`TRNAMTO` PIC X(12), `TORIGDTI`/`TORIGDTO` PIC X(10), `TPROCDTI`/`TPROCDTO` PIC X(10), `MIDI`/`MIDO` PIC X(9), `MNAMEI`/`MNAMEO` PIC X(30), `MCITYI`/`MCITYO` PIC X(25), `MZIPI`/`MZIPO` PIC X(10), `CONFIRMI`/`CONFIRMO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 21 x 7 + 396 = 555` bytes. The 21 named `DFHMDF` fields in `app/bms/COTRN02.bms` carry the same 396 data bytes in total. Used by: `PGM-COTRN02C` (`app/cbl/COTRN02C.cbl`). Length: 555."
+    },
+    {
+      "id": "EV-01-051",
+      "source": "app/cpy-bms/COUSR00.CPY",
+      "location": "01-levels COUSR0AI and COUSR0AO",
+      "detail": "Generated symbolic map of the `COUSR00` map in `app/bms/COUSR00.bms`: input view `COUSR0AI` and output view `COUSR0AO REDEFINES COUSR0AI`, both 1127 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `PAGENUMI`/`PAGENUMO` PIC X(8), `USRIDINI`/`USRIDINO` PIC X(8), `SEL0001I`/`SEL0001O` PIC X(1), `USRID01I`/`USRID01O` PIC X(8), `FNAME01I`/`FNAME01O` PIC X(20), `LNAME01I`/`LNAME01O` PIC X(20), `UTYPE01I`/`UTYPE01O` PIC X(1), `SEL0002I`/`SEL0002O` PIC X(1), `USRID02I`/`USRID02O` PIC X(8), `FNAME02I`/`FNAME02O` PIC X(20), `LNAME02I`/`LNAME02O` PIC X(20), `UTYPE02I`/`UTYPE02O` PIC X(1), `SEL0003I`/`SEL0003O` PIC X(1), `USRID03I`/`USRID03O` PIC X(8), `FNAME03I`/`FNAME03O` PIC X(20), `LNAME03I`/`LNAME03O` PIC X(20), `UTYPE03I`/`UTYPE03O` PIC X(1), `SEL0004I`/`SEL0004O` PIC X(1), `USRID04I`/`USRID04O` PIC X(8), `FNAME04I`/`FNAME04O` PIC X(20), `LNAME04I`/`LNAME04O` PIC X(20), `UTYPE04I`/`UTYPE04O` PIC X(1), `SEL0005I`/`SEL0005O` PIC X(1), `USRID05I`/`USRID05O` PIC X(8), `FNAME05I`/`FNAME05O` PIC X(20), `LNAME05I`/`LNAME05O` PIC X(20), `UTYPE05I`/`UTYPE05O` PIC X(1), `SEL0006I`/`SEL0006O` PIC X(1), `USRID06I`/`USRID06O` PIC X(8), `FNAME06I`/`FNAME06O` PIC X(20), `LNAME06I`/`LNAME06O` PIC X(20), `UTYPE06I`/`UTYPE06O` PIC X(1), `SEL0007I`/`SEL0007O` PIC X(1), `USRID07I`/`USRID07O` PIC X(8), `FNAME07I`/`FNAME07O` PIC X(20), `LNAME07I`/`LNAME07O` PIC X(20), `UTYPE07I`/`UTYPE07O` PIC X(1), `SEL0008I`/`SEL0008O` PIC X(1), `USRID08I`/`USRID08O` PIC X(8), `FNAME08I`/`FNAME08O` PIC X(20), `LNAME08I`/`LNAME08O` PIC X(20), `UTYPE08I`/`UTYPE08O` PIC X(1), `SEL0009I`/`SEL0009O` PIC X(1), `USRID09I`/`USRID09O` PIC X(8), `FNAME09I`/`FNAME09O` PIC X(20), `LNAME09I`/`LNAME09O` PIC X(20), `UTYPE09I`/`UTYPE09O` PIC X(1), `SEL0010I`/`SEL0010O` PIC X(1), `USRID10I`/`USRID10O` PIC X(8), `FNAME10I`/`FNAME10O` PIC X(20), `LNAME10I`/`LNAME10O` PIC X(20), `UTYPE10I`/`UTYPE10O` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 59 x 7 + 702 = 1127` bytes. The 59 named `DFHMDF` fields in `app/bms/COUSR00.bms` carry the same 702 data bytes in total. Used by: `PGM-COUSR00C` (`app/cbl/COUSR00C.cbl`). Length: 1127."
+    },
+    {
+      "id": "EV-01-052",
+      "source": "app/cpy-bms/COUSR01.CPY",
+      "location": "01-levels COUSR1AI and COUSR1AO",
+      "detail": "Generated symbolic map of the `COUSR01` map in `app/bms/COUSR01.bms`: input view `COUSR1AI` and output view `COUSR1AO REDEFINES COUSR1AI`, both 339 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `FNAMEI`/`FNAMEO` PIC X(20), `LNAMEI`/`LNAMEO` PIC X(20), `USERIDI`/`USERIDO` PIC X(8), `PASSWDI`/`PASSWDO` PIC X(8), `USRTYPEI`/`USRTYPEO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 12 x 7 + 243 = 339` bytes. The 12 named `DFHMDF` fields in `app/bms/COUSR01.bms` carry the same 243 data bytes in total. Used by: `PGM-COUSR01C` (`app/cbl/COUSR01C.cbl`). Length: 339."
+    },
+    {
+      "id": "EV-01-053",
+      "source": "app/cpy-bms/COUSR02.CPY",
+      "location": "01-levels COUSR2AI and COUSR2AO",
+      "detail": "Generated symbolic map of the `COUSR02` map in `app/bms/COUSR02.bms`: input view `COUSR2AI` and output view `COUSR2AO REDEFINES COUSR2AI`, both 339 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `USRIDINI`/`USRIDINO` PIC X(8), `FNAMEI`/`FNAMEO` PIC X(20), `LNAMEI`/`LNAMEO` PIC X(20), `PASSWDI`/`PASSWDO` PIC X(8), `USRTYPEI`/`USRTYPEO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 12 x 7 + 243 = 339` bytes. The 12 named `DFHMDF` fields in `app/bms/COUSR02.bms` carry the same 243 data bytes in total. Used by: `PGM-COUSR02C` (`app/cbl/COUSR02C.cbl`). Length: 339."
+    },
+    {
+      "id": "EV-01-054",
+      "source": "app/cpy-bms/COUSR03.CPY",
+      "location": "01-levels COUSR3AI and COUSR3AO",
+      "detail": "Generated symbolic map of the `COUSR03` map in `app/bms/COUSR03.bms`: input view `COUSR3AI` and output view `COUSR3AO REDEFINES COUSR3AI`, both 324 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `USRIDINI`/`USRIDINO` PIC X(8), `FNAMEI`/`FNAMEO` PIC X(20), `LNAMEI`/`LNAMEO` PIC X(20), `USRTYPEI`/`USRTYPEO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 11 x 7 + 235 = 324` bytes. The 11 named `DFHMDF` fields in `app/bms/COUSR03.bms` carry the same 235 data bytes in total. Used by: `PGM-COUSR03C` (`app/cbl/COUSR03C.cbl`). Length: 324."
+    },
+    {
+      "id": "EV-01-055",
+      "source": "samples/proc/BUILDONL.prc",
+      "location": "the SYSLIB DD of the IGYCRCTL compile step, which points at the CICS copy library",
+      "detail": "Neither member is in the repository, and the online programs cannot be compiled without them: they supply the `EIBAID`/`DFHENTER`/`DFHPF*` constants and the `DFHRED`/`DFHGREEN`/`DFHNEUTRAL`-style attributes the code moves into screen fields. Their absence is also the proof that the online programs must be compiled with the CICS compiler dialect, because `SYSLIB` has to point at the CICS copy library (`samples/proc/BUILDONL.prc`). No `CPY-` identifier is given to them here: they are not units of this estate and do not enter the copybook count."
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "entries": [
+    {
+      "id": "EV-07-001",
+      "source": "app/cbl/CBTRN02C.cbl",
+      "location": "paragraphs 2700-B-UPDATE-TCATBAL-REC (line 528) and 2800-UPDATE-ACCOUNT-REC (line 554)",
+      "detail": "`PGM-CBTRN02C` rewrites the account record in `2800-UPDATE-ACCOUNT-REC` and the category balance in `2700-B-UPDATE-TCATBAL-REC`."
+    },
+    {
+      "id": "EV-07-002",
+      "source": "app/cbl/CBACT04C.cbl",
+      "location": "paragraphs 1000-TCATBALF-GET-NEXT (line 325) and 1050-UPDATE-ACCOUNT (line 356)",
+      "detail": "`PGM-CBACT04C` rewrites the account record in `1050-UPDATE-ACCOUNT` and reads the category balance that posting maintains, in `1000-TCATBALF-GET-NEXT`."
+    },
+    {
+      "id": "EV-07-003",
+      "source": "app/jcl/TRANBKP.jcl",
+      "location": "lines 40, 43 and 54",
+      "detail": [
+        "`JOB-TRANBKP` unloads the transaction master through `REPROC`, then deletes `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` and `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` before redefining the cluster.",
+        "The alternate index is deleted and never rebuilt."
+      ]
+    },
+    {
+      "id": "EV-07-004",
+      "source": "app/cbl/CBTRN02C.cbl",
+      "location": "paragraph 1500-A-LOOKUP-XREF, line 380",
+      "detail": "`PGM-CBTRN02C` reads `XREF-FILE` for every transaction in `1500-A-LOOKUP-XREF` and rejects a card it does not find with reason `INVALID KEY` into the reject file."
+    },
+    {
+      "id": "EV-07-005",
+      "source": "app/jcl/CLOSEFIL.jcl",
+      "location": "lines 26-30",
+      "detail": [
+        "`JOB-CLOSEFIL` stops five CICS files by console command — `/F CICSAWSA,'CEMT SET FIL(TRANSACT ) CLO'` and four companions.",
+        "Nothing reads the result: the `SDSF` step ends with the condition code of the command interface, not of the `CEMT`."
+      ]
+    },
+    {
+      "id": "EV-07-006",
+      "source": "app/jcl/OPENFIL.jcl",
+      "location": "lines 26-30",
+      "detail": "`JOB-OPENFIL` reopens the same five CICS files by the same console command, so the pair is the only thing keeping the batch load and the online region off each other's data."
+    },
+    {
+      "id": "EV-07-007",
+      "source": "app/cbl/COMEN01C.cbl",
+      "location": "line 153",
+      "detail": "`PGM-COMEN01C` reaches ten programs with `XCTL PROGRAM(CDEMO-MENU-OPT-PGMNAME(WS-OPTION))`, a program name held in a table rather than named in the command."
+    },
+    {
+      "id": "EV-07-008",
+      "source": "app/cpy/CSUTLDPY.cpy",
+      "location": "paragraph EDIT-DATE-LE, line 293",
+      "detail": [
+        "The `EDIT-DATE-LE` paragraph of `CSUTLDPY` carries a fifth call site: `PGM-COACTUPC` carries the paragraph by copying the member and reaches it through `PERFORM EDIT-DATE-CCYYMMDD THRU EDIT-DATE-CCYYMMDD-EXIT`.",
+        "The date routine takes three `PIC X` parameters, has no file and issues no `EXEC CICS`."
+      ]
+    }
+  ]
+}

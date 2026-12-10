@@ -1,0 +1,393 @@
+{
+  "entries": [
+    {
+      "id": "EV-04-001",
+      "source": "app/jcl/DUSRSECJ.jcl",
+      "location": "PREDEL, STEP01 and STEP02 allocations and SYSUT1 inline data",
+      "detail": [
+        "`STEP01` `EXEC PGM=IEBGENER` writes the ten inline records to `AWS.M2.CARDDEMO.USRSEC.PS` at `LRECL=80,RECFM=FB`.",
+        "`STEP02` `EXEC PGM=IDCAMS` deletes and defines `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` with `KEYS(8,0)`, `RECORDSIZE(80,80)`, `REUSE`, `TRACKS(45,15)`, `FREESPACE(10,15)` and `CISZ(8192)`.",
+        "`STEP03` copies the sequential file into the cluster with `REPRO INFILE(IN) OUTFILE(OUT)`.",
+        "Each record carries the user id, a first name, a last name, a clear-text password and a one-byte user type. All ten share one eight-character password and differ only in the user id, the two name fields and the type byte; the type decides the menu the user sees after sign-on.",
+        "`PREDEL` is the only step that runs before the rebuild, so a failure after it leaves no security file at all."
+      ]
+    },
+    {
+      "id": "EV-04-002",
+      "source": "app/jcl/DEFGDGB.jcl",
+      "location": "STEP05 SYSIN",
+      "detail": [
+        "`STEP05` issues six `DEFINE GENERATIONDATAGROUP` statements, for `AWS.M2.CARDDEMO.TRANSACT.BKUP`, `AWS.M2.CARDDEMO.TRANSACT.DALY`, `AWS.M2.CARDDEMO.TRANREPT`, `AWS.M2.CARDDEMO.TCATBALF.BKUP`, `AWS.M2.CARDDEMO.SYSTRAN` and `AWS.M2.CARDDEMO.TRANSACT.COMBINED`.",
+        "Each statement carries `LIMIT(5)` and `SCRATCH`, so the oldest generation disappears on each roll-off.",
+        "Every `DEFINE` is followed by `IF LASTCC=12 THEN SET MAXCC=0`, so an existing base is tolerated and the job stays rerunnable.",
+        "`JOB-REPTFILE` defines `AWS.M2.CARDDEMO.TRANREPT` a second time at `LIMIT(10)` and without `SCRATCH`; `JOB-DALYREJS` defines `AWS.M2.CARDDEMO.DALYREJS`, a base this job does not define."
+      ]
+    },
+    {
+      "id": "EV-04-003",
+      "source": "app/jcl/TRANIDX.jcl",
+      "location": "STEP20, STEP25 and STEP30 definitions",
+      "detail": [
+        "`STEP20` defines `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` as a `NONUNIQUEKEY` `UPGRADE` alternate index with `KEYS(26 304)` and `RECORDSIZE(350,350)`, related to `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`; the key is byte 304 for 26 characters.",
+        "`STEP25` defines the path `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH` over that index, and `STEP30` builds the index with `BLDINDEX` from the cluster.",
+        "No step carries a `COND=` and nothing deletes the index first, so a second run fails at `STEP20`.",
+        "If the index or its path is missing the rebuild fails and the catalogued path stands over nothing until it is rebuilt. Nothing online breaks: no `DEFINE FILE` in the CICS resource definition exposes this path. `CXACAIX`, the one alternate-index file among the five `JOB-OPENFIL` reopens, stands on the card cross-reference index that the load rebuilds instead.",
+        "`JOB-TRANFILE` defines the same index and path a second time; the two definitions are byte-for-byte the same index."
+      ]
+    },
+    {
+      "id": "EV-04-004",
+      "source": "app/jcl/ACCTFILE.jcl",
+      "location": "STEP05, STEP10 and STEP15 allocations",
+      "detail": [
+        "`STEP05` deletes `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and tolerates its absence with `IF MAXCC LE 08 THEN SET MAXCC = 0`.",
+        "`STEP10` defines the cluster with `CYLINDERS(1 5)`, `VOLUMES(AWSHJ1)`, `KEYS(11 0)`, `RECORDSIZE(300 300)`, `SHAREOPTIONS(2 3)` and `ERASE`.",
+        "`STEP15` allocates `ACCTDATA` = `AWS.M2.CARDDEMO.ACCTDATA.PS` and `ACCTVSAM` = the cluster, and runs `REPRO INFILE(ACCTDATA) OUTFILE(ACCTVSAM)`."
+      ]
+    },
+    {
+      "id": "EV-04-005",
+      "source": "app/jcl/CARDFILE.jcl",
+      "location": "STEP05 to STEP60 definitions",
+      "detail": [
+        "`STEP05` deletes the cluster and the alternate index `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX`.",
+        "`STEP10` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(150 150)`; `STEP15` copies `AWS.M2.CARDDEMO.CARDDATA.PS` into it.",
+        "`STEP40` defines the alternate index on `KEYS(11 16)` as `NONUNIQUEKEY` `UPGRADE`; `STEP50` defines the path `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`; `STEP60` builds it.",
+        "`CLCIFIL` issues `CEMT SET FIL(CARDDAT ) CLO` and `FIL(CARDAIX ) CLO`, and `OPCIFIL` reopens both; neither step's result is checked."
+      ]
+    },
+    {
+      "id": "EV-04-006",
+      "source": "app/jcl/CUSTFILE.jcl",
+      "location": "CLCIFIL, STEP05 to STEP15 and OPCIFIL",
+      "detail": [
+        "`CLCIFIL` `EXEC PGM=SDSF` closes `FIL(CUSTDAT )` to CICS and `OPCIFIL` reopens it.",
+        "`STEP05` deletes the cluster, `STEP10` defines it with `KEYS(9 0)` and `RECORDSIZE(500 500)`, and `STEP15` copies `AWS.M2.CARDDEMO.CUSTDATA.PS` into it.",
+        "No step carries a `COND=`, and the `CEMT` step's result is never examined."
+      ]
+    },
+    {
+      "id": "EV-04-007",
+      "source": "app/jcl/XREFFILE.jcl",
+      "location": "STEP05 to STEP30 definitions",
+      "detail": [
+        "`STEP05` deletes the cluster and the alternate index; `STEP10` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(50 50)`; `STEP15` copies `AWS.M2.CARDDEMO.CARDXREF.PS` into it.",
+        "`STEP20` defines the alternate index on `KEYS(11,25)` with `FREESPACE(10,20)`; `STEP25` defines the path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`; `STEP30` builds it.",
+        "The delete of the alternate index is tolerated with `IF MAXCC LE 08`; the define of the new one is not."
+      ]
+    },
+    {
+      "id": "EV-04-008",
+      "source": "app/jcl/TRANFILE.jcl",
+      "location": "CLCIFIL, STEP05 to STEP30 and OPCIFIL",
+      "detail": [
+        "`STEP05` deletes the cluster and the alternate index; `STEP10` defines the cluster with `KEYS(16 0)` and `RECORDSIZE(350 350)`; `STEP15` copies `AWS.M2.CARDDEMO.DALYTRAN.PS.INIT` into it.",
+        "`STEP20`, `STEP25` and `STEP30` define and build the alternate index and its path, and `OPCIFIL` reopens the files.",
+        "The input is one record of low values ending in `00000100`, so the cluster is defined at the right size without a day's transactions loaded into it.",
+        "The member defines the same alternate index that `JOB-TRANIDX` defines."
+      ]
+    },
+    {
+      "id": "EV-04-009",
+      "source": "app/jcl/DISCGRP.jcl",
+      "location": "STEP05 to STEP15",
+      "detail": [
+        "`STEP05` deletes the cluster and resets the condition code; `STEP10` defines it with `KEYS(16 0)` and `RECORDSIZE(50 50)`; `STEP15` copies `AWS.M2.CARDDEMO.DISCGRP.PS` into it.",
+        "`PGM-CBACT04C` reads the file by account group, category and type, falling back to a default group when the account's own group is not found."
+      ]
+    },
+    {
+      "id": "EV-04-010",
+      "source": "app/jcl/TCATBALF.jcl",
+      "location": "STEP05 to STEP15",
+      "detail": [
+        "`STEP05` deletes the cluster and resets the condition code; `STEP10` defines it with `KEYS(17 0)` and `RECORDSIZE(50 50)`; `STEP15` copies `AWS.M2.CARDDEMO.TCATBALF.PS` into it.",
+        "The key is account id, type code and category code, as the category balance copybook `CPY-CVTRA01Y` declares.",
+        "`PGM-CBTRN02C` updates a record here on every posting, creating one when the key is new."
+      ]
+    },
+    {
+      "id": "EV-04-011",
+      "source": "app/jcl/TRANCATG.jcl",
+      "location": "STEP05 to STEP15",
+      "detail": [
+        "`STEP05` deletes the cluster and resets the condition code; `STEP10` defines it with `KEYS(6 0)` and `RECORDSIZE(60 60)`; `STEP15` copies `AWS.M2.CARDDEMO.TRANCATG.PS` into it with `DISP=OLD` on the output."
+      ]
+    },
+    {
+      "id": "EV-04-012",
+      "source": "app/jcl/TRANTYPE.jcl",
+      "location": "STEP05 to STEP15",
+      "detail": [
+        "`STEP05` deletes the cluster and resets the condition code; `STEP10` defines it with `KEYS(2 0)`, `RECORDSIZE(60 60)` and `SHAREOPTIONS(1 4)`; `STEP15` copies `AWS.M2.CARDDEMO.TRANTYPE.PS` into it.",
+        "`SHAREOPTIONS(1 4)` is shared only with the prototype customer cluster `AWS.CUSTDATA.CLUSTER`; the other ten cluster definitions carry `SHAREOPTIONS(2 3)`."
+      ]
+    },
+    {
+      "id": "EV-04-013",
+      "source": "app/jcl/POSTTRAN.jcl",
+      "location": "STEP15 STEPLIB and DD allocations",
+      "detail": [
+        "`TRANFILE` = `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `DALYTRAN` = `AWS.M2.CARDDEMO.DALYTRAN.PS`, `XREFFILE` = `AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `ACCTFILE` = `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TCATBALF` = `AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`.",
+        "`DALYREJS` = `AWS.M2.CARDDEMO.DALYREJS(+1)`, allocated `DISP=(NEW,CATLG,DELETE)` with `RECFM=F,LRECL=430`.",
+        "`SYSPRINT` and `SYSOUT` are the only other allocations.",
+        "No step in the member carries a `COND=`, and no member in the estate has a restart point."
+      ]
+    },
+    {
+      "id": "EV-04-014",
+      "source": "app/cbl/CBTRN02C.cbl",
+      "location": "program header, SELECT clauses and OPEN statements",
+      "detail": [
+        "Compiled by the sample batch procedure with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)`.",
+        "The program issues no `EXEC CICS`, no `EXEC SQL` and no `EXEC DLI`.",
+        "The two batch programs that write the transaction master through a `DD` are this one and `PGM-CBACT04C`; `COTRN02C` and `COBIL00C` reach the same cluster through CICS file control with `EXEC CICS WRITE`.",
+        "Each record copybook is copied in the working-storage section next to its own file status."
+      ]
+    },
+    {
+      "id": "EV-04-015",
+      "source": "app/cbl/CBTRN02C.cbl",
+      "location": "1200-POST-TRANSACTION, 2500-WRITE-REJECT-REC and 9999-ABEND-PROGRAM",
+      "detail": [
+        "Card not in the cross reference: `INVALID KEY` on `READ XREF-FILE`, reason `100` with text `INVALID CARD NUMBER FOUND`, handled by `2500-WRITE-REJECT-REC`, which writes the record and its trailer to the reject file.",
+        "Account not in the master: reason `101`, `ACCOUNT RECORD NOT FOUND`, same reject path.",
+        "Over the credit limit: reason `102`, `OVERLIMIT TRANSACTION`, set when `ACCT-CREDIT-LIMIT` is below current-cycle credit minus debit plus the transaction amount, same reject path.",
+        "Received after the account expired: reason `103`, `TRANSACTION RECEIVED AFTER ACCT EXPIRATION`, set when `ACCT-EXPIRAION-DATE` is earlier than the original timestamp on the daily record, same reject path.",
+        "Account rewrite rejected: reason `109` set from the `INVALID KEY` of `REWRITE FD-ACCTFILE-REC`. Nothing acts on it: the test runs after the post has been decided, so no reject record is written, the reason is cleared at the top of the next record, and the transaction is still written against a balance that was never rewritten.",
+        "Any I/O status other than `00` on open, read, write or close: `9910-DISPLAY-IO-STATUS` prints the two-byte status and `9999-ABEND-PROGRAM` displays `ABENDING PROGRAM` and calls `CEE3ABD`, cancelling the task with a user abend.",
+        "Validation is incomplete by the source's own admission: the paragraph carries the comment `* ADD MORE VALIDATIONS HERE`, and beyond the two lookups and the two comparisons above, no check on the transaction type, the category code or the sign of the amount exists."
+      ]
+    },
+    {
+      "id": "EV-04-016",
+      "source": "app/jcl/INTCALC.jcl",
+      "location": "STEP15 STEPLIB, DD allocations and PARM",
+      "detail": [
+        "`TCATBALF` = `AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`, `XREFFILE` = `AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `ACCTFILE` = `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `DISCGRP` = `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS`.",
+        "`TRANSACT` = `AWS.M2.CARDDEMO.SYSTRAN(+1)`, allocated `DISP=(NEW,CATLG,DELETE)` with `RECFM=F,LRECL=350`.",
+        "`XREFFIL1` = `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` is allocated and never opened.",
+        "`PARM='2022071800'` is the ten-byte date the program expects after a four-byte length; the origin and processed timestamps instead come from the system clock, so any cycle run after 18 July 2022 posts interest transactions whose id says 2022-07-18."
+      ]
+    },
+    {
+      "id": "EV-04-017",
+      "source": "app/cbl/CBACT04C.cbl",
+      "location": "open, read, rewrite and write error paragraphs",
+      "detail": [
+        "Category balance open or read failure: `ERROR OPENING TRANSACTION CATEGORY BALANCE` or `ERROR READING TRANSACTION CATEGORY FILE`, then the status display and the shared abend paragraph.",
+        "Cross-reference open failure: `ERROR OPENING CROSS REF FILE` with the status appended.",
+        "Disclosure-group record missing: the program prints `DISCLOSURE GROUP RECORD MISSING` and retries with the default group, then abends with `ERROR READING DEFAULT DISCLOSURE GROUP` if that also fails.",
+        "Account rewrite failure: `ERROR RE-WRITING ACCOUNT FILE`. Transaction write failure: `ERROR WRITING TRANSACTION RECORD`.",
+        "The disclosure-group open message is mislabelled `ERROR OPENING DALY REJECTS FILE`, a copy-paste from another program that costs whoever reads the job log time.",
+        "Every failure path ends in `CEE3ABD`, which cancels the task with a user abend."
+      ]
+    },
+    {
+      "id": "EV-04-018",
+      "source": "app/jcl/CREASTMT.JCL",
+      "location": "DELDEF01 to STEP040",
+      "detail": [
+        "`DELDEF01` deletes `AWS.M2.CARDDEMO.TRXFL.SEQ` and the cluster `AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS`, sets `MAXCC = 0`, then defines the cluster with `KEYS(32 0)`, `RECORDSIZE(350 350)` and `CISZ(4096)`.",
+        "`STEP010` sorts on `(263,16,CH,A,1,16,CH,A)` and reformats with `OUTREC FIELDS=(1:263,16,17:1,262,279:279,50)` into `AWS.M2.CARDDEMO.TRXFL.SEQ` at `LRECL=350`.",
+        "`STEP030` deletes yesterday's `AWS.M2.CARDDEMO.STATEMNT.HTML` and `AWS.M2.CARDDEMO.STATEMNT.PS` with `DISP=(MOD,DELETE,DELETE)`.",
+        "`STEP040` allocates `TRNXFILE`, `XREFFILE`, `ACCTFILE` and `CUSTFILE` and creates the two output files new.",
+        "The intermediate cluster exists only to get the transactions into card-number order, and the sort's `OUTREC` rewrites each 350-byte record so the card number comes first.",
+        "The `STMTFILE` allocation carries a corrupted continuation line, `//         SPACE=(CYL,(1,1),RLSE), 00,RECFM=FB), ATA.VSAM.KSDS`, which a JCL reader would have to interpret or reject."
+      ]
+    },
+    {
+      "id": "EV-04-019",
+      "source": "app/jcl/TRANREPT.jcl",
+      "location": "STEP05R, the second STEP05R and STEP10R allocations and SORT control",
+      "detail": [
+        "`STEP05R` `EXEC PROC=REPROC` with `CNTLLIB=AWS.M2.CARDDEMO.CNTL` unloads `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` into `AWS.M2.CARDDEMO.TRANSACT.BKUP(+1)` at `DCB=(LRECL=350,RECFM=FB)`.",
+        "The second step, also labelled `STEP05R`, runs `PGM=SORT` over that generation, filtered by `PARM-START-DATE C'2022-01-01'` and `PARM-END-DATE C'2022-07-06'`, sorted by card number, into `AWS.M2.CARDDEMO.TRANSACT.DALY(+1)` at `DCB=(*.SORTIN)`.",
+        "`STEP10R` `EXEC PGM=CBTRN03C` reads the daily generation as `TRANFILE` plus `CARDXREF`, `TRANTYPE`, `TRANCATG` and `DATEPARM`, and writes `AWS.M2.CARDDEMO.TRANREPT(+1)` at `LRECL=133`.",
+        "The report window in the batch member is a literal, so a production run reports on that window whatever day it is submitted unless somebody edits the member.",
+        "`TXN-CR00` overrides `STEP05R.SYMNAMES` with the dates the user typed and supplies `STEP10R.DATEPARM` inline.",
+        "Two different JCL sources call the report, the member and the procedure member, and which of the two `EXEC PROC=TRANREPT` resolves to depends on the procedure library."
+      ]
+    },
+    {
+      "id": "EV-04-020",
+      "source": "app/cbl/CBSTM03A.CBL",
+      "location": "main paragraph, ALTER statements, call sites and 9999-ABEND-PROGRAM",
+      "detail": [
+        "Four `ALTER` statements rewrite a `GO TO` before it is performed.",
+        "Each `CALL` is followed by `EVALUATE WS-M03B-RC`: `'00'` continues, `'10'` on the cross-reference read sets end-of-file, and anything else prints `ERROR READING XREFFILE`, `ERROR READING CUSTFILE`, `ERROR READING ACCTFILE` or `ERROR READING TRNXFILE` with the code and abends.",
+        "An open of `TRNXFILE` returning code `'04'` is treated as success alongside `'00'`.",
+        "Neither `STMT-FILE` nor `HTML-FILE` declares a `FILE STATUS`, so a failed `WRITE` cannot be seen at all.",
+        "`9999-ABEND-PROGRAM` calls `CEE3ABD`."
+      ]
+    },
+    {
+      "id": "EV-04-021",
+      "source": "app/cbl/CBSTM03B.CBL",
+      "location": "linkage area and the open, read and close paragraphs",
+      "detail": [
+        "The linkage area carries a `PIC X(08)` DD name, a one-byte operation code (`O`, `C`, `R`, `K`, `W` or `Z`), a 25-byte key, its length and the record field.",
+        "The four record areas are declared inline as `PIC X(n)` fields, so the module depends on no copybook.",
+        "The file status is moved into the caller's return code at each exit paragraph, so the caller sees the raw two-byte code without interpretation.",
+        "An unrecognised DD name falls through to the return paragraph and no abend is ever issued."
+      ]
+    },
+    {
+      "id": "EV-04-022",
+      "source": "app/cbl/CBTRN03C.cbl",
+      "location": "0550-DATEPARM-READ, the lookup paragraphs and 9999-ABEND-PROGRAM",
+      "detail": [
+        "Date parameter file empty: status `10` sets end-of-file and the report ends without printing.",
+        "Any other date parameter status: `ERROR READING DATEPARM FILE` then abend.",
+        "A card number not in the cross reference: `INVALID CARD NUMBER` with `IO-STATUS` 23 and abend; the same shape applies to an unknown transaction type and an unknown category, so one bad transaction kills the whole report.",
+        "Any I/O status other than `00` on open, read, write or close: the two-byte status displayed, then the abend."
+      ]
+    },
+    {
+      "id": "EV-04-023",
+      "source": "app/jcl/CLOSEFIL.jcl",
+      "location": "CLCIFIL STEPLIB, allocations and ISFIN commands",
+      "detail": [
+        "`CLCIFIL` `EXEC PGM=SDSF` with the commands inline on `ISFIN`: `CEMT SET FIL(TRANSACT ) CLO`, `FIL(CCXREF ) CLO`, `FIL(ACCTDAT ) CLO`, `FIL(CXACAIX ) CLO` and `FIL(USRSEC ) CLO`.",
+        "`ISFOUT`, `CMDOUT` and `ISFIN` are the only allocations; the member reads and writes no data set of its own.",
+        "The step ends with the condition code of the console session rather than of the `CEMT` command, so a refused close is invisible.",
+        "No other control exists over the files: no `SHAREOPTIONS(3)` appears anywhere in the job library, and no `ENQ` or `DEQ` is issued."
+      ]
+    },
+    {
+      "id": "EV-04-024",
+      "source": "app/jcl/TRANBKP.jcl",
+      "location": "STEP05R, STEP05 and STEP10",
+      "detail": [
+        "`STEP05R` `EXEC PROC=REPROC` with `CNTLLIB=AWS.M2.CARDDEMO.CNTL` copies `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` to `AWS.M2.CARDDEMO.TRANSACT.BKUP(+1)` at `LRECL=350`.",
+        "The procedure runs `IDCAMS` with `REPRO INFILE(FILEIN) OUTFILE(FILEOUT)` read from `&CNTLLIB(REPROCT)`.",
+        "`STEP05` deletes the cluster and the alternate index `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX`, tolerating absence; `STEP10` defines the cluster again, empty, with `KEYS(16 0)` and `RECORDSIZE(350 350)`.",
+        "`STEP10` carries `COND=(4,LT)`, so it runs only when the delete step's condition code is below 4.",
+        "No CICS file is affected by the lost index: no `DEFINE FILE` exposes this path, and the two alternate-index files CICS does hold, `CARDAIX` and `CXACAIX`, stand on other indexes that `JOB-CARDFILE` and `JOB-XREFFILE` rebuild.",
+        "A failure between `STEP05` and `STEP10` leaves the estate with no transaction master at all, and the backup generation is then the only copy."
+      ]
+    },
+    {
+      "id": "EV-04-025",
+      "source": "app/jcl/COMBTRAN.jcl",
+      "location": "STEP05R SORT control and STEP10",
+      "detail": [
+        "`STEP05R` merges `AWS.M2.CARDDEMO.TRANSACT.BKUP(0)` and `AWS.M2.CARDDEMO.SYSTRAN(0)`, sorts on `TRAN-ID` (16 characters from byte 1) and writes `AWS.M2.CARDDEMO.TRANSACT.COMBINED(+1)` at `DCB=(*.SORTIN)`.",
+        "`STEP10` copies the combined generation into `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`.",
+        "The copy fails if the `(0)` generation of either input does not exist."
+      ]
+    },
+    {
+      "id": "EV-04-026",
+      "source": "app/jcl/OPENFIL.jcl",
+      "location": "OPCIFIL allocations and ISFIN commands",
+      "detail": [
+        "`OPCIFIL` `EXEC PGM=SDSF` issues `CEMT SET FIL(...) OPE` for `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC`.",
+        "`FIL(CXACAIX)` is the card cross-reference alternate index path, which the transaction backup never touches; the transaction alternate index `JOB-TRANBKP` deletes has no CICS file at all, since no `DEFINE FILE` exposes that path.",
+        "The member's `JOB` statement names the job `OEPNFIL` while the member and both run orders call it `OPENFIL`, so a spool listing and any restart procedure show the other name."
+      ]
+    },
+    {
+      "id": "EV-04-027",
+      "source": "app/cbl/CBACT01C.cbl",
+      "location": "1100-DISPLAY-ACCT-RECORD, 1000-ACCTFILE-GET-NEXT and the error paragraphs",
+      "detail": [
+        "Each account prints a block of eleven field lines: account id, active status, current balance, credit limit, cash-credit limit, open, expiration and reissue dates, current-cycle credit and debit, and account group.",
+        "A start banner precedes the records and an end banner follows them.",
+        "Read failure other than status `00` or `10`: `ERROR READING ACCOUNT FILE`, then the status display and the abend. Open failure: `ERROR OPENING ACCTFILE`. Close failure: `ERROR CLOSING ACCOUNT FILE`.",
+        "`9999-ABEND-PROGRAM` displays `ABENDING PROGRAM` and calls `CEE3ABD`, and the status display moves the two status bytes into a four-digit numeric field."
+      ]
+    },
+    {
+      "id": "EV-04-028",
+      "source": "app/cbl/CBACT02C.cbl",
+      "location": "display and error paragraphs",
+      "detail": [
+        "Each card prints card number, account id, CVV, embossed name, expiration date and active status.",
+        "Read failure: `ERROR READING CARDFILE`, then the status display and the abend. Open failure: `ERROR OPENING CARDFILE`. Close failure: `ERROR CLOSING CARDFILE`.",
+        "The abend path has the same shape as `PGM-CBACT01C`."
+      ]
+    },
+    {
+      "id": "EV-04-029",
+      "source": "app/cbl/CBCUS01C.cbl",
+      "location": "display and error paragraphs",
+      "detail": [
+        "Each customer prints names, three address lines, state, country, ZIP, two telephone numbers, SSN and credit score.",
+        "Read failure: `ERROR READING CUSTOMER FILE` then `Z-ABEND-PROGRAM`. Open failure: `ERROR OPENING CUSTFILE`. Close failure: `ERROR CLOSING CUSTOMER FILE`.",
+        "`Z-ABEND-PROGRAM` sets `ABCODE` to `999` before calling `CEE3ABD`, and `Z-DISPLAY-IO-STATUS` prints the status the way the other programs do.",
+        "The abend paragraph is named `Z-ABEND-PROGRAM` rather than `9999-ABEND-PROGRAM`, as it also is in `PGM-CBTRN01C`."
+      ]
+    },
+    {
+      "id": "EV-04-030",
+      "source": "app/cbl/CBACT03C.cbl",
+      "location": "display and error paragraphs",
+      "detail": [
+        "Each record prints card number, customer id and account id.",
+        "Read failure: `ERROR READING XREFFILE`, then the status display and the abend. Open failure: `ERROR OPENING XREFFILE`. Close failure: `ERROR CLOSING XREFFILE`."
+      ]
+    },
+    {
+      "id": "EV-04-031",
+      "source": "app/jcl/PRTCATBL.jcl",
+      "location": "DELDEF, STEP05R and STEP10R",
+      "detail": [
+        "`DELDEF` deletes the previous `AWS.M2.CARDDEMO.TCATBALF.REPT`.",
+        "`STEP05R` unloads `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS` into `AWS.M2.CARDDEMO.TCATBALF.BKUP(+1)` at `LRECL=50`.",
+        "`STEP10R` sorts the backup by account, type and category and reformats the balance with `EDIT=(TTTTTTTTT.TT)` into `AWS.M2.CARDDEMO.TCATBALF.REPT` at `LRECL=40`, turning the eleven-byte zoned-decimal balance into a printed decimal with two places."
+      ]
+    },
+    {
+      "id": "EV-04-032",
+      "source": "app/jcl/DEFCUST.jcl",
+      "location": "STEP05 and the second STEP05",
+      "detail": [
+        "The first `STEP05` deletes `AWS.CCDA.CUSTDATA.CLUSTER`; the second, carrying the same label, defines `AWS.CUSTDATA.CLUSTER` with `CYLINDERS(1 5)`, `KEYS(10 0)`, `RECORDSIZE(500 500)`, `SHAREOPTIONS(1 4)` and `ERASE`.",
+        "The customer master `JOB-CUSTFILE` defines has a 9-byte key, so the two clusters cannot be the same object; the member reads as an early prototype of the customer load."
+      ]
+    },
+    {
+      "id": "EV-04-033",
+      "source": "app/jcl/DALYREJS.jcl",
+      "location": "STEP05 SYSIN",
+      "detail": [
+        "`STEP05` issues one `DEFINE GENERATIONDATAGROUP` for `AWS.M2.CARDDEMO.DALYREJS` with `LIMIT(5)` and `SCRATCH`.",
+        "`JOB-POSTTRAN` allocates `AWS.M2.CARDDEMO.DALYREJS(+1)`, and `JOB-DEFGDGB`, which the setup order does run, defines six other bases and not this one.",
+        "There is no `IF LASTCC` tolerance, so a second run fails on the existing base and the step ends with a condition code nothing reads."
+      ]
+    },
+    {
+      "id": "EV-04-034",
+      "source": "app/jcl/REPTFILE.jcl",
+      "location": "STEP05 SYSIN",
+      "detail": [
+        "`STEP05` defines `AWS.M2.CARDDEMO.TRANREPT` with `LIMIT(10)` and no `SCRATCH`.",
+        "`JOB-DEFGDGB` defines the same base with `LIMIT(5)` and `SCRATCH`, so the two members cannot both have run and whichever ran last decides the retention."
+      ]
+    },
+    {
+      "id": "EV-04-035",
+      "source": "app/jcl/CBADMCDJ.jcl",
+      "location": "SET HLQ, STEP1 and the SYSIN control statements",
+      "detail": [
+        "`SET HLQ=AWS.M2.CARDDEMO` at the top of the member, with `SYMBOLS=JCLONLY` on the `SYSIN` statement, expands `DSNAME01(&HLQ..LOADLIB)` to `AWS.M2.CARDDEMO.LOADLIB`.",
+        "The member adds group `CARDDEMO` holding a library, twenty mapset definitions covering fifteen distinct mapsets, nineteen program definitions covering fifteen distinct programs, and five transactions `CCDM` and `CCT1` to `CCT4`.",
+        "The mapsets carry the old `M` and `S` suffixes and the programs include `COTSTP1C` to `COTSTP4C`, which exist in no compile library in the repository.",
+        "The `DELETE GROUP(CARDDEMO)` line is left commented, so a second run fails on every duplicate definition.",
+        "The CSD installs seventeen mapsets, eight `FILE` definitions and eighteen transactions, so the two descriptions cover different applications."
+      ]
+    },
+    {
+      "id": "EV-04-036",
+      "source": "app/cbl/CBTRN01C.cbl",
+      "location": "MAIN-PARA, 2000-LOOKUP-XREF, 3000-READ-ACCOUNT and the open and close paragraphs",
+      "detail": [
+        "Read failure on the daily file: `ERROR READING DAILY TRANSACTION FILE`, then the abend.",
+        "Card number not in the cross reference: `INVALID CARD NUMBER FOR XREF` printed and processing continues. Account not found: `INVALID ACCOUNT NUMBER FOUND` printed and processing continues.",
+        "Open or close failure on any of the six files: an `ERROR OPENING ...` or `ERROR CLOSING ...` message naming the file, for example `ERROR OPENING CROSS REF FILE`, then the status display and the abend.",
+        "The unresolvable records are reported with `DISPLAY 'ACCOUNT ' ACCT-ID ' NOT FOUND'` and `DISPLAY 'CARD NUMBER ' DALYTRAN-CARD-NUM`."
+      ]
+    }
+  ]
+}

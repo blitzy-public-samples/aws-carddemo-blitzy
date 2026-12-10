@@ -1,14 +1,12 @@
 {
-  "informs": "What a replacement for CardDemo has to preserve beyond function: the window the batch cycle must fit in, the concurrency the online side has to carry, what protects the data and its credentials, and what recovers a failure that happens half way through a change.",
+  "informs": "What a replacement for CardDemo must preserve beyond function: the nightly window the batch cycle has to fit, the concurrency the online side has to carry, the protection its data and credentials need, and the recovery a failed change now lacks (`README.md`).",
   "intro": [
-    "This is the requirement profile for CardDemo: **23 statements the replacement system has to meet**, numbered `NFR-01` to `NFR-23`, each drawn from a statement the sources actually make — a CICS file attribute, a JCL parameter, a validation branch in a program, a security profile that is not there — and each paired with what that source establishes today and what the target should do instead.",
-    "**The reader of this document cannot run the system, and no measurement exists to hand them.** The checkout holds no SMF record, no CICS statistics report, no capacity report, no scheduler history and no run log, so no response time, run duration, transaction rate, user count, data volume or calendar appears anywhere in this document. Where a number would stand, the requirement states what the source does establish and names the question that only runtime evidence can answer; those questions are registered (`OG-38`, `OG-39`, `OG-40`) against [[ref|OG||document 10]].",
-    "Every requirement is derived in one direction, from a source statement to the requirement, and never from what a card application ought to do. `STRINGS(1)` on all eight CICS file definitions is why online concurrency is bounded. `RECOVERY(NONE)` and `JOURNAL(NO)` on the same definitions are why a failed update cannot be backed out. `PARM='2022071800'` in one member is why the interest accrual cannot be run for another date. `RESSEC(NO) CMDSEC(NO)` on all eighteen transactions is why the only authorisation in the application is its own user-type flag.",
-    "Each fact ends with the repository path and the definition, paragraph, member or field it came from, so a reader who can open the source can check it and a reader who cannot is not asked to, because the fact is stated in full first. A requirement is stated here once and cited from elsewhere: the units it is about are defined in [[ref|1||document 1]], [[ref|3||document 3]], [[ref|4||document 4]] and [[ref|5||document 5]]."
+    "CardDemo has **23 requirements, 14 of them rated high**, each drawn from what the sources state rather than from a measurement, and each paired with what holds today and what the target must do instead.",
+    "Where a number would stand, the requirement states what the source does establish and names the question that only runtime evidence can close (`OG-38`, `OG-39`, `OG-40`); the gaps themselves sit in [[ref|OG||document 10]]."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo has **23 requirements, 14 of them high risk**, and they tell one story: **the application is correct about one user at a time and one job at a time, and each thing that protects it depends on a single point that nothing verifies.** The sign-on compares a clear-text eight-character password with no lockout, no expiry and no external security manager behind it, because CICS resource and command security are switched off on every transaction. The batch cycle takes five VSAM files away from the region with two console commands whose result nothing reads back, then updates account and category balances a record at a time on files that journal nothing and cannot be backed out or restarted. Interest is accrued for a date written into a JCL member, and running the posting twice applies the same day's money twice. **Nothing in the checkout measures any of it** — no duration, no response time, no volume and no calendar — so the performance and capacity sections describe the shape of the work and the questions only runtime evidence can close.",
+      "text": "CardDemo carries **23 requirements, 14 rated high**, and the pattern is consistent: the application is correct one user and one job at a time, and every protection it has rests on a single point that nothing checks. The cycle matters most — five files leave the region, balances are posted with no journal, and a rerun re-applies the day — so posting must become idempotent and the window must be measured.",
       "kpis": [
         {
           "value": "23",
@@ -31,7 +29,7 @@
         },
         {
           "value": "0",
-          "label": "measured durations, response times, volumes or calendars in the checkout",
+          "label": "measured durations, response times, volumes or calendars",
           "tone": "hi"
         },
         {
@@ -41,130 +39,130 @@
       ]
     },
     "performance": {
-      "text": "How fast the application runs today, and what the sources do and do not establish about it. **No timing measurement exists in the checkout** — there is no SMF record, no CICS statistics report, no scheduler history and no run log — so this section records the shape of the work instead of its speed: which jobs must finish before which, how much work a step does, where the window opens and closes, and the one duration the sources do state. Every unmeasured time is a question (`OG-38`) against [[ref|OG||document 10]], never a figure.",
-      "batch_performance_by_workflow_text": "The 29 batch members fall into seven groups: **3 definition jobs**, **9 load jobs**, **the single posting job**, **the single interest job**, **2 statement and report jobs**, **4 backup, combination and window jobs**, and **9 read, print and definition jobs that neither documented order schedules** (`README.md#Running full batch`, `README.md#Installation on the mainframe`). **Within either order every job starts after the one before it has ended**, because the two tables in `README.md` are the only dependency statement the checkout holds and only four JCL `COND=` parameters exist across all 29 members, in two of them (`app/jcl/CREASTMT.JCL#STEP020`, `app/jcl/TRANBKP.jcl#STEP10`). Nothing in the JCL of the other 27 members stops a later job from starting after an earlier one fails.",
-      "batch_performance_by_workflow_text_2": "**How long any of it takes is not recorded.** What the members do fix is where the window sits and how much room one job is allowed: the cycle opens with `JOB-CLOSEFIL` and closes with `JOB-OPENFIL` (`app/jcl/CLOSEFIL.jcl#CLCIFIL`, `app/jcl/OPENFIL.jcl#OPCIFIL`); `JOB-POSTTRAN` and `JOB-INTCALC` run a single step each (`app/jcl/POSTTRAN.jcl#STEP15`, `app/jcl/INTCALC.jcl#STEP15`); and two members allow a full day of processor time with `TIME=1440` (`app/jcl/CREASTMT.JCL`, `app/jcl/CBADMCDJ.jcl`). **The only quantitative statement the sources make about duration is that the statement build is permitted to consume a day.**",
-      "critical_stream_text": "The work that has to happen in order, from the first member of the full-batch table to the last: `JOB-CLOSEFIL` takes five VSAM files from the region; the load jobs rebuild the account, card, customer and cross-reference masters and the four reference files, and `JOB-TRANBKP` leaves an empty transaction master in place of the old one; `JOB-POSTTRAN` applies the day's transactions; `JOB-INTCALC` accrues interest into a system-transaction generation; `JOB-TRANBKP` copies the transaction master to a backup generation and redefines the cluster empty; `JOB-COMBTRAN` merges the backup with the system transactions; `JOB-CREASTMT` writes the statement; `JOB-TRANIDX` rebuilds the alternate index; `JOB-OPENFIL` gives the files back (`README.md#Running full batch`). Each step reads what an earlier one wrote, so **the elapsed time of the cycle is the sum of its steps rather than the longest of them** — and since no step's duration is recorded, neither the total nor any step's share of it can be stated.",
-      "critical_stream_text_2": "Two things the order does not settle. **Several steps are independent and could run side by side** — the nine load jobs write nine different data sets, the interest accrual reads four files and writes a fifth, the statement build reads three more — but no member runs anything in parallel and no source says whether they would contend if they did. And **the posting step is the only one whose work grows with the day**: it reads the whole daily file and does a keyed read of the card cross reference and then of the account master for every record (`app/cbl/CBTRN02C.cbl#1500-VALIDATE-TRAN`), so its share of the window is the share that moves with volume, and the size of a day's file is not in the checkout.",
-      "online_performance_by_screen_text": "The online side is **18 transactions, 18 program definitions and 17 BMS mapsets**, installed in one CICS group (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`). Every conversation is pseudo-conversational: a program sends a screen, ends the task with `EXEC CICS RETURN TRANSID(...)` and is re-entered with the `COMMAREA` on the next keystroke, so the work one request asks of the region is bounded by design (`app/cbl/COSGN00C.cbl#MAIN-PARA`). A sign-on reads one security record (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`), a single-record inquiry issues one `EXEC CICS READ`, and the paging screens read ten records a page (`app/bms/COTRN00.bms#SEL0001`, `app/bms/COUSR00.bms#SEL0001`). **No response time, transaction rate, user count or peak-hour figure exists in the checkout**, because the CICS statistics that would carry them are not in it.",
-      "online_performance_by_screen_text_2": "What a target has to watch follows from where the work is unbounded, not from any measurement: the paging screens walk a whole file (`TXN-CU00` over `USRSEC`, `TXN-CT00` over the transaction master), and `TXN-CCDL` reads the card master through the `CARDAIX` alternate-index path on an account-id key (`app/cbl/COCRDSLC.cbl#9150-GETCARD-BYACCT`), while `TXN-CAVW`, `TXN-CAUP`, `TXN-CB00` and `TXN-CT02` read the card cross-reference master through `CXACAIX`, the alternate index to `CCXREF` on the account key (`app/cbl/COACTVWC.cbl#9200-GETCARDXREF-BYACCT`, `app/cbl/COACTUPC.cbl#9200-GETCARDXREF-BYACCT`, `app/cbl/COBIL00C.cbl#READ-CXACAIX-FILE`, `app/cbl/COTRN02C.cbl#READ-CXACAIX-FILE`, `app/csd/CARDDEMO.CSD#DEFINE FILE(CXACAIX)`). `TXN-CR00` is the one transaction that builds a batch job in working storage — **up to 1,000 lines of 80 bytes**, the size of the table it assembles them in (`app/cbl/CORPT00C.cbl`) — and writes them to the `JOBS` queue before it returns the screen (`app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ`).",
+      "text": "**The cycle's shape is fixed and its speed is unmeasured.** Both the batch window and online response are sized from structure alone, so each requirement below pairs the source statement that fixes it with the measurement that would size it (`README.md`).",
+      "batch_performance_by_workflow_text": "**The batch estate runs as one queue with almost no dependency enforcement**: 29 job members, four `COND=` checks in two of them, and nine members that neither documented order schedules. A failed step stops its own job only, so the target must express the order as a dependency graph (`README.md`; evidence `EV-06-001`).",
+      "batch_performance_by_workflow_text_2": "**Only one duration is stated anywhere: two members allow a full day of processor time**, which leaves the window's length for the target to measure on the current cycle rather than deduce from its structure (`app/jcl/CREASTMT.JCL`, `app/jcl/CBADMCDJ.jcl`).",
+      "critical_stream_text": "**The cycle is a chain, so its elapsed time is the sum of its steps rather than the longest of them.** Nine steps sit between the file close and the file open, and the posting step is the only one whose work grows with the day's volume, so the target must shorten the chain, not one step (`README.md`; evidence `EV-06-002`).",
+      "critical_stream_text_2": "**Several steps could run side by side** — the nine load jobs write nine separate data sets, and the accrual and statement builds touch their own files — but no member runs anything in parallel and no source says whether they would contend, so the target must prove any parallelism it relies on (`README.md`).",
+      "online_performance_by_screen_text": "**One request asks the region for one screen's work**, because every conversation is pseudo-conversational: a sign-on reads one security record and a paging screen reads ten records. Response time is therefore bounded by file concurrency rather than by request size, so a per-screen objective must be measured before the target is sized (`app/cbl/COSGN00C.cbl`).",
+      "online_performance_by_screen_text_2": "**Two screens walk a whole file and one builds a report job, so the target must size them first**: the paging transactions scan the user and transaction masters, the card lookups run through alternate indexes on the account key, and the report transaction assembles up to 1,000 lines before it returns (`app/cbl/CORPT00C.cbl`; evidence `EV-06-003`).",
       "performance_requirements_table": [
         {
           "id": "NFR-01",
           "requirement": "**The nightly cycle finishes, and the files are back with CICS, before the business day starts.**",
-          "today": "The order is fixed by the two tables in `README.md`, and the window is bounded at its start by `JOB-CLOSEFIL` and at its end by `JOB-OPENFIL` (`README.md#Running full batch`, `app/jcl/CLOSEFIL.jcl#CLCIFIL`, `app/jcl/OPENFIL.jcl#OPCIFIL`). **Five stores leave the region for the length of the window** — the transaction master `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, the card cross reference `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` with its account alternate-index path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`, the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and the user security cluster `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` — and `JOB-OPENFIL` opens the same five. **The other three leave the region inside the window as well** — the card master `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, its alternate-index path `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` and the customer master `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` are closed and reopened by their own steps, `app/jcl/CARDFILE.jcl#CLCIFIL` and `#OPCIFIL` and `app/jcl/CUSTFILE.jcl#CLCIFIL` and `#OPCIFIL` — so all eight definitions are quiesced at some point in the cycle. **No start time, deadline, elapsed time or historical run exists anywhere in the checkout**, so neither the duration of the cycle nor its margin against the next business day is known.",
-          "the_new_system_must": "Run inside an agreed window with a measured duration and a stated margin, and show it on a rehearsal that reproduces the current cycle's results.",
+          "today": "**Five of eight files leave the region for the whole window, and no start time, deadline or elapsed time is recorded** (`app/jcl/CLOSEFIL.jcl`; evidence `EV-06-004`).",
+          "the_new_system_must": "Run inside an agreed window with a measured duration and a stated margin, proven on a rehearsal that reproduces the current cycle's results.",
           "risk": "High"
         },
         {
           "id": "NFR-02",
           "requirement": "**Posting a day's transactions completes inside the window, however large the day is.**",
-          "today": "`JOB-POSTTRAN` is a single step over the whole daily file: `PGM-CBTRN02C` reads every record of `AWS.M2.CARDDEMO.DALYTRAN.PS`, the store `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS`, in sequence and does a keyed read of the card cross reference `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` and then of the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` for each one (`app/jcl/POSTTRAN.jcl#STEP15`, `app/cbl/CBTRN02C.cbl#1500-VALIDATE-TRAN`). **The size of a day's file and the time the step takes over it are not recorded**, so the cost per record cannot be stated.",
-          "the_new_system_must": "Produce the same per-record result at a throughput measured from the current system, with the window sized from a real peak day rather than a sample.",
+          "today": "**Posting is one step over the whole daily file, and neither its size nor the step's time is recorded** (`app/jcl/POSTTRAN.jcl`; evidence `EV-06-005`).",
+          "the_new_system_must": "Produce the same per-record result at a measured throughput, with the window sized from a real peak day rather than a sample.",
           "risk": "High"
         },
         {
           "id": "NFR-03",
           "requirement": "**A report asked for from a screen does not hold the terminal while it runs.**",
-          "today": "`TXN-CR00` builds the report job's JCL in working storage, writes it to the `JOBS` transient data queue and returns to the screen (`app/cbl/CORPT00C.cbl#WIRTE-JOBSUB-TDQ`); the queue is an extra-partition queue defined `ERROROPTION(IGNORE)` and `DISPOSITION(MOD)` (`app/csd/CARDDEMO.CSD#DEFINE TDQUEUE(JOBS)`). **Nothing in the application reports whether the job it submitted ran, failed or produced a report**, so the user is told the request was taken and nothing more.",
-          "the_new_system_must": "Keep the request asynchronous and add the status that does not exist today: submitted, completed or failed, with the report retrievable by the person who asked for it.",
+          "today": "**The report job is submitted and the screen returns at once**, but nothing reports whether the job ran, failed or produced anything (`app/cbl/CORPT00C.cbl`; evidence `EV-06-006`).",
+          "the_new_system_must": "Keep the request asynchronous and add status — submitted, completed or failed — with the report retrievable by the person who asked for it.",
           "risk": "Medium"
         },
         {
           "id": "NFR-04",
           "requirement": "**One screen request does a bounded amount of work.**",
-          "today": "Every conversation is pseudo-conversational, so the region does one screen's work per keystroke: a program sends a screen, ends the task with `EXEC CICS RETURN TRANSID(...)` and is re-entered from the `COMMAREA` (`app/cbl/COSGN00C.cbl#MAIN-PARA`). A single-record inquiry issues one `EXEC CICS READ`, and the paging screens read ten records a page (`app/bms/COTRN00.bms#SEL0001`, `app/bms/COUSR00.bms#SEL0001`). **No response time for any screen is recorded**, because no CICS statistics are in the checkout.",
+          "today": "**Every conversation is pseudo-conversational**, so a keystroke asks for one screen's work: one security read at sign-on, ten records a page on the lists (`app/cbl/COSGN00C.cbl`).",
           "the_new_system_must": "Keep the same bounded per-request work and add a response-time objective per screen, measured on the current system before the target is sized.",
           "risk": "Medium"
         }
       ]
     },
     "scalability": {
-      "text": "How much more work the system can take and what stops it. **Almost nothing runs in parallel today**: each CICS file definition allows one string, the update model is locking, record-level sharing is off, every batch step processes a whole file in one program, and each cluster is defined with a fixed primary and secondary allocation on a single named volume. **No growth, volume or capacity measurement exists in the checkout** — there is no size report, no capacity report and no growth rate; the catalog snapshot's point-in-time record counts and allocations are the only figures there are, and the application has no database to report from.",
-      "growth_text": "How fast the data grows, for sizing the target. **No growth figure can be given**: the checkout holds no size report and no capacity report, and no source states a growth rate, a retention period or a production volume. What it does hold is the catalog snapshot in `app/catlg/LISTCAT.txt` — a point-in-time census that records a `REC-TOTAL` for every VSAM component (`app/catlg/LISTCAT.txt#REC-TOTAL`) and the space each component is allocated, in cylinders for a cluster and in tracks for its index (`app/catlg/LISTCAT.txt#ALLOCATION`), all under anonymised catalog and volume names — which is why [[ref|3|data_stores|document 3]] treats it as corroboration and registers those sizes store by store. What the sources do fix is the ceiling each data set was created with and the shape of each record, which is where a sizing exercise would start.",
-      "growth_text_2": "The ceilings the sources fix: `CYLINDERS(1 5)` on the account, card, customer, cross-reference, disclosure-group, category-balance, transaction-type and transaction masters (`app/jcl/ACCTFILE.jcl#STEP10`, `app/jcl/CARDFILE.jcl#STEP10`), and `SPACE=(CYL,(1,1),RLSE)` on 14 of the 16 sequential allocations the JCL members make (`app/jcl/POSTTRAN.jcl#DALYREJS`) — the two exceptions take track allocation, the security file `AWS.M2.CARDDEMO.USRSEC.PS` at `SPACE=(TRK,(10,5),RLSE)` (`app/jcl/DUSRSECJ.jcl#STEP01`) and a delete-only pre-allocation of `AWS.M2.CARDDEMO.TCATBALF.REPT` at `SPACE=(TRK,(1,1),RLSE)` (`app/jcl/PRTCATBL.jcl#DELDEF`), the data set itself created again in the cylinder form (`app/jcl/PRTCATBL.jcl#STEP10R`). CICS itself imposes no record limit on any of them: all eight definitions carry `MAXNUMRECS(NOLIMIT)` (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`).",
-      "processor_capacity_text": "How much processor the work uses. **No MSU value, RMF or SMF record, and no capacity report exists in the checkout**, so no processor figure is stated here; what follows records the structural reason capacity matters in this application — the online side is built for one string per file and the batch side for one job at a time, so added work becomes queueing long before it becomes throughput.",
-      "processor_capacity_text_2": "The capacity statements the sources do make are all about room rather than rate: `LSRPOOLNUM(1)` with `DATABUFFERS(2)` and `INDEXBUFFERS(1)` per file, `MAXNUMRECS(NOLIMIT)` on each definition, and every transaction taking the one transaction class `DFHTCL00` with no class of its own (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`, `app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`). There is no region tuning record, no transaction-rate limit and no measure of what the region does with them.",
+      "text": "**Almost nothing runs in parallel today**: one string per CICS file, locking updates with no record-level sharing, whole-file batch steps, and fixed allocations on one volume. Capacity therefore grows by outage rather than by adding resource, so the target must add capacity without one (`app/csd/CARDDEMO.CSD`).",
+      "growth_text": "**No growth rate can be stated**: the only figures are a point-in-time count of records and allocated space, registered store by store as corroboration in [[ref|3|data_stores|document 3]], so sizing starts from record ceilings and a measured production volume (`app/catlg/LISTCAT.txt`).",
+      "growth_text_2": "**Every cluster was created with the same small ceiling** — one cylinder of primary space and five of secondary — and 14 of the 16 sequential allocations are in the cylinder form; CICS itself imposes no record limit on any file (`app/jcl/ACCTFILE.jcl`, `app/jcl/POSTTRAN.jcl`; evidence `EV-06-007`).",
+      "processor_capacity_text": "**No processor figure is stated**: no MSU value, capacity report or capacity plan exists. The structural finding is what matters — one string per file and one job at a time mean added work becomes queueing before it becomes throughput (`app/csd/CARDDEMO.CSD`).",
+      "processor_capacity_text_2": "**The capacity statements the sources do make are about room, not rate**: a single LSR pool, two data buffers and one index buffer per file, no record limit, and one transaction class shared by every transaction, so no transaction is given priority (`app/csd/CARDDEMO.CSD`).",
       "scalability_requirements_table": [
         {
           "id": "NFR-05",
           "requirement": "**Many users can work the same file at once without queueing behind each other.**",
-          "today": "Each of the eight CICS file definitions allows **one string** — `STRINGS(1)` with `LSRPOOLNUM(1)`, `DATABUFFERS(2)` and `INDEXBUFFERS(1)` — so one file-control request is in progress against a file in the region at a time (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`, `app/csd/CARDDEMO.CSD#DEFINE FILE(TRANSACT)`) — the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and the transaction master `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` are two of the eight. No user count or concurrency measurement exists in the checkout to say what that costs today.",
+          "today": "**Each of the eight file definitions allows one request at a time**, and the account and transaction masters are among them (`app/csd/CARDDEMO.CSD`; evidence `EV-06-008`).",
           "the_new_system_must": "Serve concurrent readers and writers without a single-string serialisation per file, and be sized from a measured concurrent-user count rather than a licence count.",
           "risk": "High"
         },
         {
           "id": "NFR-06",
           "requirement": "**A reader and a writer of the same record see a defined picture of each other's work.**",
-          "today": "All eight definitions use `UPDATEMODEL(LOCKING)` with `READINTEG(UNCOMMITTED)` (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`), so a browse of the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` can return a record whose update is not yet committed, and the isolation the application actually relies on is stated nowhere in the sources. The transaction-level attributes — `ACTION(BACKOUT)`, `ISOLATE(YES)` — sit on the transactions, not on the files (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`).",
+          "today": "**A browse can return a record whose update is not yet committed**, and the isolation the application relies on is stated nowhere (`app/csd/CARDDEMO.CSD`; evidence `EV-06-009`).",
           "the_new_system_must": "State an isolation level per data store, meet it under concurrent online and batch access, and prove the account balance cannot be read half-updated.",
           "risk": "Medium"
         },
         {
           "id": "NFR-07",
           "requirement": "**Capacity can grow beyond one CICS region and one LPAR.**",
-          "today": "Every file definition sets `RLSACCESS(NO)` with `DISPOSITION(SHARE)` (`app/csd/CARDDEMO.CSD#DEFINE FILE(USRSEC)`, the user security cluster `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`), so no record-level sharing is configured; ten of the twelve cluster definitions the members carry declare `SHAREOPTIONS(2 3)`, the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` among them (`app/jcl/ACCTFILE.jcl:42` and the other nine), `TRANTYPE` and `AWS.CUSTDATA.CLUSTER` declare `SHAREOPTIONS(1 4)` (`app/jcl/TRANTYPE.jcl:42`, `app/jcl/DEFCUST.jcl:39`) and `USRSEC` declares none — none of them uses cross-region share option 3. Concurrency across regions is therefore whatever VSAM gives without a sharing protocol, and no more.",
+          "today": "**No record-level sharing is configured and no cluster uses the cross-region share option**, leaving a second region with VSAM defaults alone (`app/csd/CARDDEMO.CSD`, `app/jcl/ACCTFILE.jcl`; evidence `EV-06-010`).",
           "the_new_system_must": "Provide a scale-out path that does not depend on one region's locking, and a documented rule for two writers of one record.",
           "risk": "Medium"
         },
         {
           "id": "NFR-08",
           "requirement": "**Data volumes grow without a redefinition of every data set.**",
-          "today": "Each cluster is defined with `CYLINDERS(1 5)` on a named volume — the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, for example, at `CYLINDERS(1 5)`, `RECORDSIZE(300 300)`, `SHAREOPTIONS(2 3)` (`app/jcl/ACCTFILE.jcl#STEP10`) — and 14 of the 16 sequential allocations the JCL members make are `SPACE=(CYL,(1,1),RLSE)` (`app/jcl/POSTTRAN.jcl#DALYREJS` is one of them), the two exceptions being the security file `AWS.M2.CARDDEMO.USRSEC.PS` at `SPACE=(TRK,(10,5),RLSE)` (`app/jcl/DUSRSECJ.jcl#STEP01`) and a delete-only pre-allocation of `AWS.M2.CARDDEMO.TCATBALF.REPT` at `SPACE=(TRK,(1,1),RLSE)` (`app/jcl/PRTCATBL.jcl#DELDEF`), the data set itself created again in the cylinder form (`app/jcl/PRTCATBL.jcl#STEP10R`). **Neither a size report nor a growth rate exists in the checkout**, so how close any data set is to its secondary allocation cannot be said; the catalog snapshot's `REC-TOTAL` and allocated space are a single point in time and cannot answer that (`app/catlg/LISTCAT.txt#REC-TOTAL`).",
+          "today": "**Each cluster holds one cylinder of primary space and five of secondary**, so growth means redefining the cluster (`app/jcl/ACCTFILE.jcl`; evidence `EV-06-011`).",
           "the_new_system_must": "Size every store from a measured volume with headroom for growth, and allocate so that growth does not need an outage.",
           "risk": "Medium"
         }
       ]
     },
     "security": {
-      "text": "What the system protects and how. **The security CardDemo has is its own, and it is small**: a user id and an eight-character password compared against a record in the `USRSEC` cluster by the sign-on program, and a one-character user type that decides whether the user lands on the administration menu or the main menu (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`, `app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`). CICS resource and command security are switched off on every transaction, RACF — which `README.md` lists among the technologies (`README.md#Technologies used`) — leaves no class, profile or rule anywhere in the checkout, and no record in the application carries the name of the user who last changed it.",
+      "text": "**The only security is the application's own, and it is thin**: a user id and an eight-character clear-text password checked against one record, and a one-character user type deciding the menu. Resource and command security are off on every transaction, and no external security definition exists (`app/csd/CARDDEMO.CSD`).",
       "table": [
         {
           "id": "NFR-09",
-          "requirement": "**A user's password cannot be recovered from what the application stores.**",
-          "today": "`SEC-USR-PWD` is `PIC X(08)` inside `SEC-USER-DATA`, the field of the user security record `CPY-CSUSR01Y` (`app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`); the sign-on program compares it with a plain `=` against the value typed on the screen (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`), and the administration programs that add and change a user write it back in the same form (`app/cbl/COUSR01C.cbl#WRITE-USER-SEC-FILE`), into the user security cluster `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`. Nothing hashes, salts or encrypts it: the stored bytes are the password.",
+          "requirement": "**The stored record cannot be turned back into a password.**",
+          "today": "**The stored bytes are the password**: an eight-character field compared with a plain `=` at sign-on, with no hash, salt or encryption (`app/cpy/CSUSR01Y.cpy`; evidence `EV-06-012`).",
           "the_new_system_must": "Store a verifier that cannot be reversed into the password, and never carry the password itself through an interface, a queue or a log.",
           "risk": "High"
         },
         {
           "id": "NFR-10",
           "requirement": "**Guessing, stale credentials and weak passwords are limited by the system, not by the operator.**",
-          "today": "On a wrong password the sign-on program shows `Wrong Password. Try again ...` and returns to the screen — **there is no attempt counter, no delay, no lock and no alert** anywhere in the program (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`) — and `SEC-USER-DATA` carries no expiry, last-change or failure-count field, so a password neither ages nor locks (`app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`). No security policy document exists in the checkout.",
+          "today": "**Nothing limits a repeated guess**: a wrong password returns to the screen with no counter, delay or lock, and no credential expires (`app/cbl/COSGN00C.cbl`; evidence `EV-06-013`).",
           "the_new_system_must": "Enforce a stated password policy, a failed-attempt lock-out and a credential lifetime, and record refusals so a pattern can be seen.",
           "risk": "High"
         },
         {
           "id": "NFR-11",
           "requirement": "**No environment starts life with credentials that are already known.**",
-          "today": "The user security file — the cluster `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`, loaded from the sequential `FIL-AWS.M2.CARDDEMO.USRSEC.PS` in the `CPY-CSUSR01Y` record form — is built by copying ten records that are written into the JCL member itself, with **all ten sharing one eight-character password**, the ten records differing in the user id, the two name fields and the one-byte user-type field that follows the password in the 80-byte record (`app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`, `app/jcl/DUSRSECJ.jcl#STEP01`), and `README.md` publishes those credentials as the way to start the application (`README.md#Installation on the mainframe`). **`JOB-DUSRSECJ` is also in the documented batch order**, where it deletes and rebuilds the cluster from the same ten records, so a full batch run returns every account to those credentials (`app/jcl/DUSRSECJ.jcl#STEP02`).",
-          "the_new_system_must": "Provision accounts without a password in source control or in a job, force a change at first use, and make the reset path an audited administrative action.",
+          "today": "**Ten accounts share one eight-character password written into a job member**, which the documented batch order re-runs, restoring those credentials (`app/jcl/DUSRSECJ.jcl`; evidence `EV-06-014`).",
+          "the_new_system_must": "Provision accounts without a password in source control or in a job, force a change at first use, and audit the reset path.",
           "risk": "High"
         },
         {
           "id": "NFR-12",
           "requirement": "**Access to a transaction is authorised somewhere other than inside the transaction.**",
-          "today": "`README.md` lists RACF among the technologies (`README.md#Technologies used`), but **no RACF class, profile, rule or exit exists anywhere in the checkout**; every one of the eighteen transaction definitions sets `RESSEC(NO)` and `CMDSEC(NO)` (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`), so CICS applies no resource or command security to any of them. The only authorisation is the application's own one-character user type, read from the security record and checked by the menu (`app/cpy/CSUSR01Y.cpy#SEC-USER-DATA`).",
+          "today": "**CICS applies no resource or command security to any of the 18 transactions**; a one-character user type is the only authorisation in place (`app/csd/CARDDEMO.CSD`).",
           "the_new_system_must": "Have an authorisation point outside the application covering function, data and commands, with a profile design that can be reviewed and tested.",
           "risk": "High"
         },
         {
           "id": "NFR-13",
           "requirement": "**Card data cannot be read out of the data the application stores.**",
-          "today": "`CARD-RECORD`, the card master record `CPY-CVACT02Y`, holds the sixteen-character card number and `CARD-CVV-CD PIC 9(03)` as stored values, with no encryption, no truncation and no token field (`app/cpy/CVACT02Y.cpy#CARD-RECORD`), and the card number travels in every transaction record as well, in the transaction master record `CPY-CVTRA05Y` (`app/cpy/CVTRA05Y.cpy#TRAN-RECORD`). The card master, the cluster `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, is one of the files the online side reads and writes and the batch side reloads (`app/csd/CARDDEMO.CSD#DEFINE FILE(CARDDAT)`).",
-          "the_new_system_must": "Keep the card number and the verification value out of the application's own stores, or hold them in a vault the application reaches by token, and state the boundary the data may not cross.",
+          "today": "**The card number and its verification value are stored as plain values**, with no encryption or token field in the record (`app/cpy/CVACT02Y.cpy`; evidence `EV-06-015`).",
+          "the_new_system_must": "Keep the card number and verification value out of the application's stores, or hold them in a vault reached by token, and state the boundary.",
           "risk": "High"
         },
         {
           "id": "NFR-14",
           "requirement": "**A change to a balance, a card or a security record can be attributed afterwards.**",
-          "today": "None of the eight file definitions journals anything: all set `JOURNAL(NO)`, `JNLREAD(NONE)` and `JNLSYNCREAD(NO)` (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`), the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` among them. The records that matter carry no user or change-time field — `ACCOUNT-RECORD` (`CPY-CVACT01Y`) and `CARD-RECORD` (`CPY-CVACT02Y`) are values only (`app/cpy/CVACT01Y.cpy#ACCOUNT-RECORD`, `app/cpy/CVACT02Y.cpy#CARD-RECORD`) — and the diagnostics the programs write are `DISPLAY` lines about file status rather than about changes (`app/cbl/CBTRN02C.cbl#9910-DISPLAY-IO-STATUS`).",
+          "today": "**No file journals anything and no master record carries a user or change-time field**, so a change cannot be attributed afterwards (`app/csd/CARDDEMO.CSD`; evidence `EV-06-016`).",
           "the_new_system_must": "Record who changed what and when, retain it for the period the business requires, and make it readable without the transaction that wrote it.",
           "risk": "Medium"
         }
       ]
     },
     "availability_and_reliability": {
-      "text": "When the system accepts work, how it recovers from a failure, and which results it must keep producing. The sources answer the first part precisely and the second hardly at all: the online side loses five of its files for the whole batch cycle through two operator commands whose effect nothing reads back, and the batch side has **no checkpoint, no restart point and no journal** — nine of the ten batch programs end on the first error through a single abend paragraph, and every file the transactions use is defined so that CICS keeps nothing to recover from. Each statement below carries the member or definition it comes from, and each question about what actually happens at runtime is registered (`OG-37`, `OG-41`, `OG-42`) against [[ref|OG||document 10]].",
+      "text": "**The application recovers from nothing on its own**: the online side loses files for the whole batch cycle through commands whose effect nothing reads back, and the batch side has no checkpoint, restart point or journal, so a failed step is repaired by hand (`app/jcl/CLOSEFIL.jcl`).",
       "items": [
         {
           "title": "Restarting a failed batch cycle",
@@ -172,21 +170,21 @@
             {
               "id": "NFR-15",
               "requirement": "**A failed job restarts from where it stopped, not from where it started.**",
-              "today": "**Nine of the ten batch programs** end on the first I/O error through one paragraph that calls `CEE3ABD` with a fixed abend code, and the tenth, `PGM-CBSTM03B`, has only a plain `9999-GOBACK` (`app/cbl/CBACT01C.cbl#9999-ABEND-PROGRAM`, `app/cbl/CBTRN02C.cbl#9999-ABEND-PROGRAM`). **No member of `app/cbl` contains a checkpoint, restart or recovery paragraph, and no member of `app/jcl` carries a restart parameter**, so there is no point from which to resume.",
+              "today": "**Nine of the ten batch programs abort on the first error**, and no member carries a checkpoint or restart parameter (`app/cbl/CBACT01C.cbl`; `OG-42`; evidence `EV-06-017`).",
               "the_new_system_must": "Restart at a step or a checkpoint with the restart point recorded, and prove it by stopping the cycle mid-run and starting it again.",
               "risk": "High"
             },
             {
               "id": "NFR-16",
               "requirement": "**Running the posting twice does not apply a day's transactions twice.**",
-              "today": "`PGM-CBTRN02C` opens the transaction master, the cluster `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, with `OPEN OUTPUT` before it writes anything (`app/cbl/CBTRN02C.cbl#0100-TRANFILE-OPEN`), applies each record's amount to the account and category balances in place (`app/cbl/CBTRN02C.cbl#2800-UPDATE-ACCOUNT-REC`, `app/cbl/CBTRN02C.cbl#2700-UPDATE-TCATBAL`), and takes its whole input from one sequential file, the store `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS`, that the job allocates `DISP=SHR` (`app/jcl/POSTTRAN.jcl#DALYTRAN`). Nothing marks a transaction as already applied, so **a second run against the same input re-applies every amount**.",
-              "the_new_system_must": "Make posting idempotent — by a key the run records, or by a guard a second run can see — and prove it by running the same day twice and comparing balances.",
+              "today": "**Nothing marks a transaction as applied**, so a second run on the same input re-applies every amount to the balances (`app/cbl/CBTRN02C.cbl`; evidence `EV-06-018`).",
+              "the_new_system_must": "Make posting idempotent by a key it writes or a guard a second run can see, and prove it by running a day twice.",
               "risk": "High"
             },
             {
               "id": "NFR-17",
               "requirement": "**A failed statement build does not leave the business with no statement at all.**",
-              "today": "`JOB-CREASTMT` deletes and redefines its work cluster, `TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS`, in its first step (`app/jcl/CREASTMT.JCL#DELDEF01`), sorts and repros the transactions into it in the next two, deletes the previous text and HTML statement files, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS` and `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`, in the fourth, and builds the new ones in the fifth, with `COND=(0,NE)` on the last three steps (`app/jcl/CREASTMT.JCL#STEP020`, `app/jcl/CREASTMT.JCL#STEP030`, `app/jcl/CREASTMT.JCL#STEP040`). **A failure in the statement step therefore leaves the previous files deleted and nothing in their place.**",
+              "today": "**The statement job deletes the previous statements before it builds the new ones**, so a failure leaves nothing in their place (`app/jcl/CREASTMT.JCL`; evidence `EV-06-019`).",
               "the_new_system_must": "Build beside the live output and publish on success, so the last good statement survives a failed run.",
               "risk": "Medium"
             }
@@ -198,15 +196,15 @@
             {
               "id": "NFR-18",
               "requirement": "**Taking the files away from CICS, and giving them back, is verified rather than assumed.**",
-              "today": "Both members are a single `SDSF` step whose input is a list of console commands: `CEMT SET FIL(TRANSACT ) CLO` and four more (`app/jcl/CLOSEFIL.jcl#CLCIFIL`), then the matching `OPE` commands (`app/jcl/OPENFIL.jcl#OPCIFIL`). **The step's condition code is the console session's, not the command's**: nothing reads the state of `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` or of the other four back, and no program checks that a file was available before using it.",
+              "today": "**The step's condition code comes from the console session, not the command**, so nothing confirms a file closed or reopened (`app/jcl/CLOSEFIL.jcl`; `OG-37`; evidence `EV-06-020`).",
               "the_new_system_must": "Quiesce and restore with an operation whose result is observed, and fail the cycle visibly when the state it needs was not reached.",
               "risk": "High"
             },
             {
               "id": "NFR-19",
               "requirement": "**A user working while the files are gone is told what happened.**",
-              "today": "Five of the eight definitions are closed for the whole window, including the user security file, the cluster `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` (`app/jcl/CLOSEFIL.jcl#CLCIFIL`), and the other three while their own load steps run (`app/jcl/CARDFILE.jcl#CLCIFIL`, `app/jcl/CUSTFILE.jcl#CLCIFIL`). A sign-on attempt in that time cannot read `USRSEC` and answers `Unable to verify the User ...` from the catch-all branch of the response evaluation (`app/cbl/COSGN00C.cbl#READ-USER-SEC-FILE`); the other transactions answer through their own not-found and error branches. **No source states how long the window lasts or what the region does with the work that arrives during it.**",
-              "the_new_system_must": "Define and publish the behaviour of each function during the window — refused with a stated message, queued, or served — and hold the same behaviour in the target.",
+              "today": "**A sign-on during the window fails with a generic message, and no source states how long the window lasts** (`app/cbl/COSGN00C.cbl`; `OG-41`; evidence `EV-06-021`).",
+              "the_new_system_must": "Define and publish the behaviour of each function during the window — refused, queued or served — and hold it in the target.",
               "risk": "Medium"
             }
           ]
@@ -217,14 +215,14 @@
             {
               "id": "NFR-20",
               "requirement": "**A change that fails part way is backed out, leaving no half-written record.**",
-              "today": "The transactions are defined with `ACTION(BACKOUT)` and `RESTART(NO)` (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`), but **every file they use is defined `RECOVERY(NONE)`, `JOURNAL(NO)` and `FWDRECOVLOG(NO)`**, the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` among them (`app/csd/CARDDEMO.CSD#DEFINE FILE(ACCTDAT)`), so CICS keeps no journal from which to back a change out and a failed task cannot be restarted. Backout rests entirely on the program reaching the end of its own update.",
+              "today": "**Every file the transactions use keeps no journal**, so a failed task cannot be backed out or restarted (`app/csd/CARDDEMO.CSD`; evidence `EV-06-022`).",
               "the_new_system_must": "Make each business change an all-or-nothing unit with a recoverable log, and state what happens to a request interrupted in the middle of an update.",
               "risk": "High"
             },
             {
               "id": "NFR-21",
               "requirement": "**What failed can be diagnosed from what the system keeps.**",
-              "today": "Every transaction is defined `DUMP(YES)` and `TRACE(YES)`, so a failed task takes a transaction dump (`app/csd/CARDDEMO.CSD#DEFINE TRANSACTION(CC00)`), and the batch programs that share the file-status routine print their two-byte status before they abend (`app/cbl/CBACT01C.cbl#9910-DISPLAY-IO-STATUS`). **Where those dumps are written and how long they are kept is not in the checkout**, so the diagnostic path beyond SYSOUT is unconfirmed.",
+              "today": "**Failed transactions take a dump**, but its destination, retention and access route are stated nowhere, and batch diagnostics stop at SYSOUT (`app/csd/CARDDEMO.CSD`; evidence `EV-06-023`).",
               "the_new_system_must": "Keep an equivalent dump and status diagnostic for every failed request, with a stated destination, retention and access route.",
               "risk": "Low"
             }
@@ -236,15 +234,15 @@
             {
               "id": "NFR-22",
               "requirement": "**The order the run book describes is enforced by the system, not by the person reading it.**",
-              "today": "**No scheduler definition, calendar, dependency or run book exists in the checkout**; the only statement of order is the two tables in `README.md` (`README.md#Running full batch`). Only four JCL `COND=` parameters exist across the 29 members, in two of them (`app/jcl/CREASTMT.JCL#STEP020`, `app/jcl/TRANBKP.jcl#STEP10`), so in the other 27 an abend stops that job and leaves the next one to whoever starts it.",
-              "the_new_system_must": "Express the cycle as an explicit dependency graph with a calendar, failure propagation and a restart entry point, and treat the run order as code.",
+              "today": "**No scheduler, calendar or dependency exists**: order lives in a run book, and four `COND=` checks in two members enforce it (`README.md`, `app/jcl/CREASTMT.JCL`; evidence `EV-06-024`).",
+              "the_new_system_must": "Express the cycle as an explicit dependency graph with a calendar, failure propagation and a restart entry point, and treat the order as code.",
               "risk": "High"
             },
             {
               "id": "NFR-23",
               "requirement": "**The interest accrual runs for the date the operator chooses.**",
-              "today": "`JOB-INTCALC` is the only batch job whose own COBOL program is given a parameter, and the parameter is a date literal: `PARM='2022071800'`, passed to `PGM-CBACT04C` in the job's only step (`app/jcl/INTCALC.jcl#STEP15`); the one other `PARM=` in `app/jcl` configures the CICS data set utility `DFHCSDUP` in `JOB-CBADMCDJ` and carries no application data (`app/jcl/CBADMCDJ.jcl#STEP1`). The accrual is therefore tied to one date in the source, and running it for any other date means editing the member.",
-              "the_new_system_must": "Take the accrual date from the run rather than from the member, reject a date it cannot use, and record which date each run accrued for.",
+              "today": "**The accrual date is a literal inside the member**, so another date means editing the job (`app/jcl/INTCALC.jcl`; evidence `EV-06-025`).",
+              "the_new_system_must": "Take the accrual date as a parameter rather than a literal in the member, reject an unusable date, and record the date used.",
               "risk": "High"
             }
           ]

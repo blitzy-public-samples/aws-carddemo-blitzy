@@ -1,21 +1,20 @@
 {
-  "informs": "Which units share a fate, which seams must be broken or wrapped before they can move apart, and what each wave contains — the move order for modernizing CardDemo.",
+  "informs": "How CardDemo's units group, which seams must be broken or wrapped before a group can move apart, and the order in which the estate moves.",
   "intro": [
-    "CardDemo is 28 COBOL programs, 29 batch jobs, 39 data stores, 18 CICS transactions and 17 screens. Nothing in the checkout states how they should be grouped, so this document derives the grouping from the links the sources do state: a `CALL` or an `XCTL` from one program to another, a program's access to a store, a job's `EXEC PGM=` step or `DD` allocation, a transaction's program binding and its mapset binding in the CSD. **Every unit that [[ref|1|third_party_and_in_house_libraries|document 1]], [[ref|3|data_stores|document 3]], [[ref|4|workflows|document 4]] and [[ref|5|workflows|document 5]] define is placed in exactly one cluster**, so a reader can find any unit's fate here: 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps. The 45 copybook units of [[ref|1|third_party_and_in_house_libraries|document 1]] and `CPY-` record layouts of document 3 ride with the shared-services cluster.",
-    "Two numbers frame everything below. The graph has **227 links, of which 95 cross a cluster boundary**. And the account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` has **four writers in three different clusters** (`PGM-COACTUPC`, `PGM-COBIL00C`, `PGM-CBTRN02C`, `PGM-CBACT04C`), which is the single fact that decides the wave order: those three clusters cannot be moved apart without a bridge on the balance.",
-    "This document invents no target-state component. Each wave row names the units it moves and the disposition the wave carries; [[ref|8|transition_strategy|document 8]] turns those dispositions into per-unit badges on the rows documents 3, 4 and 5 already hold. Where a grouping or a weight rests on a judgement rather than on a citation, that is said at the row."
+    "CardDemo's 131 units form nine clusters, each with exactly one home: the grouping follows the links the estate already states rather than any target design.",
+    "Five waves follow from that grouping, and the three clusters that write the account balance move last, together: a record with four writers cannot be cut apart safely."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo resolves into **nine clusters over 131 units: the 130 that documents 3, 4 and 5 define, plus the date routine `PGM-CSUTLDTC`, which document 1 defines**. Six are functional areas reached through the application's own entry points; `CLU-06` and `CLU-07` hold no program at all — the four jobs that take the transaction master away from CICS and put it back, and the thirteen jobs that define and load the data estate; `CLU-09` is a library layer, the date routine three programs call and the 45 copybook units every program is written against. **The clustering is `Inferred` in its boundaries and `Observed` in its edges**: no source states these nine groups, but every one of the 227 links behind them is a statement in a COBOL member, a JCL member or the CSD.",
+      "text": "CardDemo resolves into nine clusters covering all 131 units. Five are online business areas reached through the application's own screens, two hold only batch jobs and stores, one is the reporting and read layer and one is the shared date routine and copybook library. Cluster edges are `Observed`; the cluster boundaries are `Inferred`, so the grouping is a proposal to confirm, not a statement the sources make.",
       "kpis": [
         {
           "value": "9",
-          "label": "clusters covering all 131 units — the 130 of documents 3, 4 and 5 and `PGM-CSUTLDTC` from document 1 — none left out"
+          "label": "clusters covering all 131 units, none left out: the 130 units of documents 3, 4 and 5 plus `PGM-CSUTLDTC`"
         },
         {
           "value": "227",
-          "label": "links in the graph: calls, transfers, store accesses, job steps, DD allocations and CSD bindings"
+          "label": "links between units: calls, transfers, store accesses, job steps, DD allocations and CSD bindings"
         },
         {
           "value": "95",
@@ -46,15 +45,15 @@
         }
       ],
       "list": [
-        "**Every unit has exactly one home.** 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps are placed once and once only, so the sum of the nine cluster rows is the whole estate: 19,254 lines of COBOL, 18 transactions, 29 jobs and 39 stores.",
-        "**Low cohesion here is mostly navigation, not data.** Every online program leaves through an `EXEC CICS XCTL` — 18 of the 25 commands through `PROGRAM(CDEMO-TO-PROGRAM)`, the other seven through a menu-table entry, another working-storage field or a literal — and returns through `COMEN01C` or `COSGN00C`, which puts 23 of the 25 links across the `CLU-05` boundary with no data moving at all, the other two being the `USRSEC` file `JOB-CLOSEFIL` and `JOB-OPENFIL` take away from and give back to the region (`SEAM-07`); the seam row for it is Low difficulty for exactly that reason.",
-        "**The money-movement seam is the one that constrains the plan.** `PGM-COBIL00C` (in `CLU-03`) rewrites the account record at `app/cbl/COBIL00C.cbl:379`, `PGM-COACTUPC` (in `CLU-01`) rewrites it at `app/cbl/COACTUPC.cbl:4066`, `PGM-CBTRN02C` at `app/cbl/CBTRN02C.cbl:554` and `PGM-CBACT04C` at `app/cbl/CBACT04C.cbl:356`: four writers, three clusters, one record.",
-        "**Two clusters exist only to move other clusters' data.** `CLU-07` rebuilds 13 stores from fixed-width inputs and defines the VSAM clusters and GDG bases they live in; `CLU-06` empties the transaction master and reloads it every cycle. Neither holds a program, and both are prerequisites of every later wave.",
-        "**One transaction cannot be assessed at all.** `TXN-CDV1` is bound in the CSD to a program `COCRDSEC` that has no member in `app/cbl`; it is placed with `CLU-02` on the strength of its name alone and that placement is a `Needs SME` judgement recorded against the gap register (`OG-32`, `OG-31`) in [[ref|OG||document 10]]."
+        "**Every unit has exactly one home** — 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps, summing to the whole estate.",
+        "**Low cohesion is mostly navigation, not data.** Navigation carries 23 of the 95 crossing links and no business data, so `SEAM-08` can be wrapped at any point.",
+        "**The money-movement seam constrains the plan.** Four programs write the account record from three clusters, so those clusters move together and last (evidence `EV-07-001`).",
+        "**Two clusters exist only to move other clusters' data.** Neither holds a program, and both are prerequisites of every later wave.",
+        "**One transaction cannot be assessed.** `TXN-CDV1` names a program with no source, so its placement rests on its name alone (`OG-31`, `OG-32`)."
       ]
     },
     "cluster_catalog": {
-      "text": "**How each column is computed.** *Programs*, *lines of code*, *average complexity*, *transactions* and *jobs* are counted from the members themselves: lines are the lines of each `app/cbl` member, and complexity is the count of decision points in a program — every `IF`, `EVALUATE`, `WHEN`, `PERFORM`, `GO TO`, `ALTER` and `SEARCH` — averaged over the cluster's programs, so a cluster's figure rises when one large program dominates it (`CLU-01`'s 361.5 is `PGM-COACTUPC` at 4,236 lines and 607 decision points). *Cohesion* is the share of a cluster's links that stay inside it: internal links divided by internal plus external, as a percentage, and `n/a` where the cluster has no internal link to divide — a library layer such as `CLU-09` has none by construction. The link model counts a `CALL` or `XCTL` target, a program's access to a store (read, write and update counted separately), a job's application-program step, a job's `DD` allocation of a store, a transaction's program binding and its mapset binding. **A cluster boundary is `Inferred`; the links it is drawn around are `Observed`.**",
+      "text": "Cohesion indicates how self-contained a cluster is: the higher the figure, the fewer links leave it. Complexity counts decision points per program, and `CLU-01` carries the highest average at 361.5. Every unit is placed once, so the nine rows account for the whole estate.",
       "table": [
         {
           "_group": "**Online business clusters** — each is reached through CICS transactions and holds the stores it works on"
@@ -62,7 +61,7 @@
         {
           "id": "`CLU-01`",
           "cluster": "Account and customer maintenance and inquiry",
-          "business_capability": "Show a clerk the account and the customer behind it, and let them change the fields the account screen allows — the balance, the status, the credit limits and the customer's address and contact data. **Units.** This cluster holds programs `PGM-COACTVWC`, `PGM-COACTUPC`; transactions `TXN-CAVW`, `TXN-CAUP`; maps `MAP-COACTVW`, `MAP-COACTUP`; stores `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`.",
+          "business_capability": "Maintains accounts, balances, credit limits and customer contacts. Two stores, the account master among them; moves last with the balance writers (`SEAM-01`).",
           "programs": "2",
           "lines_of_code": "5,177",
           "average_complexity": "361.5",
@@ -73,7 +72,7 @@
         {
           "id": "`CLU-02`",
           "cluster": "Card maintenance and inquiry",
-          "business_capability": "List, view and amend the cards a customer holds: card number, the account and customer they belong to, the CVV, the embossed name and the expiry date. **Units.** This cluster holds programs `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`; transactions `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`, `TXN-CDV1`; maps `MAP-COCRDLI`, `MAP-COCRDSL`, `MAP-COCRDUP`; stores `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`.",
+          "business_capability": "Lists, views and amends the cards a customer holds: number, account link, CVV and expiry. Four stores; moves before the balance clusters, removing PCI scope.",
           "programs": "3",
           "lines_of_code": "3,906",
           "average_complexity": "213.3",
@@ -84,7 +83,7 @@
         {
           "id": "`CLU-03`",
           "cluster": "Transaction capture, bill payment and daily posting",
-          "business_capability": "Capture a transaction by hand, list and view the transaction master, take a bill payment from a screen, and post the day's card transactions onto the account and category balances. **Units.** This cluster holds programs `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COBIL00C`, `PGM-CBTRN02C`; transactions `TXN-CT00`, `TXN-CT01`, `TXN-CT02`, `TXN-CB00`; maps `MAP-COTRN00`, `MAP-COTRN01`, `MAP-COTRN02`, `MAP-COBIL00`; jobs `JOB-POSTTRAN`, `JOB-DALYREJS`; stores `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS`, `FIL-AWS.M2.CARDDEMO.DALYREJS`.",
+          "business_capability": "Captures transactions, takes bill payments and posts the day's card activity to the account and category balances. Four stores; inseparable from `CLU-01` and `CLU-04`.",
           "programs": "5",
           "lines_of_code": "3,115",
           "average_complexity": "131.2",
@@ -95,7 +94,7 @@
         {
           "id": "`CLU-04`",
           "cluster": "Interest accrual, category balances and customer statements",
-          "business_capability": "Accrue a month of interest and fees on each account's category balances and write them back as system transactions, then produce the customer statement in text and in HTML. **Units.** This cluster holds programs `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBSTM03B`; jobs `JOB-INTCALC`, `JOB-CREASTMT`; stores `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TCATBALF.BKUP`, `FIL-AWS.M2.CARDDEMO.SYSTRAN`, `TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ`, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS`, `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`.",
+          "business_capability": "Accrues interest and fees each month on the category balances and produces customer statements in text and HTML. Seven stores; inseparable from `CLU-01` and `CLU-03`.",
           "programs": "3",
           "lines_of_code": "1,806",
           "average_complexity": "99.0",
@@ -106,7 +105,7 @@
         {
           "id": "`CLU-05`",
           "cluster": "Sign-on, navigation and user administration",
-          "business_capability": "Let a user sign on and decide from the security record whether they see the administration menu or the operator menu, and let an administrator list, add, change and delete those records. **Units.** This cluster holds programs `PGM-COSGN00C`, `PGM-COMEN01C`, `PGM-COADM01C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C`; transactions `TXN-CC00`, `TXN-CM00`, `TXN-CA00`, `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`; maps `MAP-COSGN00`, `MAP-COMEN01`, `MAP-COADM01`, `MAP-COUSR00`, `MAP-COUSR01`, `MAP-COUSR02`, `MAP-COUSR03`; jobs `JOB-DUSRSECJ`; stores `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.USRSEC.PS`, `FIL-AWS.M2.CARDDEMO.SECURITY.PS`.",
+          "business_capability": "Signs users on, routes them by user type, and lets an administrator maintain the security records. Three stores; the gate every online cluster passes (`SEAM-08`).",
           "programs": "7",
           "lines_of_code": "2,577",
           "average_complexity": "70.4",
@@ -120,7 +119,7 @@
         {
           "id": "`CLU-06`",
           "cluster": "Transaction master backup, merge and the batch window",
-          "business_capability": "Take the transaction master away from CICS before the cycle, keep a generation of it, merge the day's own transactions with the interest the batch charged, and give the master back empty. **Units.** This cluster holds jobs `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-CLOSEFIL`, `JOB-OPENFIL`; stores `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP`, `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED`.",
+          "business_capability": "Takes the transaction master from CICS before each cycle, merges the day's and interest transactions and returns it empty. Every later wave depends on it.",
           "programs": "0",
           "lines_of_code": "0",
           "average_complexity": "n/a",
@@ -131,7 +130,7 @@
         {
           "id": "`CLU-07`",
           "cluster": "Reference data, VSAM setup and master-file loads",
-          "business_capability": "Define the clusters, alternate indexes, paths and generation data groups the estate lives in, and rebuild every master and reference file from the fixed-width extracts an operator transfers in. **Units.** This cluster holds jobs `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-TRANIDX`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DEFGDGB`, `JOB-DEFCUST`, `JOB-CBADMCDJ`; stores `FIL-AWS.M2.CARDDEMO.ACCTDATA.PS`, `FIL-AWS.M2.CARDDEMO.CARDDATA.PS`, `FIL-AWS.M2.CARDDEMO.CUSTDATA.PS`, `FIL-AWS.M2.CARDDEMO.CARDXREF.PS`, `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`, `TBL-AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.DISCGRP.PS`, `TBL-AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRANCATG.PS`, `TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRANTYPE.PS`, `FIL-AWS.M2.CARDDEMO.TCATBALF.PS`, `TBL-AWS.CUSTDATA.CLUSTER`.",
+          "business_capability": "Defines the VSAM clusters, indexes and generation data groups and rebuilds every master and reference file from fixed-width extracts. Every later wave loads through it.",
           "programs": "0",
           "lines_of_code": "0",
           "average_complexity": "n/a",
@@ -145,7 +144,7 @@
         {
           "id": "`CLU-08`",
           "cluster": "Reporting, ad hoc file reads and printed output",
-          "business_capability": "Print the transaction detail report over a date window, the category balance report, and the raw listings of the account, card, cross-reference and customer masters; verify a day's transactions against every master they refer to. **Units.** This cluster holds programs `PGM-CORPT00C`, `PGM-CBTRN03C`, `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C`, `PGM-CBCUS01C`, `PGM-CBTRN01C`; transactions `TXN-CR00`; maps `MAP-CORPT00`; jobs `JOB-TRANREPT`, `JOB-PRTCATBL`, `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`, `JOB-REPTFILE`; stores `FIL-AWS.M2.CARDDEMO.TRANREPT`, `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`, `FIL-AWS.M2.CARDDEMO.DATEPARM`, `FIL-AWS.M2.CARDDEMO.TRANSACT.DALY`.",
+          "business_capability": "Prints the transaction and category balance reports and the raw master listings, and verifies a day's transactions against every master. It produces cutover evidence.",
           "programs": "7",
           "lines_of_code": "2,516",
           "average_complexity": "72.1",
@@ -156,7 +155,7 @@
         {
           "id": "`CLU-09`",
           "cluster": "Shared date service and the copybook library",
-          "business_capability": "Validate a date for every screen that takes one, and supply the record layouts, commarea, message texts, edit-pattern code lists and 17 map layouts every other cluster is compiled against. **Units.** This cluster holds the program `PGM-CSUTLDTC` and every `CPY-` unit of documents 1 and 3: the record layouts `CPY-CVACT01Y`, `CPY-CVACT02Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, `CPY-CUSTREC`, `CPY-CVTRA01Y`, `CPY-CVTRA02Y`, `CPY-CVTRA03Y`, `CPY-CVTRA04Y`, `CPY-CVTRA05Y`, `CPY-CVTRA06Y`, `CPY-CSUSR01Y`, the library members `CPY-COADM02Y`, `CPY-COCOM01Y`, `CPY-COMEN02Y`, `CPY-COSTM01`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSLKPCDY`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSSETATY`, `CPY-CSSTRPFY`, `CPY-CSUTLDPY`, `CPY-CSUTLDWY`, `CPY-CVCRD01Y`, `CPY-CVTRA07Y`, `CPY-UNUSED1Y` and the map layouts `CPY-COACTUP`, `CPY-COACTVW`, `CPY-COADM01`, `CPY-COBIL00`, `CPY-COCRDLI`, `CPY-COCRDSL`, `CPY-COCRDUP`, `CPY-COMEN01`, `CPY-CORPT00`, `CPY-COSGN00`, `CPY-COTRN00`, `CPY-COTRN01`, `CPY-COTRN02`, `CPY-COUSR00`, `CPY-COUSR01`, `CPY-COUSR02`, `CPY-COUSR03`.",
+          "business_capability": "Validates a date for every screen that takes one and supplies the layouts, commarea and message texts other clusters compile against. Dissolves into target definitions.",
           "programs": "1",
           "lines_of_code": "157",
           "average_complexity": "13.0",
@@ -176,14 +175,14 @@
           "cohesion": "n/a"
         }
       ],
-      "text_2": "**What each cluster reaches for outside itself.** `CLU-01` reads the card cross-reference's alternate-index path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` through the CICS file `CXACAIX`, writes nothing outside its own two stores, and returns through `COMEN01C`. `CLU-02` writes only its own four stores and is read by four other clusters. `CLU-03` writes the account master (`app/cbl/COBIL00C.cbl:379`, `app/cbl/CBTRN02C.cbl:554`), the category balances (`app/cbl/CBTRN02C.cbl:528`) and the transaction master (`app/cbl/CBTRN02C.cbl:564`), which makes it the cluster with the most write links in the estate. `CLU-04` rewrites the account master in `1050-UPDATE-ACCOUNT` (`app/cbl/CBACT04C.cbl:350`) and reads the disclosure groups `CLU-07` owns. `CLU-05` owns three stores — the security master and the two sequential files built around it — and every other online cluster crosses into it for navigation. `CLU-06` owns two generation bases and `CLU-07` thirteen stores, and no application program reads any of them except the two code tables `CLU-04` and `CLU-08` use. `CLU-08` reads ten stores owned by five other clusters and writes only its own report files. `CLU-09` owns no store at all."
+      "text_2": "`CLU-03` carries more write links than any other cluster, rewriting the account, category-balance and transaction masters. `CLU-08` reads ten stores owned by five other clusters and writes only its own reports, and `CLU-09` owns no store."
     },
     "cross_cluster_dependency_map": {
       "diagram": {
         "caption": "The nine clusters and the 28 cluster pairs that share at least one link, edge weight being the number of documented links both directions summed. Pairs with no link are not drawn.",
         "source": "flowchart LR\n  C01[\"CLU-01 account and customer\"]:::core\n  C02[\"CLU-02 card\"]:::core\n  C03[\"CLU-03 capture and posting\"]:::crit\n  C04[\"CLU-04 interest and statements\"]:::crit\n  C05[\"CLU-05 sign-on and users\"]:::good\n  C06[\"CLU-06 backup and window\"]:::warn\n  C07[\"CLU-07 reference data and loads\"]:::store\n  C08[\"CLU-08 reporting and reads\"]:::gray\n  C09[\"CLU-09 shared services\"]:::ext\n  C01 ---|2| C02\n  C01 ---|4| C03\n  C01 ---|3| C04\n  C01 ---|4| C05\n  C01 ---|2| C06\n  C01 ---|2| C07\n  C01 ---|6| C08\n  C02 ---|5| C03\n  C02 ---|3| C04\n  C02 ---|6| C05\n  C02 ---|4| C06\n  C02 ---|2| C07\n  C02 ---|7| C08\n  C03 ---|3| C04\n  C03 ---|10| C05\n  C03 ---|5| C06\n  C03 ---|3| C07\n  C03 ---|3| C08\n  C03 ---|1| C09\n  C04 ---|1| C06\n  C04 ---|4| C07\n  C04 ---|2| C08\n  C05 ---|2| C06\n  C05 ---|3| C08\n  C06 ---|2| C07\n  C06 ---|1| C08\n  C07 ---|4| C08\n  C08 ---|1| C09\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n  classDef ext fill:#ede9fe,stroke:#6d28d9,color:#0f172a"
       },
-      "weighted_dependencies_between_clusters_text": "**What a weight counts.** One link is one statement in a source: a `CALL` or an `XCTL` from one program to another, a program's access to a store with read, write and update counted separately, an application-program step in a job, a `DD` allocation of a store by a job, a CSD `DEFINE TRANSACTION` program binding and a `DEFINE MAPSET` binding. 132 links stay inside a cluster and the 95 that cross are counted here, once per pair, both directions summed. **The weights are `Observed`; the decision to count a store access and a navigation transfer as the same unit of coupling is `Inferred`**, and the seam table below says which of the two each pair's weight is made of. Pairs with no link are omitted from the object rather than listed as zero.",
+      "weighted_dependencies_between_clusters_text": "Weights count documented links between two clusters, both directions summed: 132 links stay inside a cluster and 95 cross. The heaviest pair is `CLU-03` and `CLU-05` at 10; four pairs share a single link.",
       "weighted_dependencies_between_clusters_table": {
         "clusters": [
           "CLU-01",
@@ -347,16 +346,16 @@
           "seam": "`SEAM-01`",
           "between": "`CLU-01`, `CLU-03` and `CLU-04`",
           "strength": "10",
-          "what_binds_them": "The account master and the category balances have four writers between them. `PGM-COACTUPC` rewrites the account record at `app/cbl/COACTUPC.cbl:4066` and the customer record at `app/cbl/COACTUPC.cbl:4086`; `PGM-COBIL00C` opens `ACCTDAT` for update and rewrites it at `app/cbl/COBIL00C.cbl:379`; `PGM-CBTRN02C` rewrites the account in `2800-UPDATE-ACCOUNT-REC` (`app/cbl/CBTRN02C.cbl:554`) and the category balance in `2700-B-UPDATE-TCATBAL-REC` (`app/cbl/CBTRN02C.cbl:528`); `PGM-CBACT04C` rewrites the account in `1050-UPDATE-ACCOUNT` (`app/cbl/CBACT04C.cbl:356`). Interest reads the category balance posting maintains (`1000-TCATBALF-GET-NEXT`, `app/cbl/CBACT04C.cbl:325`), and the statement reads the account and the customer (`app/cbl/CBSTM03B.CBL#ACCT-FILE`, `app/cbl/CBSTM03B.CBL#CUST-FILE`).",
-          "what_must_be_broken_or_wrapped": "Give the balance one owner and route the other three writers through it: an account service that takes a payment, a posting adjustment and an interest accrual as operations, so no cluster writes the record directly. The two screens that take money (`TXN-CB00` and `TXN-CAUP`) then need the account API before they can leave the mainframe, which is why all three clusters share wave `WAVE-B4`.",
+          "what_binds_them": "Four writers in three clusters rewrite the account master and the category balances with no lock between them (evidence `EV-07-002`).",
+          "what_must_be_broken_or_wrapped": "Give the balance one owner and route the other writers through an account service that takes a payment, a posting and an interest accrual.",
           "difficulty": "High"
         },
         {
           "seam": "`SEAM-02`",
           "between": "`CLU-06` and `CLU-03`, `CLU-04`, `CLU-07`, `CLU-08`",
           "strength": "9",
-          "what_binds_them": "The transaction master is emptied and rebuilt every cycle by jobs that no program controls. `JOB-TRANBKP` unloads it through `REPROC` and then `DELETE AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` and `DELETE AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` (`app/jcl/TRANBKP.jcl:40`, `:43`) before redefining the cluster (`:54`) — **the alternate index is deleted and never rebuilt**; `JOB-COMBTRAN` merges the backup generation with the interest generation `CLU-04` wrote (`app/jcl/COMBTRAN.jcl:22`) and reloads the master; `JOB-TRANREPT` writes a fresh generation of the same backup base for its own filter step. The generation bases the window writes are defined in `CLU-07` (`app/jcl/DEFGDGB.jcl:24-58`).",
-          "what_must_be_broken_or_wrapped": "Own the transaction master's lifecycle as one unit: the unload, the delete, the redefine, the index rebuild and the reload have to become a single idempotent operation, and the missing `BLDINDEX` has to be added before any rehearsal. Until then the window cannot be split away from `CLU-03`, and a target store has to reproduce `TRANSACT.VSAM.AIX.PATH` or accept that the path is gone after the first cycle.",
+          "what_binds_them": "The transaction master is emptied, redefined and reloaded every cycle by jobs no program controls, and its alternate index is never rebuilt (evidence `EV-07-003`).",
+          "what_must_be_broken_or_wrapped": "Own the master's lifecycle as one idempotent operation with the index rebuild restored; the window cannot split from `CLU-03` before that.",
           "difficulty": "High"
         },
         {
@@ -366,32 +365,32 @@
           "seam": "`SEAM-03`",
           "between": "`CLU-02` and `CLU-03`, `CLU-04`",
           "strength": "8",
-          "what_binds_them": "Three of `CLU-03`'s five programs read the card cross reference before they will move money or write a transaction: `PGM-COTRN02C` reads both `CXACAIX` (`app/cbl/COTRN02C.cbl#READ-CXACAIX-FILE`) and `CCXREF` (`app/cbl/COTRN02C.cbl#READ-CCXREF-FILE`), and `PGM-CBTRN02C` reads `XREF-FILE` for every transaction in `1500-A-LOOKUP-XREF` (`app/cbl/CBTRN02C.cbl:380`), rejecting a card it does not find with reason `INVALID KEY` into `DALYREJS`. `PGM-COBIL00C` reads `CXACAIX` too, and `CLU-04` reads the same cross reference twice: `PGM-CBACT04C` opens `XREF-FILE` before it accrues anything (`0100-XREFFILE-OPEN`, `app/cbl/CBACT04C.cbl:252`) and `PGM-CBSTM03B` opens it for the statement (`app/cbl/CBSTM03B.CBL#XREF-FILE`). The two remaining links of the eight are job-level rather than program-level, and read-only like the rest: `JOB-POSTTRAN` allocates the cross-reference cluster to `PGM-CBTRN02C`'s `XREFFILE` DD (`app/jcl/POSTTRAN.jcl:32-33`), and `JOB-INTCALC` allocates it, together with its alternate-index path, to `PGM-CBACT04C`'s (`app/jcl/INTCALC.jcl:30`, `:32`) — both `DISP=SHR`. All eight links are read-only.",
-          "what_must_be_broken_or_wrapped": "Expose an account-to-card lookup service over the cross reference and the alternate-index path, so the capture screens and posting do not need the card cluster on the mainframe. Nothing has to be cut: the seam is one-directional read coupling, and its risk is latency on the payment path rather than a double write.",
+          "what_binds_them": "All eight links are read-only: five programs make six of them, two are job allocations (evidence `EV-07-004`).",
+          "what_must_be_broken_or_wrapped": "Expose an account-to-card lookup over the cross reference so capture and posting need no card cluster; nothing is written, so it wraps at once.",
           "difficulty": "Medium"
         },
         {
           "seam": "`SEAM-04`",
           "between": "`CLU-08` and `CLU-01`, `CLU-02`, `CLU-03`, `CLU-04`, `CLU-07`",
           "strength": "22",
-          "what_binds_them": "The read side of the estate points at five other clusters. `PGM-CBTRN01C` reads six masters it does not own — `DALYTRAN-FILE`, `CUSTFILE`, `XREFFILE`, `CARDFILE`, `ACCTFILE` and `TRANFILE` (`app/cbl/CBTRN01C.cbl:29-58`) — and has no entry point in any job; `PGM-CBTRN03C` reads the transaction extract, the cross reference and the two code tables `CLU-07` owns (`app/cbl/CBTRN03C.cbl`'s six `SELECT … ASSIGN` clauses); the four raw listing programs read one master each; `JOB-PRTCATBL` reads the category balance `CLU-04` maintains through `REPROC` (`app/jcl/PRTCATBL.jcl:29`). Every one of these links is read-only.",
-          "what_must_be_broken_or_wrapped": "Move the reports after the stores they read have an owner: a target report must query the target stores, not a replica, or the reconciliation in [[ref|9|test_suite_catalog|document 9]] compares two different answers. Because nothing is written, the seam can be wrapped with a read-only view at any point — but the report that proves a cutover is only worth running against the store the business now uses.",
+          "what_binds_them": "The reporting cluster reads five other clusters and writes only its own report files, so every link is read-only.",
+          "what_must_be_broken_or_wrapped": "Run the reports against the target stores, not a replica, or the reconciliation compares two different answers.",
           "difficulty": "Low"
         },
         {
           "seam": "`SEAM-05`",
           "between": "`CLU-07` and `CLU-01`, `CLU-02`, `CLU-03`, `CLU-04`",
           "strength": "11",
-          "what_binds_them": "Every master the other clusters read is rebuilt by a job in `CLU-07` from a fixed-width extract, and the clusters have no way to tell whether that happened: `JOB-ACCTFILE` repros `AWS.M2.CARDDEMO.ACCTDATA.PS` into the account master (`app/jcl/ACCTFILE.jcl:22-61`), `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG` and `JOB-TRANTYPE` do the same for theirs, and **none of them validates a field beyond the key** — `IDCAMS REPRO` copies records into a cluster deleted and redefined a step earlier. `PGM-CBACT04C` additionally reads the disclosure groups this cluster loads (`0200-DISCGRP-OPEN`, `app/cbl/CBACT04C.cbl:270`).",
-          "what_must_be_broken_or_wrapped": "Replace the load pattern with a target load that validates and reports: the extract layouts are the contract, and the target must reject a record the `REPRO` path would have accepted. The reference data `CLU-04` and `CLU-08` read has to move with them or be served from the target store, which is why the code tables are a prerequisite of `WAVE-B4` and not only of `WAVE-B0`.",
+          "what_binds_them": "Loads validate nothing beyond the key, so a bad extract reaches every master the other clusters read.",
+          "what_must_be_broken_or_wrapped": "Replace the load with a target load that validates and rejects, and keep the extract layouts as the contract.",
           "difficulty": "Medium"
         },
         {
           "seam": "`SEAM-06`",
           "between": "`CLU-01`, `CLU-02`",
           "strength": "2",
-          "what_binds_them": "Both online account screens reach the card cross reference's alternate-index path to find the card that ties the account to its customer: `EXEC CICS READ DATASET(LIT-CARDXREFNAME-ACCT-PATH)` at `app/cbl/COACTVWC.cbl#9200-GETCARDXREF-BYACCT` and the same read at `app/cbl/COACTUPC.cbl#9200-GETCARDXREF-BYACCT`, both resolving to the CICS file `CXACAIX`. The read is used to navigate, not to change anything.",
-          "what_must_be_broken_or_wrapped": "Serve the account-to-card lookup from the card cluster's target service rather than reading the index directly; two read links are cheap to wrap and the account screens do not care where the answer comes from.",
+          "what_binds_them": "Both account screens read the card cross-reference path to find the card that ties the account to its customer (`app/cbl/COACTVWC.cbl`, `app/cbl/COACTUPC.cbl`).",
+          "what_must_be_broken_or_wrapped": "Serve the lookup from the card cluster's target service; two read links are cheap to wrap.",
           "difficulty": "Low"
         },
         {
@@ -401,8 +400,8 @@
           "seam": "`SEAM-07`",
           "between": "`CLU-06` and `CLU-01`, `CLU-02`, `CLU-05`",
           "strength": "8",
-          "what_binds_them": "`JOB-CLOSEFIL` and `JOB-OPENFIL` stop and restart five CICS files by console command — `/F CICSAWSA,'CEMT SET FIL(TRANSACT ) CLO'` and four companions in `app/jcl/CLOSEFIL.jcl:26-30`, reopened the same way in `app/jcl/OPENFIL.jcl:26-30`. **Nothing reads the result**: the `SDSF` step ends with the condition code of the command interface, not of the `CEMT`. This pair of jobs is the only thing keeping the batch load and the online region off each other's data (`IFC-26`), and `CARDDAT` and `CARDAIX` are not in it at all — `JOB-CARDFILE` closes and reopens those two inside its own run (`app/jcl/CARDFILE.jcl:26-27`, `:122-123`).",
-          "what_must_be_broken_or_wrapped": "Replace the console handshake with an explicit availability contract in the target — a maintenance window the scheduler honours, or a store the loader can swap atomically. Wrapping it as-is is not enough: the commands carry no result, so a target bridge cannot know whether the file it is about to load was actually closed.",
+          "what_binds_them": "Two jobs stop and restart five CICS files by console command, and nothing checks the result (evidence `EV-07-005`, `EV-07-006`).",
+          "what_must_be_broken_or_wrapped": "Replace the handshake with an availability contract the scheduler honours; wrapping it cannot report success.",
           "difficulty": "Medium"
         },
         {
@@ -412,16 +411,16 @@
           "seam": "`SEAM-08`",
           "between": "`CLU-05` and `CLU-01`, `CLU-02`, `CLU-03`, `CLU-08`",
           "strength": "23",
-          "what_binds_them": "Every online program leaves through an `EXEC CICS XCTL`, 18 of the 25 commands through `PROGRAM(CDEMO-TO-PROGRAM)`, and the menus dispatch through a program name held in a table: `PGM-COMEN01C` reaches ten programs with `XCTL PROGRAM(CDEMO-MENU-OPT-PGMNAME(WS-OPTION))` (`app/cbl/COMEN01C.cbl:153`), `PGM-COADM01C` reaches the four user screens the same way (`app/cbl/COADM01C.cbl:143`), and `PGM-COSGN00C` chooses the administration or the operator menu from the user type (`app/cbl/COSGN00C.cbl:231`, `:236`). 23 of the 25 `XCTL` commands in the estate name their target in working storage rather than as a literal — 16 of the 17 online programs that issue one, all but `PGM-COSGN00C`, whose two commands name their targets as literals (`app/cbl/COSGN00C.cbl:231`, `:236`) — so this seam carries 23 of the 95 cross-cluster links while no business data crosses it.",
-          "what_must_be_broken_or_wrapped": "Reproduce the dispatcher, not the links: a target needs one equivalent of the `XCTL`-with-a-data-name contract and one equivalent of the `COMMAREA` it passes, or the 18 programs have to be re-wired by hand. No data contract changes, which is why this seam can be wrapped at any point in the sequence.",
+          "what_binds_them": "Navigation carries 23 of the 95 crossing links and no business data: 18 of 25 transfers resolve their target from working storage (evidence `EV-07-007`).",
+          "what_must_be_broken_or_wrapped": "Reproduce the dispatcher and the commarea contract, not the links, or 18 programs need re-wiring by hand.",
           "difficulty": "Low"
         },
         {
           "seam": "`SEAM-09`",
           "between": "`CLU-09` and `CLU-03`, `CLU-08`",
           "strength": "2",
-          "what_binds_them": "`PGM-CSUTLDTC` is called by three programs, all for date validation: `CALL 'CSUTLDTC'` at `app/cbl/COTRN02C.cbl#VALIDATE-INPUT-DATA-FIELDS` (lines 393 and 413) and at `app/cbl/CORPT00C.cbl#PROCESS-ENTER-KEY` (lines 392 and 412), and a fifth call site in the `EDIT-DATE-LE` paragraph of `CSUTLDPY` (`app/cpy/CSUTLDPY.cpy#EDIT-DATE-LE`, line 293), which `PGM-COACTUPC` carries by copying that member (`app/cbl/COACTUPC.cbl:4232`) and reaches through `PERFORM EDIT-DATE-CCYYMMDD THRU EDIT-DATE-CCYYMMDD-EXIT` (`:1480-1481`). It takes three `PIC X` parameters, has no file and issues no `EXEC CICS` (`app/cbl/CSUTLDTC.cbl:88`). The copybook units of the same cluster are compile-time only: 16 members of `app/cpy` and 17 map layouts of `app/cpy-bms`, of which `CPY-COCOM01Y` is copied by every online program. **The row's `strength` counts only the crossing `CALL` links the link model can see** — those from `CLU-09` to `CLU-03` and to `CLU-08` — and the third reach, `PGM-COACTUPC` in `CLU-01` through the `EDIT-DATE-LE` paragraph of `CSUTLDPY` above, is a further crossing link that the 227-link inventory does not include, because a call-site scan of each program's own source cannot see a `CALL` that lives in a copied paragraph.",
-          "what_must_be_broken_or_wrapped": "Reimplement the date routine once in the target and call it from all three places; the copybook library dissolves into the target's own data definitions and needs no bridge. The one thing that must be carried across is the severity and message-number contract the three callers test, not the code.",
+          "what_binds_them": "The date routine serves date validation for the whole estate, and the copybook layer is compile-time only (evidence `EV-07-008`).",
+          "what_must_be_broken_or_wrapped": "Reimplement the routine once in the target and carry the severity and message-number contract its callers test.",
           "difficulty": "Low"
         }
       ]
@@ -436,41 +435,41 @@
           "wave": "`WAVE-B0`",
           "name": "Clear the duplicates and set the foundations",
           "clusters": "`CLU-07`, `CLU-06`",
-          "when_relative_to_the_estate_plan": "No estate plan, scheduler definition or programme calendar exists in the checkout, so no wave can be placed against one; this is position 1 of 5 in the dependency order below.",
+          "when_relative_to_the_estate_plan": "Position 1 of 5 in the dependency order.",
           "disposition": "[[disp|Retain]], [[disp|Retire]]",
-          "why_this_position": "Removes risk before anything moves and costs no code change: the transaction alternate index is defined twice and never rebuilt after `JOB-TRANBKP` deletes it, the `DALYREJS` base posting needs is created by a job that neither documented run order starts, and the `TRANREPT` base is defined twice with different limits. 17 jobs, no program and no screen, and every later wave loads or reads data this wave defines."
+          "why_this_position": "Duplicates and load gaps are settled before anything moves, at no code change; every later wave loads or reads what this wave defines."
         },
         {
           "wave": "`WAVE-B1`",
           "name": "Sign-on, navigation and shared services",
           "clusters": "`CLU-05`, `CLU-09`",
-          "when_relative_to_the_estate_plan": "No estate plan exists in the sources; position 2 of 5 in the dependency order below.",
+          "when_relative_to_the_estate_plan": "Position 2 of 5 in the dependency order.",
           "disposition": "[[disp|Rehost]], [[disp|Replace]]",
-          "why_this_position": "The smallest online cluster per program — 7 programs, 2,577 lines, average complexity 70.4 against `CLU-01`'s 361.5 — and the only one whose data is reproducible outside the mainframe, because `JOB-DUSRSECJ` writes ten records from a list held inside the JCL (`app/jcl/DUSRSECJ.jcl:35-44`). It is also the gate every other online cluster passes through, so the target must carry the dispatcher and the `COMMAREA` contract before any other screen can move; the shared date routine is reimplemented here because `CLU-03`'s date validation depends on it. **`Rehost` is the term all eleven badge rows of this wave take — the three `CLU-05` stores, `JOB-DUSRSECJ` and the seven transaction items — while `Replace` is `PGM-CSUTLDTC` alone**, the one unit of the 131 outside the disposition write-back, which [[ref|A|disposition_vocabulary|section 5 of the shared conventions]] defines; the target reimplements the date routine rather than carrying it across (`SEAM-09`)."
+          "why_this_position": "The gate every other online cluster passes through, and the smallest online cluster per program at 70.4 average complexity."
         },
         {
           "wave": "`WAVE-B2`",
           "name": "Reporting and the ad hoc readers",
           "clusters": "`CLU-08`",
-          "when_relative_to_the_estate_plan": "No estate plan exists in the sources; position 3 of 5 in the dependency order below.",
+          "when_relative_to_the_estate_plan": "Position 3 of 5 in the dependency order.",
           "disposition": "[[disp|Refactor]], [[disp|Retire]]",
-          "why_this_position": "Read-only and self-contained: 7 programs and 7 jobs that write nothing but their own report generations, so it carries no write seam into any other cluster. It goes early because it produces the comparison evidence every later wave is judged on — the same report run against the store the business now uses. Two of its members should not be moved at all: `PGM-CBTRN01C` has no entry point in any job, and the four raw listing jobs are superseded by any target query on the same master."
+          "why_this_position": "Read-only and self-contained, and its reports are the comparison evidence later waves are judged on."
         },
         {
           "wave": "`WAVE-B3`",
           "name": "Card maintenance and inquiry",
           "clusters": "`CLU-02`",
-          "when_relative_to_the_estate_plan": "No estate plan exists in the sources; position 4 of 5 in the dependency order below.",
+          "when_relative_to_the_estate_plan": "Position 4 of 5 in the dependency order.",
           "disposition": "[[disp|Refactor]]",
-          "why_this_position": "The largest cluster that writes only its own stores — four, all card-side — so it can leave without a balance bridge, needing only the read bridge on `SEAM-03`. It follows `WAVE-B2` because seven of `CLU-08`'s links read the card master or the cross reference, and those comparisons are the evidence the card cutover is judged on; it precedes the balance clusters because the PCI scope it removes is the estate's largest single compliance exposure."
+          "why_this_position": "The largest cluster that writes only its own stores, so it needs a read bridge and no balance bridge."
         },
         {
           "wave": "`WAVE-B4`",
           "name": "Capture, posting, interest and the account balance",
           "clusters": "`CLU-01`, `CLU-03`, `CLU-04`",
-          "when_relative_to_the_estate_plan": "No estate plan exists in the sources; position 5 of 5 in the dependency order below.",
+          "when_relative_to_the_estate_plan": "Position 5 of 5 in the dependency order.",
           "disposition": "[[disp|Refactor]]",
-          "why_this_position": "They cannot be separated. `SEAM-01` gives the account balance four writers across the three clusters, `SEAM-02` empties and rebuilds the transaction master beneath them every cycle, and posting, interest and the payment screen each own one of those writes. Together they are 10 programs, 10,098 lines, 4 jobs, 13 stores and 6 of the 18 transactions, and they go last because every earlier wave has to be provably right before money moves."
+          "why_this_position": "The three clusters cannot be separated: four writers share the account balance, so money moves last."
         }
       ]
     },
@@ -478,11 +477,11 @@
       "table": [
         {
           "wave": "`WAVE-B0`",
-          "scope": "17 jobs and 15 stores, no program and no transaction: `CLU-06`'s four window jobs (`JOB-CLOSEFIL`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-OPENFIL`) and `CLU-07`'s thirteen definition and load jobs.",
-          "prerequisites": "None inside the estate. Three defects have to be settled first, and each is a gap rather than an instruction the sources give: which of `JOB-TRANFILE` (`app/jcl/TRANFILE.jcl:82-111`) and `JOB-TRANIDX` (`app/jcl/TRANIDX.jcl:25-44`) defines the transaction alternate index; what the intended `TRANREPT` generation limit is (`LIMIT(5)` at `app/jcl/DEFGDGB.jcl:36-40` against `LIMIT(10)` at `app/jcl/REPTFILE.jcl:25-29`); and that `JOB-DALYREJS` must run before `JOB-POSTTRAN`, which neither run order in `README.md` says.",
-          "interim_bridges": "None. The wave changes no program and no screen, so it needs no bridge of its own; what it leaves behind is the console handshake on `SEAM-07`, which stays the estate's only concurrency control until the target has one (`IFC-26`).",
-          "interfaces_affected": "`IFC-01` to `IFC-10` (the ten loads), `IFC-14`, `IFC-15` and `IFC-16` (the pipeline generations), `IFC-24` (the eight VSAM files CICS and batch share) and `IFC-26` (the console commands).",
-          "key_risks": "The load path validates nothing: `IDCAMS REPRO` copies into a cluster deleted a step earlier, so a corrupt extract reaches every later wave silently. `JOB-CLOSEFIL` and `JOB-OPENFIL` end on the condition code of the command interface rather than of the `CEMT`, so a failed close looks like a success. `JOB-DEFCUST` deletes `AWS.CCDA.CUSTDATA.CLUSTER` and defines `AWS.CUSTDATA.CLUSTER`, so it leaves behind the object it was meant to replace.",
+          "scope": "17 jobs and 15 stores across `CLU-06` and `CLU-07` — four window jobs and thirteen load and definition jobs, no program, no transaction.",
+          "prerequisites": "Three gaps must close first: the transaction index, the report generation limit and the run order of the posting jobs (`OG-20`, `OG-26`, `OG-28`).",
+          "interim_bridges": "None: no program and no screen moves, so the console handshake on `SEAM-07` remains the only concurrency control (`IFC-26`).",
+          "interfaces_affected": "`IFC-01` to `IFC-10`, `IFC-14` to `IFC-16`, `IFC-24` and `IFC-26`.",
+          "key_risks": "No load validates its input (`SEAM-05`), so a corrupt extract reaches every later wave silently; a failed close looks like a success (`SEAM-07`).",
           "open_gaps": [
             "CLU-07",
             "CLU-06"
@@ -490,11 +489,11 @@
         },
         {
           "wave": "`WAVE-B1`",
-          "scope": "8 programs, 2,734 lines, 7 transactions, 7 maps, 1 job and 3 stores: `CLU-05` (7 programs, `JOB-DUSRSECJ`) and `CLU-09` (`PGM-CSUTLDTC` and the 45 `CPY-` units of documents 1 and 3).",
-          "prerequisites": "A target session that can carry what `CARDDEMO-COMMAREA` carries — `COPY COCOM01Y` is in every online program and the structure is an `OCCURS 1 TO 32767 TIMES DEPENDING ON EIBCALEN` view whose size is the caller's; and an identity source that can hold the user type, because `PGM-COSGN00C` chooses the administration menu for type `A` and the operator menu otherwise (`app/cbl/COSGN00C.cbl:231`, `:236`).",
-          "interim_bridges": "A directory or identity-provider bridge that answers the `USRSEC` read for the mainframe sign-on while `CLU-01`, `CLU-02`, `CLU-03` and `CLU-08` are still on the mainframe, and a navigation bridge that reproduces `EXEC CICS XCTL PROGRAM(CDEMO-TO-PROGRAM)` for the screens that have not moved yet (`SEAM-08`).",
-          "interfaces_affected": "`IFC-09` (the security seed), `IFC-23` (the 3270 boundary for 7 of the 18 transactions) and `IFC-24` (`USRSEC`, the one file the window closes and reopens that this wave owns).",
-          "key_risks": "The `COMMAREA` is the session contract, so a target that assumes a fixed structure truncates or over-reads it. 23 of the 25 `XCTL` commands name their target in working storage, so a call graph built from literals understates the estate and the target needs a dispatcher rather than 17 links. Nothing stops an administrator deleting the record they are signed on with: `PGM-COUSR03C` issues `EXEC CICS DELETE` against `USRSEC` without checking the current user.",
+          "scope": "8 programs, 2,734 lines, 7 transactions, 7 maps, 1 job and 3 stores across `CLU-05` and `CLU-09`, plus 45 copybooks.",
+          "prerequisites": "A session that can carry the commarea (`SEAM-08`), and an identity source that can hold the user type (`IFC-09`).",
+          "interim_bridges": "The identity bridge for the sign-on read, and the navigation bridge that carries a session between screens, both in [[ref|8|bridges_and_coexistence|document 8]].",
+          "interfaces_affected": "`IFC-09`, `IFC-23` and `IFC-24`.",
+          "key_risks": "A fixed commarea structure truncates the session; the dispatcher needs reproducing rather than the links (`SEAM-08`); an administrator can delete the signed-on record.",
           "open_gaps": [
             "CLU-05",
             "CLU-09"
@@ -502,33 +501,33 @@
         },
         {
           "wave": "`WAVE-B2`",
-          "scope": "7 programs, 2,516 lines, 1 transaction, 1 map, 7 jobs and 4 stores: `CLU-08` — `PGM-CBTRN03C`, `PGM-CORPT00C` and the five listing and verification programs, with `TXN-CR00`. `PGM-CBTRN01C` and the four raw listing jobs are retirement candidates rather than move candidates.",
-          "prerequisites": "Settle which of the report's three date-window sources governs: the two `SYMNAMES` literals in `app/proc/TRANREPT.prc:41-42`, the catalogued `AWS.M2.CARDDEMO.DATEPARM` that **no member in the checkout creates**, or the inline cards `PGM-CORPT00C` assembles (`app/cbl/CORPT00C.cbl:116-125`). A rehearsal cannot run the report without deciding this.",
-          "interim_bridges": "None for reading, but the submitted report still arrives through the mainframe: `TXN-CR00` writes up to 1,000 lines of JCL to the `JOBS` transient data queue (`app/cbl/CORPT00C.cbl:517`), so a target report request has to write the same JCL until `IFC-25` is replaced.",
-          "interfaces_affected": "`IFC-13` (the date parameters), `IFC-17` (the filtered generation), `IFC-18`, `IFC-20` and `IFC-21` (the printed outputs), `IFC-25` (the job submitted from a screen) and `IFC-27` to `IFC-30` (the four spool listings the raw listing jobs produce, retired with them).",
-          "key_risks": "`PGM-CBTRN03C` filters on `FIL-AWS.M2.CARDDEMO.DATEPARM`, a data set that exists in the catalog and in no job, so the report cannot be rehearsed from the repository alone. `PGM-CBTRN03C` also carries its sixteen report lines in `CPY-CVTRA07Y`, whose pictures are presentation rather than data, so the target layout is not the record layout. `PGM-CBTRN01C` verifies six masters and nothing runs it — retiring it silently removes the estate's only cross-master check.",
+          "scope": "7 programs, 2,516 lines, 1 transaction, 1 map, 7 jobs and 4 stores in `CLU-08`; one program and the four listing jobs are retirement candidates.",
+          "prerequisites": "Settle which of three date-window sources governs the report (`OG-36`), and how the filter's date parameters are maintained.",
+          "interim_bridges": "None for reading, but a report request still writes JCL to the `JOBS` queue until `IFC-25` is replaced.",
+          "interfaces_affected": "`IFC-13`, `IFC-17`, `IFC-18`, `IFC-20`, `IFC-21`, `IFC-25` and `IFC-27` to `IFC-30`.",
+          "key_risks": "A verification program nothing runs guards six masters, and a report layout of presentation pictures is not the record layout (`OG-25`).",
           "open_gaps": [
             "CLU-08"
           ]
         },
         {
           "wave": "`WAVE-B3`",
-          "scope": "3 programs, 3,906 lines, 4 transactions, 3 maps, 0 jobs and 4 stores: `CLU-02` — `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP` and `TXN-CDV1` with their three screens and the card master, its alternate-index path, the cross reference and its path.",
-          "prerequisites": "The read bridge on `SEAM-03` must exist, because `PGM-COTRN02C` and `PGM-CBTRN02C` look a card up before they will move money, and `PGM-CBTRN03C` reads the cross reference on the report path. The `CDV1` transaction has to be settled: its program `COCRDSEC` has no member in `app/cbl`, so one of the four transactions cannot be assessed at all.",
-          "interim_bridges": "An account-to-card lookup service over `CARDXREF` and `CXACAIX` (`SEAM-03`), and a card-by-account browse that supports backward paging, because `PGM-COCRDLIC` pages with `STARTBR`, `READNEXT` and `READPREV` in both directions (`app/cbl/COCRDLIC.cbl#9000-READ-FORWARD`).",
-          "interfaces_affected": "`IFC-02` and `IFC-04` (the card and cross-reference loads), `IFC-23` (3 of the 18 screens) and `IFC-24` (`CARDDAT` and `CARDAIX`, the two files the window's close-open pair does not cover).",
-          "key_risks": "PCI scope: `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` holds the CVV and the embossed name. `CARDAIX` is closed and reopened only inside `JOB-CARDFILE`, so a maintenance window that skips that job leaves the alternate index open to the region. `PGM-COCRDUPC` is 1,560 lines of field-level validation with 282 decision points, so the target has to reproduce the validation rules before the screen can be judged equivalent.",
+          "scope": "3 programs, 3,906 lines, 4 transactions, 3 maps, no job and 4 stores in `CLU-02`.",
+          "prerequisites": "The read bridge on `SEAM-03`, and a decision on `TXN-CDV1`, whose program has no source (`OG-31`, `OG-32`).",
+          "interim_bridges": "The account-to-card lookup over the cross reference, and a card-by-account browse that pages both ways (`SEAM-03`; [[ref|8|bridges_and_coexistence|document 8]]).",
+          "interfaces_affected": "`IFC-02`, `IFC-04`, `IFC-23` and `IFC-24`.",
+          "key_risks": "The card master holds the CVV and the embossed name, and its alternate index is closed and reopened only inside one load job (`SEAM-07`).",
           "open_gaps": [
             "CLU-02"
           ]
         },
         {
           "wave": "`WAVE-B4`",
-          "scope": "10 programs, 10,098 lines, 6 transactions, 6 maps, 4 jobs and 13 stores: `CLU-01` (2 programs, 2 transactions), `CLU-03` (5 programs, 4 transactions, `JOB-POSTTRAN` and `JOB-DALYREJS`) and `CLU-04` (3 programs, `JOB-INTCALC` and `JOB-CREASTMT`).",
-          "prerequisites": "One owner for the account balance, and the order of the three writes settled: posting updates the balance and the category balance in one pass (`2700-UPDATE-TCATBAL`, `app/cbl/CBTRN02C.cbl:467`), interest rewrites the account a cycle later, and the payment screen rewrites it inside a CICS task. The category-balance contract between posting and interest has to be reproduced exactly, and the `SYSTRAN` generation has to reach the merge before `JOB-COMBTRAN` reads it (`SEAM-02`), which is an ordering the sources state only through the README rows.",
-          "interim_bridges": "An account API on the mainframe that takes a payment, a posting and an interest accrual as operations (`SEAM-01`), so a cluster can leave one at a time; and a category-balance service over `TCATBALF` shared by posting and interest, since both open it for update.",
-          "interfaces_affected": "`IFC-11` (the day's transaction feed), `IFC-12` (the reject generations), `IFC-19` (the re-keyed `TRXFL` hand-off), `IFC-22` (the statement outputs), `IFC-23` (6 of the 18 screens) and `IFC-24`.",
-          "key_risks": "`PGM-CBSTM03A` modifies its own control flow with four `ALTER` statements, so the statement program's flow cannot be read from the text. Interest is dated from a literal in the JCL — `PARM='2022071800'` at `app/jcl/INTCALC.jcl:22` — not from the clock. `PGM-CBTRN02C` writes a reject generation that nothing in the checkout reads. `PGM-CBTRN02C` and `PGM-CBACT04C` both rewrite the account record with no lock between them and the online region, which is what the window exists to prevent.",
+          "scope": "10 programs, 10,098 lines, 6 transactions, 6 maps, 4 jobs and 13 stores across `CLU-01`, `CLU-03` and `CLU-04`.",
+          "prerequisites": "One owner for the account balance and the order of the three writes settled (`SEAM-01`); the interest generation must reach the merge first (`SEAM-02`).",
+          "interim_bridges": "The account service for payment, posting and interest, and the account-to-card lookup, both in [[ref|8|bridges_and_coexistence|document 8]].",
+          "interfaces_affected": "`IFC-11`, `IFC-12`, `IFC-19`, `IFC-22`, `IFC-23` and `IFC-24`.",
+          "key_risks": "Interest is dated from a fixed literal, not the clock, and two batch programs rewrite the account with no lock against the online region.",
           "open_gaps": [
             "CLU-01",
             "CLU-03",
@@ -536,8 +535,8 @@
           ]
         }
       ],
-      "text": "The `open_gaps` column lists the **clusters** in the wave, not the gaps: the register keys each gap to the clusters it affects, so a consumer takes each cluster listed here and fills in the gaps the register records against it in [[ref|OG||document 10]]. Estate-wide gaps — the absent scheduler definition and run book, the twelve unparsed EBCDIC fixtures under `app/data/EBCDIC`, the missing program `COCRDSEC` behind `TXN-CDV1`, the anonymised catalog snapshot — are not listed against any wave; they are recorded as `all` in the register (`OG-01`, `OG-12`, `OG-32`, `OG-11`) and apply to every one of them.",
-      "text_2": "Jobs per wave: 17, 1, 7, 0 and 4 — 29 in all. Programs: 0, 8, 7, 3 and 10 — 28. Lines: 0, 2,734, 2,516, 3,906 and 10,098 — 19,254. Stores: 15, 3, 4, 4 and 13 — 39. Transactions: 0, 7, 1, 4 and 6 — 18; maps 0, 7, 1, 3 and 6 — 17. **The last wave carries 52 per cent of the COBOL and every store money is written to**, which is why the sequence is back-loaded: nothing is proven until `WAVE-B2`'s reports can be run against a store the business already trusts."
+      "text": "The `open_gaps` column lists the clusters in each wave, not the gaps: each cluster's gaps are recorded in [[ref|OG||document 10]]. No estate plan or calendar exists to time the waves against, so this order is a dependency order only (`OG-01`, `OG-33`).",
+      "text_2": "The last wave carries 52 per cent of the COBOL and every store money is written to, which is why the sequence is back-loaded: nothing is proven until the reporting wave runs its reports against a store the business trusts."
     }
   }
 }

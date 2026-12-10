@@ -1,14 +1,12 @@
 {
-  "informs": "Which parts of the platform a target environment has to reproduce: the compiler level and dialect in use, the CICS, VSAM and Language Environment features the code depends on, the vendor utilities every batch step leans on, and the shared members and in-house routines a rewrite has to replace.",
+  "informs": "What a target environment must reproduce: one COBOL compiler level, CICS over VSAM for the online half, JCL and the IBM utilities for the batch half, and the shared members and in-house routines a rewrite has to replace.",
   "intro": [
-    "This document inventories every unit of the estate by kind, with the counts established here from the checkout rather than restated from any earlier list. It reads the four folders that hold units — `app/cbl`, `app/cpy`, `app/bms` and `app/cpy-bms` — together with `app/jcl`, `app/proc`, `app/csd` and `samples/`, and for each unit it says what the unit is made of: the language and compiler level behind it, the dialect features that a naive rewrite would lose, the middleware and utilities it needs, and the shared members it copies or calls.",
-    "Programs, jobs, transactions and data stores are defined in the documents that own them: the ten batch programs and the twenty-nine jobs in [[ref|4|workflows|document 4]], the seventeen online programs, eighteen transactions and seventeen maps in [[ref|5|workflows|document 5]], and the data stores with the twelve record layouts in [[ref|3|data_stores|document 3]]. This document defines the units that belong to no other document — the callable utility `PGM-CSUTLDTC`, the sixteen copybooks that are not record layouts, and the seventeen generated map layouts — and it states the platform facts those units share.",
-    "Facts are read, not assumed, and each one ends with the repository path and the member, statement, parameter or level-01 record it came from. The evidence column says how a fact was established: `Observed` where the source states it outright, `Inferred` where it was derived from data set names and vocabulary the source uses without drawing the conclusion itself. Where the checkout cannot settle a question, the row says so and the question is registered in [[ref|OG||document 10]] rather than answered with a plausible number.",
-    "The estate is small and single-language: **28 COBOL programs at one compiler level, 17 BMS screens with their generated map copybooks, 29 batch JCL members and 2 procedures**. What the checkout does not hold at all is itself inventoried, in the last row of the platform and middleware table, because a target is bound as much by what the estate lacks as by what it contains."
+    "The estate is uniform, and that uniformity is what makes the modernization tractable: **one language at one compiler level**, one online technology and one batch technology. Each unit's reach and size is stated here so a reader can judge what a rewrite displaces.",
+    "Programs, jobs, transactions and data stores are defined by the documents that own them — [[ref|4|workflows|document 4]] for the batch side, [[ref|5|workflows|document 5]] for the online side and [[ref|3|data_stores|document 3]] for the stores — and this document holds the technology facts those units share (`app/cbl`, `app/csd/CARDDEMO.CSD`)."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo is **19,254 lines of COBOL in 28 programs, every one of them compiled at a single level** (`COBLIB=IGY.SIGYCOMP.V63`), with 4,472 lines of BMS source and 5,632 lines of generated map copybooks around them. Seventeen programs serve CICS transactions, ten run in batch, and the twenty-eighth is a callable date-validation routine that three online programs call — `PGM-CORPT00C` and `PGM-COTRN02C` directly (`app/cbl/CORPT00C.cbl:392`) and `PGM-COACTUPC` through the `CSUTLDPY` copybook (`app/cpy/CSUTLDPY.cpy:293`). The middleware is CICS over VSAM: the CSD installs 18 transactions, 17 mapsets, 18 program definitions and 8 file definitions, and **no program in the estate issues `EXEC SQL`, `EXEC DLI` or an MQ call**. The batch side does most of its work with four IBM utilities — 52 of its 79 program steps are `IDCAMS`, 5 are `SORT`, 8 are `SDSF` console commands that stop and restart CICS files, and the rest are `IEBGENER`, `IEFBR14`, `DFHCSDUP` and 9 application-program steps — so **the estate's data definitions live in IDCAMS control statements and its file-close/open coordination in console commands** rather than in application code (`app/jcl/CLOSEFIL.jcl:26`).",
+      "text": "**Modernization is a platform exercise, not a language conversion.** Every program is COBOL at one compiler level, the online half is CICS over VSAM and the batch half is JCL; no database, message broker or scheduler is in use. The data definitions and the file control live in IBM utilities outside the code, and a small set of COBOL dialect features must be absorbed (`app/jcl`, `samples/proc/BUILDONL.prc`).",
       "kpis": [
         {
           "value": "28",
@@ -36,23 +34,23 @@
         }
       ],
       "list": [
-        "**One language, one compiler level.** Every program is COBOL compiled by `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63`, online programs with `PARM=(CICS,NODYNAM,RENT,NOSEQ)` and batch programs with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)`; there is no Assembler, 4GL interpreted or Java source in `app/` (`samples/proc/BUILDONL.prc:39`, `samples/proc/BUILDBAT.prc:35`).",
-        "**The online dialect is CICS, and the navigation itself is a CICS call.** 170 `EXEC CICS` commands run through the 17 online programs, 25 of them `XCTL`, and 23 of those name the next program in a working-storage field rather than in the source, across 16 programs (`app/cbl/COMEN01C.cbl:153`); the only two that name a literal are in `app/cbl/COSGN00C.cbl:231-236`.",
-        "**One program has no entry point of its own.** `CBSTM03B` is called by `CBSTM03A` and run by no job, so its place in the estate is a `CALL`, not a schedule; the job-level facts are in [[ref|4|workflows|document 4]].",
-        "**`UNUSED1Y` is the only copybook no program copies.** It declares the same eighty-byte security record as `CSUSR01Y` under different names, and the two members that look unused are not: `CSSTRPFY` is copied by five programs and `CSUTLDWY` by one (`app/cpy/UNUSED1Y.cpy:1`, `app/cbl/COACTUPC.cbl:166`).",
-        "**The resource definitions exist twice.** `app/csd/CARDDEMO.CSD` holds the group's `DEFINE` statements and the one `DFHCSDUP` step in the estate, `JOB-CBADMCDJ`, holds another copy inline in its `SYSIN` stream (`app/jcl/CBADMCDJ.jcl:27`); which of the two is installed in the region is not established by the checkout.",
-        "**Nothing here measures production volume, timing or cost.** No production or peak-day record count, no growth rate, no response time, no region-capacity figure and no licence figure appears anywhere in the checkout, so none is stated. What the checkout does hold is a point-in-time census — a `REC-TOTAL` and an `ALLOCATION` block for each cluster, alternate index and index the catalog snapshot lists (`app/catlg/LISTCAT.txt#REC-TOTAL`), together with the record counts of the `app/data/ASCII` load images — and none of them is a production volume; [[ref|3|data_stores|document 3]] registers them store by store. The production-volume, growth, timing and capacity questions belong to [[ref|6||document 6]] and to the runtime-evidence gaps (`OG-38`, `OG-39`, `OG-40`) in [[ref|OG||document 10]]."
+        "**One language, one compiler level.** Every program is COBOL compiled by `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63`, so one compiler upgrade covers the estate (`samples/proc/BUILDBAT.prc`).",
+        "**Navigation is data.** Most `EXEC CICS XCTL` commands take the next program from working storage, so a target needs a dispatcher rather than a table of hard-wired links (`app/cbl/COMEN01C.cbl`).",
+        "**`CBSTM03B` has no entry point.** `CBSTM03A` calls it and no job runs it, so its place in the estate is a call, not a schedule (`app/cbl/CBSTM03A.CBL`).",
+        "**`UNUSED1Y` is the only member no program copies.** It repeats the eighty-byte security record; `CSSTRPFY` and `CSUTLDWY` are copied by five programs and one (`app/cpy/UNUSED1Y.cpy`).",
+        "**The resource definitions exist twice.** A second copy of the CSD definitions sits inline in one job, and which set is installed in the region is unestablished (`app/jcl/CBADMCDJ.jcl`).",
+        "**No production volume, timing or cost is measured.** A point-in-time count per cluster is not a volume; `OG-38`, `OG-39` and `OG-40` cover the gaps in [[ref|6||document 6]]."
       ]
     },
     "languages_and_dialects": {
-      "text": "One row per compiler dialect, with program counts and line counts computed from the 28 members of `app/cbl`; the share column is of the 19254 lines the estate holds. The table covers programs only. BMS source, copybooks, JCL, control cards and catalog output are counted in the table below it, because none of them is compiled into a program.",
+      "text": "COBOL is the only language, and all 28 programs compile at one level: a CICS dialect for the 17 online programs and a batch dialect for the rest. The counts below cover programs only; source that no compiler sees is counted in the second table (`app/cbl`).",
       "table": [
         {
-          "_group": "COBOL — the only language in the estate, split by the compiler dialect each kind is built with"
+          "_group": "COBOL is the only language in the estate, split by the compiler dialect each kind is built with"
         },
         {
           "language": "COBOL",
-          "compiler_or_dialect": "Enterprise COBOL, online dialect: `IGYCRCTL` with `PARM=(CICS,NODYNAM,RENT,NOSEQ)`, which translates each `EXEC CICS` command into a CICS API call (`samples/proc/BUILDONL.prc:39`)",
+          "compiler_or_dialect": "Enterprise COBOL, online CICS dialect: `IGYCRCTL` with a four-option `PARM` that turns each `EXEC CICS` command into a CICS API call (`samples/proc/BUILDONL.prc`; evidence `EV-01-001`)",
           "programs": "17",
           "lines_of_code": "14,693",
           "share": "76.3%",
@@ -60,7 +58,7 @@
         },
         {
           "language": "COBOL",
-          "compiler_or_dialect": "Enterprise COBOL, batch dialect: `IGYCRCTL` with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)` — quoted literals, no CICS translation, no `RENT` (`samples/proc/BUILDBAT.prc:35`)",
+          "compiler_or_dialect": "Enterprise COBOL, batch dialect: `IGYCRCTL` with a five-option `PARM`, quoted literals and no CICS translation (`samples/proc/BUILDBAT.prc`; evidence `EV-01-002`)",
           "programs": "10",
           "lines_of_code": "4,404",
           "share": "22.9%",
@@ -68,7 +66,7 @@
         },
         {
           "language": "COBOL",
-          "compiler_or_dialect": "Enterprise COBOL, callable subprogram: `PROCEDURE DIVISION USING` three `PIC X` parameters, no `EXEC CICS` command and no file of its own (`app/cbl/CSUTLDTC.cbl:88`); neither build member lists the members it compiles, so which procedure builds it is not stated anywhere",
+          "compiler_or_dialect": "Enterprise COBOL, callable subprogram: `PROCEDURE DIVISION USING` three `PIC X` parameters, no CICS command and no file of its own; build procedure unestablished (`OG-08`)",
           "programs": "1",
           "lines_of_code": "157",
           "share": "0.8%",
@@ -76,7 +74,7 @@
         },
         {
           "language": "**Total**",
-          "compiler_or_dialect": "One compiler, taken from `COBLIB=IGY.SIGYCOMP.V63` in both build procedures (`samples/proc/BUILDBAT.prc:26`, `samples/proc/BUILDONL.prc:27`)",
+          "compiler_or_dialect": "One compiler level in both compile procedures, `COBLIB=IGY.SIGYCOMP.V63` (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
           "programs": "28",
           "lines_of_code": "19,254",
           "share": "100%",
@@ -87,144 +85,144 @@
         {
           "type": "BMS map source",
           "count": "17",
-          "notes": "One source per mapset, 4472 lines in `app/bms`. Each holds a `DFHMSD` control statement, a `DFHMDI` map and 24 to 128 `DFHMDF` fields, of which 10 to 59 are named. BMS is assembled, not compiled: `samples/proc/BUILDBMS.prc:49` assembles with `ASMA90 PARM='SYSPARM(MAP),DECK,NOLOAD'` for the physical map and `:78` with `SYSPARM(DSECT)` for the symbolic map copybook."
+          "notes": "4,472 lines, one per mapset. BMS is assembled rather than compiled, so the screens reach a target only as generated copybooks (`app/bms`; evidence `EV-01-006`)"
         },
         {
           "type": "BMS map copybooks",
           "count": "17",
-          "notes": "5632 lines in `app/cpy-bms`, one member per map source, generated by the assembler run above rather than written by hand. Their 01-levels, fields and lengths are defined in this document as the map-layout copybook units, and each one's length was reconciled against its map source."
+          "notes": "5,632 lines, one member per map source, and each length reconciles with its map source (`app/cpy-bms`)"
         },
         {
           "type": "COBOL copybooks",
           "count": "28",
-          "notes": "2614 lines in `app/cpy`: 12 store-record members, which [[ref|3|data_layouts|document 3]] defines as record layouts, and 16 members defined here — screen structures, commareas, message texts, an edit-pattern library, two procedure snippets and one member no program copies."
+          "notes": "2,614 lines: 12 store records held by [[ref|3|data_layouts|document 3]] and 16 shared members held here (`app/cpy`)"
         },
         {
           "type": "JCL members",
           "count": "29",
-          "notes": "1894 lines in `app/jcl`, holding 79 of the estate's 83 `EXEC` statements: 3 invoke the procedure `REPROC`, and the rest run a program — 51 `IDCAMS`, 8 `SDSF`, 4 `SORT`, 3 `IEFBR14`, 1 `IEBGENER`, 1 `DFHCSDUP` and 8 application programs."
+          "notes": "1,894 lines holding 79 of the estate's 83 `EXEC` statements, 51 of them `IDCAMS` (`app/jcl`; evidence `EV-01-004`)"
         },
         {
           "type": "JCL procedures",
           "count": "2",
-          "notes": "`app/proc/REPROC.prc` and `app/proc/TRANREPT.prc`, 114 lines, holding 4 `EXEC` statements between them: 1 procedure invocation, 1 `IDCAMS`, 1 `SORT` and 1 application program. **Both members declare the same procedure name** — `//REPROC PROC` at `app/proc/REPROC.prc:1` and again at `app/proc/TRANREPT.prc:1` — so the member called `TRANREPT` defines a procedure called `REPROC`, and a job that invokes `REPROC` has two candidate members while a job that invokes `TRANREPT` matches no `PROC` statement at all. Both readings are kept; what is not established is which member a given `EXEC REPROC` reaches."
+          "notes": "114 lines and 4 `EXEC` statements. **Both members declare the procedure name `REPROC`**, so a job that invokes `TRANREPT` matches no procedure (`app/proc`)"
         },
         {
           "type": "Build JCL",
           "count": "3",
-          "notes": "`samples/jcl`, 139 lines: `BATCMP.jcl` (`JOB CNJBATMP`, `EXEC BUILDBAT`), `BMSCMP.jcl` (`JOB CBLDBMS`, `EXEC BUILDBMS,MAPNAME=CICSMAP`) and `CICCMP.jcl` (`JOB CICCMP`, `EXEC BUILDONL`). The `JOB` names differ from the member names, and `README.md` calls these samples to be adapted to the local environment rather than the production build."
+          "notes": "139 lines, one member per build; these are samples to adapt to a local environment, not the production build (`samples/jcl`; evidence `EV-01-005`)"
         },
         {
           "type": "Build procedures",
           "count": "3",
-          "notes": "`samples/proc`, 297 lines: `BUILDBAT.prc` declares `//BLDBAT PROC` (`:24`), `BUILDONL.prc` declares `//BLDONL PROC` (`:25`) and `BUILDBMS.prc` declares `//BUILDBMS PROC` (`:23`). **The member name and the procedure name differ for the first two**, so neither can be derived from the other. `BUILDBMS.prc` is the member that exists; a file named `BUILDMS.prc` does not. The compile parameters are the procedures' symbolic parameters, and `BUILDBAT.prc` declares all five with their defaults: `COBLIB=IGY.SIGYCOMP.V63` (`samples/proc/BUILDBAT.prc:26`), `CPYBKS=&HLQ..CARDDEMO.CPY`, `SOURCE=&HLQ..CARDDEMO.CBL`, `LOADLIB=&HLQ..CARDDEMO.LOADLIB` and `LISTING=&HLQ..CARDDEMO.LST` (`samples/proc/BUILDBAT.prc:24-30`). They are the compile parameters because the `IGYCRCTL` step reads `&SOURCE(&MEM)` as its `SYSIN` and `&CPYBKS` as its `SYSLIB` (`samples/proc/BUILDBAT.prc:38-39`). `BUILDONL.prc` repeats the same five and adds `DFHLOAD`, `DFHCOB` and `DFHSAMP` for the CICS build (`samples/proc/BUILDONL.prc:25-34`), and `BUILDBMS.prc` carries `SRCCODE`, `LOADLIB`, `CPYBKS`, `CICSMAC` and `LISTING` in their place for the map build (`samples/proc/BUILDBMS.prc:23-29`)."
+          "notes": "297 lines. Two members' procedure names differ from their member names, and the compile parameters carry the compiler level (`samples/proc`; evidence `EV-01-003`)"
         },
         {
           "type": "CICS resource definitions (CSD)",
           "count": "1",
-          "notes": "`app/csd/CARDDEMO.CSD`, 505 lines: 18 `DEFINE TRANSACTION`, 17 `DEFINE MAPSET`, 18 `DEFINE PROGRAM`, 8 `DEFINE FILE`, 2 `DEFINE LIBRARY` — `CARDDLIB` with `STATUS(ENABLED)` at `app/csd/CARDDEMO.CSD:489` and `COM2DOLL` with `STATUS(DISABLED)` at `app/csd/CARDDEMO.CSD:494`, both pointing at `DSNAME01(AWS.M2.CARDDEMO.LOADLIB)` — and 1 `DEFINE TDQUEUE`, `JOBS` at `app/csd/CARDDEMO.CSD:499`, every one of them in `GROUP(CARDDEMO)`. There is no `DEFINE GROUP` statement and no `ADD` or `REPLACE` control statement, so the member is a list of definitions rather than an installation script; the estate's only `DFHCSDUP` step carries a second copy of them inline (`app/jcl/CBADMCDJ.jcl:27`)."
+          "notes": "18 transactions, 17 mapsets, 18 programs, 8 files, 2 libraries and 1 queue, held as definitions rather than an installation script (`app/csd/CARDDEMO.CSD`; evidence `EV-01-007`)"
         },
         {
           "type": "IDCAMS control statements",
           "count": "52 steps",
-          "notes": "Inline in the JCL, not in a separate control library, and counted across the 52 steps: `DEFINE CLUSTER` (13 statements, two of them written `DEFINE    CLUSTER` with several spaces between the words at `app/jcl/CREASTMT.JCL:29` and `app/jcl/DUSRSECJ.jcl:64`), `DEFINE ALTERNATEINDEX` (4), `DEFINE PATH` (4), `DEFINE GENERATIONDATAGROUP` (`app/jcl/DEFGDGB.jcl:24`), `BLDINDEX` (4), `REPRO` (12) and `DELETE` (18). They are the only definition of the VSAM and GDG estate outside the catalog snapshot, so the data architecture of [[ref|3|data_stores|document 3]] is read as much from IDCAMS as from the CSD."
+          "notes": "The only definition of the VSAM and GDG estate outside the catalog, and it sits inline in the job members (`app/jcl/CREASTMT.JCL`; evidence `EV-01-008`)"
         },
         {
           "type": "SORT control cards",
           "count": "5 steps",
-          "notes": "`SYMNAMES` and `OUTREC` cards written inline in `app/jcl/COMBTRAN.jcl`, `app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`, `app/jcl/TRANREPT.jcl` and `app/proc/TRANREPT.prc`. The cards declare record layouts and reformat output, so part of the batch logic sits in the sort rather than in a COBOL program."
+          "notes": "Control cards that declare record layouts and reformat output, so part of the batch logic sits in the sort (`app/jcl/COMBTRAN.jcl`; evidence `EV-01-009`)"
         },
         {
           "type": "CICS operator commands",
           "count": "20",
-          "notes": "Lines of the form `/F CICSAWSA,'CEMT SET FIL(...) CLO'` or `... OPE'`, naming the CICS file in place of the dots, fed to `SDSF` steps in `CLOSEFIL`, `OPENFIL`, `TRANFILE`, `CARDFILE` and `CUSTFILE` (`app/jcl/CLOSEFIL.jcl:26`). The batch estate stops and restarts CICS files by console command, and the region it names, `CICSAWSA`, appears in no other file in the checkout."
+          "notes": "`CEMT SET FIL` commands fed to `SDSF`, the only way the batch cycle stops and restarts CICS files (`app/jcl/CLOSEFIL.jcl`; evidence `EV-01-010`)"
         },
         {
           "type": "IDCAMS control member",
           "count": "1",
-          "notes": "`app/ctl/REPROCT.ctl`: one `REPRO INFILE(FILEIN) OUTFILE(FILEOUT)` statement, included by the steps that invoke `app/proc/REPROC.prc`."
+          "notes": "One `REPRO` statement included by the steps that invoke the `REPROC` procedure (`app/ctl/REPROCT.ctl`)"
         },
         {
           "type": "VSAM catalog snapshot",
           "count": "1",
-          "notes": "`app/catlg/LISTCAT.txt`, 3956 lines of IDCAMS `LISTCAT` output. Its catalog and volume names are anonymised placeholders (`CATALOG.XXXXXXXX.YYYY`, `VOLSER------------YYYYTU`), so it corroborates the cluster, alternate-index and GDG set but not the high-level qualifier the data sets live under; the store register is [[ref|3|data_stores|document 3]]."
+          "notes": "3,956 lines of `LISTCAT` output with anonymized catalog and volume names, so it corroborates the cluster set but not the high-level qualifier (`app/catlg/LISTCAT.txt`)"
         },
         {
           "type": "Fixed-width ASCII fixtures",
           "count": "9",
-          "notes": "`app/data/ASCII`, 626 records in total with no header record: 300-byte account records, 150-byte card records, 36-byte card cross-references, 500-byte customer records, 350-byte daily transactions and four reference files of 50 to 60 bytes. They are the load input for the master-file jobs, and the shape of each record is the record copybook's."
+          "notes": "626 records across nine files with no header, sized to the record copybooks; they load the master files (`app/data/ASCII`; evidence `EV-01-011`)"
         },
         {
           "type": "Binary EBCDIC fixtures",
           "count": "12",
-          "notes": "`app/data/EBCDIC`, twelve binary members including one `.INIT` skeleton (`AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`) and a `.gitkeep` placeholder. They were not parsed: their contents are EBCDIC, not the fixed-width ASCII the run's scope covers, so what they hold is a gap (`OG-12`) in [[ref|OG||document 10]] rather than a documented fact."
+          "notes": "Twelve binary members whose EBCDIC contents are not established, registered as a gap (`OG-12`) rather than described (`app/data/EBCDIC`; evidence `EV-01-012`)"
         }
       ],
       "dialect_features_that_need_attention_table": [
         {
-          "feature": "`ALTER` followed by `GO TO` (self-modifying branch)",
-          "programs": "1 program (`CBSTM03A`), 4 `ALTER` statements",
-          "why_it_matters": "The target paragraph of an open routine is rewritten at run time — `ALTER 8100-FILE-OPEN TO PROCEED TO 8100-TRNXFILE-OPEN` and three siblings — so the flow cannot be read from the source text and no static tool sees the edge. A rewrite has to turn each `ALTER` into an explicit `EVALUATE` dispatch (`app/cbl/CBSTM03A.CBL:300`).",
+          "feature": "`ALTER` followed by `GO TO`",
+          "programs": "1 program (`CBSTM03A`), 4 statements",
+          "why_it_matters": "The branch target is rewritten at run time, so no static tool sees the edge and a rewrite needs an explicit dispatch (`app/cbl/CBSTM03A.CBL`)",
           "evidence": "Observed"
         },
         {
-          "feature": "`GO TO` used to leave `PERFORM` ranges",
-          "programs": "8 programs, 135 `GO TO` statements",
-          "why_it_matters": "Paragraphs are entered and left with `GO TO`, and the procedure copybook says so in a comment before the first one (`app/cpy/CSUTLDPY.cpy:41`), so a paragraph cannot be lifted into a structured language on its own; its control flow has to be recovered from the caller as well.",
+          "feature": "`GO TO` out of `PERFORM` ranges",
+          "programs": "8 programs, 135 statements",
+          "why_it_matters": "Paragraphs are entered and left with `GO TO`, so each must be recovered with its caller before it can be restructured (`app/cpy/CSUTLDPY.cpy`)",
           "evidence": "Observed"
         },
         {
-          "feature": "`EXEC CICS XCTL` with the next program named in working storage",
-          "programs": "16 programs, 23 of the 25 `XCTL` commands",
-          "why_it_matters": "The program named on the `PROGRAM` option is data — a menu table entry or the COMMAREA's `CDEMO-TO-PROGRAM` (`app/cbl/COMEN01C.cbl:153`) — so a call graph built from literals understates the online estate, and a target platform needs an equivalent dispatcher rather than 17 hard-wired links.",
+          "feature": "`EXEC CICS XCTL` with the next program in working storage",
+          "programs": "16 programs, 23 of 25 `XCTL` commands",
+          "why_it_matters": "The next program is data, so a literal-built call graph understates the online estate and the target needs a dispatcher (`app/cbl/COMEN01C.cbl`)",
           "evidence": "Observed"
         },
         {
-          "feature": "`OCCURS 1 TO 32767 TIMES DEPENDING ON EIBCALEN` as the COMMAREA",
+          "feature": "`OCCURS ... DEPENDING ON` COMMAREA",
           "programs": "17 programs",
-          "why_it_matters": "The state a screen passes to the next one is a variable-length structure whose real size is the caller's (`app/cbl/COSGN00C.cbl:67`); a conversion that assumes a fixed COMMAREA truncates or over-reads it, and the 32K limit constrains what a session may carry.",
+          "why_it_matters": "Session state is variable-length and capped at 32K, so a fixed-size conversion truncates or over-reads it (`app/cbl/COSGN00C.cbl`)",
           "evidence": "Observed"
         },
         {
           "feature": "`COPY ... REPLACING` template expansion",
-          "programs": "1 program (`COACTUPC`), 39 expansions of `CSSETATY`",
-          "why_it_matters": "Business rules live in the pre-processor: the snippet uses placeholder names for the field, the flag and the map (`app/cpy/CSSETATY.cpy:18`), so the rule exists only after expansion (`app/cbl/COACTUPC.cbl:3208`), and the source text on its own does not say which screen field it marks.",
+          "programs": "1 program, 39 expansions",
+          "why_it_matters": "The rule exists only after expansion, so the source alone does not say which screen field it marks (`app/cbl/COACTUPC.cbl`)",
           "evidence": "Observed"
         },
         {
-          "feature": "Packed decimal (`COMP-3`) fields",
+          "feature": "Packed decimal (`COMP-3`) amounts",
           "programs": "5 programs, 10 declarations",
-          "why_it_matters": "Amounts are binary-coded decimal with an implied scale; the arithmetic and its rounding must survive conversion exactly, and binary floating point is not an equivalent representation. Declared in `app/cbl/CBSTM03A.CBL:64-65`, where the `COMP3-VARIABLES` group carries `WS-TOTAL-AMT PIC S9(9)V99` as the amount case, and again in `app/cbl/CBTRN03C.cbl:129`, `app/cbl/COACTUPC.cbl:62`, `app/cbl/COCRDLIC.cbl:69-71` and `app/cbl/COBIL00C.cbl:59`.",
+          "why_it_matters": "Amounts are packed decimal with an implied scale, so binary floating point is not equivalent and rounding must be proven equal (`app/cbl/CBSTM03A.CBL`; evidence `EV-01-015`)",
           "evidence": "Observed"
         },
         {
-          "feature": "Edited numeric pictures (`-ZZZ,ZZZ,ZZZ.ZZ`, `+ZZZ,ZZZ,ZZZ.ZZ`)",
-          "programs": "15 active declarations: 11 in 7 programs and 4 in the report copybook `CVTRA07Y`, plus 1 commented out (`app/cbl/COACTVWC.cbl:69`)",
-          "why_it_matters": "Presentation editing is part of the record definition (`app/cpy/CVTRA07Y.cpy:30`), so the statement and report formats are data structures rather than a presentation layer. The width each declaration takes in its record follows its picture: 15 bytes for the five `ZZZ`-edited fields (one `+ZZZ,ZZZ,ZZZ.99` at `app/cbl/COACTUPC.cbl:371` and four `-ZZZ,ZZZ,ZZZ.ZZ` and `+ZZZ,ZZZ,ZZZ.ZZ` fields in the report copybook), 14 for `+9999999999.99` (`app/cbl/COBIL00C.cbl:56`), 13 for `9(9).99-` at `app/cbl/CBSTM03A.CBL:113` and the two `Z(9).99-` at `:137-142`, and 12 for the six `+99999999.99` fields.",
+          "feature": "Edited numeric pictures in record definitions",
+          "programs": "15 declarations: 11 in 7 programs, 4 in 1 copybook",
+          "why_it_matters": "Statement and report formatting is part of the record definition, so a target must reproduce those pictures exactly (`app/cpy/CVTRA07Y.cpy`; evidence `EV-01-013`)",
           "evidence": "Observed"
         },
         {
           "feature": "`CALL 'CEE3ABD'` as the abend path",
           "programs": "9 batch programs",
-          "why_it_matters": "A failing run ends through the Language Environment abend service with a chosen code rather than a STOP RUN, so the operator-facing error contract is a set of abend codes the target has to reproduce or replace deliberately. Each call is made from the program's abend paragraph — `9999-ABEND-PROGRAM` in seven of the nine, `Z-ABEND-PROGRAM` in `CBCUS01C` and `CBTRN01C` — as at `app/cbl/CBACT01C.cbl:173` and `app/cbl/CBTRN02C.cbl:711`.",
+          "why_it_matters": "A failed run ends through the Language Environment abend service with a chosen code, so the operator contract is those codes (`app/cbl/CBACT01C.cbl`)",
           "evidence": "Observed"
         },
         {
           "feature": "`EXEC CICS HANDLE ABEND` with `EXEC CICS ABEND`",
-          "programs": "4 programs, 8 `HANDLE ABEND` and 4 `ABEND` statements",
-          "why_it_matters": "Error handling is written out in each program and differs between the four (`app/cbl/COACTUPC.cbl:4218`), so a single target error model has to be derived from the code rather than assumed from a framework.",
+          "programs": "4 programs, 8 handlers",
+          "why_it_matters": "Error handling is written out in each program and differs between the four, so one target model must be derived from the code (`app/cbl/COACTUPC.cbl`)",
           "evidence": "Observed"
         },
         {
           "feature": "Level-88 condition names holding code lists",
-          "programs": "1 program (`COACTUPC`, through `CSLKPCDY`), 1,276 values in 5 lists",
-          "why_it_matters": "Validation data lives in the program as 88-level values — 490 phone area codes, 410 general-purpose codes and 80 easy-recognition codes on one `PIC XXX` field, 56 state codes and 240 state-plus-ZIP combinations (`app/cpy/CSLKPCDY.cpy:30`) — so the data has to be extracted before anyone can maintain it as data.",
+          "programs": "1 program, 1,276 values",
+          "why_it_matters": "Validation data lives in the program as 88-level values, so it must be extracted before it can be maintained as data (`app/cpy/CSLKPCDY.cpy`)",
           "evidence": "Observed"
         },
         {
-          "feature": "Mixed source formats: two fixed-format copybooks beside free-format source",
-          "programs": "3 members: `CVCRD01Y` and `CSMSG02Y` fixed-format throughout, and `CSUTLDPY` carrying one fixed-format statement; the other 25 copybooks and all 28 programs are free-format",
-          "why_it_matters": "The two carry sequence numbers in columns 1-6 and code in column 8 onward (`app/cpy/CVCRD01Y.cpy:1`), and `CSUTLDPY` holds one statement in that same form — the sequence number `005100` followed by the `CALL 'CSUTLDTC'` — at `app/cpy/CSUTLDPY.cpy:293`; a reformat that ignores columns rewrites them, so column handling has to be a deliberate step, not a side effect of an editor.",
+          "feature": "Two fixed-format copybooks beside free-format source",
+          "programs": "3 members, 2 fixed and 1 in part",
+          "why_it_matters": "Fixed-format members carry sequence numbers and code from column 8, so reformatting must be a deliberate step (`app/cpy/CVCRD01Y.cpy`; evidence `EV-01-014`)",
           "evidence": "Observed"
         }
       ]
@@ -233,367 +231,367 @@
       "platform_and_middleware_table": [
         {
           "component": "z/OS with JES2",
-          "used_for": "The operating system and job entry the whole batch estate runs on; data set allocation, generation data groups and the catalog the `IDCAMS` steps write to",
-          "features_actually_used": "83 `EXEC` statements in 29 JCL members and 2 procedures, with generation data groups defined by `DEFINE GENERATIONDATAGROUP` (`app/jcl/DEFGDGB.jcl:24`) and generations referenced by relative number. No system release is stated anywhere in the checkout (`app/jcl/DEFGDGB.jcl`)",
+          "used_for": "The operating system and job entry for the batch estate: allocation, generation data groups and the catalog",
+          "features_actually_used": "83 `EXEC` statements, with generation data groups defined by `DEFINE GENERATIONDATAGROUP` and generations referenced by relative number; no release is stated (`app/jcl/DEFGDGB.jcl`)",
           "evidence": "Observed"
         },
         {
           "component": "CICS transaction server",
-          "used_for": "The online half of the application: 18 transactions, 17 mapsets, 18 program definitions, 8 file definitions, 2 libraries and 1 transient data queue, all in `GROUP(CARDDEMO)`",
-          "features_actually_used": "`CONCURRENCY(QUASIRENT)`, `EXECKEY(USER)`, `DATALOCATION(ANY)`, `API(CICSAPI)`, `DYNAMIC(NO)` and `CEDF(YES)` on the programs (`app/csd/CARDDEMO.CSD:173`); `RLSACCESS(NO)`, `LSRPOOLNUM(1)`, `READINTEG(UNCOMMITTED)` and `DSNSHARING(ALLREQS)` on the files (`app/csd/CARDDEMO.CSD:1`); no record-level sharing, no journaling and no forward recovery. **The release is inferred, not stated**: the CSD records a change agent release but no version, and the only version evidence is the sample build procedures' `OEM.CICSTS.V05R06M0.CICS.SDFHLOAD` and `SDFHCOB` data sets (`samples/proc/BUILDONL.prc:28`)",
+          "used_for": "The online half: 18 transactions, 17 mapsets, 18 programs, 8 files, 2 libraries and 1 queue in one group",
+          "features_actually_used": "`CONCURRENCY(QUASIRENT)`, `EXECKEY(USER)` and `API(CICSAPI)` on the programs; no record-level sharing, journaling or forward recovery; release inferred from the build data sets (`app/csd/CARDDEMO.CSD`; evidence `EV-01-016`)",
           "evidence": "Inferred"
         },
         {
           "component": "VSAM (KSDS clusters, alternate indexes, paths)",
-          "used_for": "Every master, reference and transaction file the application keeps: six clusters exposed to CICS and two alternate-index paths, plus the alternate index and path the batch jobs define",
-          "features_actually_used": "`BROWSE`, `ADD`, `DELETE`, `READ` and `UPDATE` enabled on every file definition (`app/csd/CARDDEMO.CSD:1-99`); browsed with `STARTBR` in 5 online programs, `READNEXT` in 3 and `ENDBR` in 5 for paging (`app/cbl/COCRDLIC.cbl:1129`); keys and record sizes are documented in [[ref|3|data_stores|document 3]]",
+          "used_for": "Every master, reference and transaction file: 6 clusters and 2 alternate-index paths exposed to CICS",
+          "features_actually_used": "`BROWSE`, `ADD`, `DELETE`, `READ` and `UPDATE` on every file, paged with `STARTBR` and `READNEXT`; keys and record sizes are in [[ref|3|data_stores|document 3]] (`app/csd/CARDDEMO.CSD`; evidence `EV-01-017`)",
           "evidence": "Observed"
         },
         {
           "component": "Language Environment",
-          "used_for": "The run-time services the COBOL programs call: abend, date conversion and the linked run-time libraries",
-          "features_actually_used": "9 batch programs end a failed run through `CALL 'CEE3ABD'`; `CSUTLDTC` calls `CEEDAYS` to convert a date string to a Lillain day number (`app/cbl/CSUTLDTC.cbl:116`); the link-edit steps name `CEE.SCEELKED` and `CEE.SCEELKEX` and the compile steps read `CEE.SCEESAMP` (`samples/proc/BUILDBAT.prc:39-40`)",
+          "used_for": "The run-time services the programs call: abend, date conversion and the linked run-time libraries",
+          "features_actually_used": "`CSUTLDTC` converts a date through the `CEEDAYS` service, and the link-edit steps bind `CEE.SCEELKED` and `CEE.SCEELKEX` (`samples/proc/BUILDBAT.prc`)",
           "evidence": "Observed"
         },
         {
           "component": "BMS (3270 screen maps)",
-          "used_for": "The screens of seventeen of the eighteen transactions, written as 17 map sources and assembled into a physical map and a symbolic map copybook — the eighteenth, `TXN-CDV1`, is bound to `COCRDSEC`, whose source and mapset the checkout does not hold (`app/csd/CARDDEMO.CSD:388-390`, `OG-32`)",
-          "features_actually_used": "`DFHMSD` with `CTRL=(ALARM,FREEKB)`, `EXTATT=YES`, `LANG=COBOL`, `MODE=INOUT`, `STORAGE=AUTO` and `TIOAPFX=YES`; 24 to 128 `DFHMDF` fields per map with `ATTRB`, `COLOR` and `POS` (`app/bms/COSGN00.bms:19`); the generated copies carry the input view and its `REDEFINES` output view",
+          "used_for": "The screens of 17 of the 18 transactions; the eighteenth, `TXN-CDV1`, has no source (`OG-32`)",
+          "features_actually_used": "`DFHMSD` with `CTRL=(ALARM,FREEKB)` and `LANG=COBOL`; 24 to 128 `DFHMDF` fields per map, of which 10 to 59 are named (`app/bms/COSGN00.bms`; evidence `EV-01-018`)",
           "evidence": "Observed"
         },
         {
           "component": "JES2 internal reader, reached through a CICS transient data queue",
-          "used_for": "Submitting a batch job from an online screen: the report request screen writes JCL records to the queue and the queue feeds the reader",
-          "features_actually_used": "`DEFINE TDQUEUE(JOBS) TYPE(EXTRA) DDNAME(INREADER) TYPEFILE(OUTPUT) RECORDSIZE(80)` (`app/csd/CARDDEMO.CSD:499`), written by `CORPT00C` with `EXEC CICS WRITEQ TD QUEUE('JOBS')` (`app/cbl/CORPT00C.cbl:517`). **This is the only queuing mechanism in the estate**: no MQ, no other TDQ and no TSQ is used anywhere in the 28 programs",
+          "used_for": "Submitting a batch job from a screen: the report request writes JCL records to a queue that feeds the reader",
+          "features_actually_used": "`DEFINE TDQUEUE(JOBS)` carries the report request's JCL to the internal reader; **it is the only queuing mechanism in the estate** (`app/csd/CARDDEMO.CSD`; evidence `EV-01-019`)",
           "evidence": "Observed"
         },
         {
           "component": "SDSF console interface",
-          "used_for": "Stopping and restarting CICS files around a batch load, and issuing `NEWCOPY` after a build, from a batch job",
-          "features_actually_used": "8 steps run `SDSF` with `/F CICSAWSA,'CEMT SET FIL(...) CLO|OPE'` commands in `ISFIN` (`app/jcl/CLOSEFIL.jcl:26`); the region named is `CICSAWSA`, which no other file in the checkout mentions",
+          "used_for": "Stopping and restarting CICS files around a batch load, and issuing `NEWCOPY` after a build",
+          "features_actually_used": "8 steps run `SDSF` with `CEMT SET FIL` commands; the region named, `CICSAWSA`, appears in no other member (`app/jcl/CLOSEFIL.jcl`; evidence `EV-01-010`)",
           "evidence": "Observed"
         },
         {
-          "component": "Components that are absent",
-          "used_for": "The boundaries of the estate: what the target does not have to carry over",
-          "features_actually_used": "Each absence below is a scan of the checkout rather than an inference: none of the 28 members of `app/cbl` holds a line of `EXEC SQL`, `EXEC DLI` or an MQ call, so there is no database and no message broker, the only queuing the programs do being the `JOBS` TDQ write at `app/cbl/CORPT00C.cbl:517`; no scheduler definition exists anywhere, the run order being the hand-written table `README.md:84-98`; and there is no assembler or 4GL application source, no build script and no test harness either: the whole checkout uses the five technologies `README.md#Technologies used` names (COBOL, CICS, VSAM, JCL, RACF), and the build is the three JCL members of `samples/jcl` (`samples/jcl/BATCMP.jcl`) driven by the three procedures of `samples/proc` (`samples/proc/BUILDBAT.prc`).",
+          "component": "Absent components",
+          "used_for": "The boundaries of the estate: what a target does not have to carry",
+          "features_actually_used": "No `EXEC SQL`, `EXEC DLI` or MQ call, no database, no message broker, no scheduler and no automated test suite (`app/cbl`, `README.md`)",
           "evidence": "Observed"
         }
       ],
-      "vendor_products_and_utilities_text": "All of the software below is IBM and is invoked from JCL or from the build procedures; the estate buys nothing else and embeds no third-party module in the COBOL source. **Four of them decide how the estate behaves, not just how it is built**: `IDCAMS` states the data definition, `SORT` carries record layouts and reformatting in its control cards, `SDSF` is the only way the batch cycle stops and restarts CICS files, and `DFHCSDUP` is the only thing that installs resources — so a migration that replaces the COBOL and leaves these four behind has not replaced the application.",
+      "vendor_products_and_utilities_text": "All the software below is IBM, invoked from JCL or the build procedures, and the estate embeds no third-party module. **Four utilities decide how the estate behaves**: `IDCAMS` states the data definition, `SORT` holds record layouts in its control cards, `SDSF` stops and restarts CICS files, and `DFHCSDUP` installs resources (`app/jcl`).",
       "vendor_products_and_utilities_table": [
         {
           "product": "IDCAMS",
           "vendor": "IBM",
-          "role": "Define, delete, copy, back up and print VSAM clusters, alternate indexes, paths and generation data groups",
-          "depends_on_it": "52 of the 83 `EXEC` statements in `app/jcl` and `app/proc`; the only definition of the data estate outside the catalog snapshot and the CSD",
-          "replace_or_retain": "Replaced by the target's data-store tooling; every `DEFINE CLUSTER` parameter is a requirement on the target schema"
+          "role": "Define, delete, copy and print VSAM clusters, alternate indexes, paths and generation data groups",
+          "depends_on_it": "52 of the 83 `EXEC` statements, and the only definition of the data estate outside the catalog (`app/jcl`)",
+          "replace_or_retain": "Replaced by target data-store tooling; every `DEFINE CLUSTER` parameter is a requirement on the target schema"
         },
         {
           "product": "DFSORT (`SORT`)",
           "vendor": "IBM",
           "role": "Sort, merge, copy and reformat records, with `SYMNAMES` declaring record fields and `OUTREC` reformatting them",
-          "depends_on_it": "5 steps in `app/jcl/COMBTRAN.jcl`, `app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`, `app/jcl/TRANREPT.jcl` and `app/proc/TRANREPT.prc`",
-          "replace_or_retain": "Needs a target sort that reproduces the EBCDIC collating order and the `OUTREC` formats; the control cards have to be read as code"
+          "depends_on_it": "5 steps whose control cards carry record layouts and output formats, so they are code (`app/jcl/COMBTRAN.jcl`)",
+          "replace_or_retain": "Needs a target sort that reproduces the EBCDIC collating order and the `OUTREC` formats"
         },
         {
           "product": "SDSF",
           "vendor": "IBM",
           "role": "Run CICS operator commands from a batch job through the console interface",
-          "depends_on_it": "8 steps in 5 members; 20 `CEMT SET FIL` commands that stop and restart the files the batch loads replace, the first of them at `app/jcl/CLOSEFIL.jcl:26`",
-          "replace_or_retain": "Replaced by a target control interface; the close/open handshake it performs is a requirement on the target's cutover, not an IBM detail"
+          "depends_on_it": "8 steps in 5 members that stop and restart the files the batch loads replace (`app/jcl/CLOSEFIL.jcl`)",
+          "replace_or_retain": "Replaced by a target control interface, but the close/open handshake it performs must be preserved"
         },
         {
           "product": "DFHCSDUP",
           "vendor": "IBM (CICS)",
           "role": "Install resource definitions into the CICS CSD from an inline stream of `DEFINE` statements",
-          "depends_on_it": "1 step, `JOB-CBADMCDJ` (`app/jcl/CBADMCDJ.jcl:27`), which carries a second copy of the definitions the CSD member holds",
+          "depends_on_it": "1 step, `JOB-CBADMCDJ`, which carries a second copy of the definitions the CSD holds (`app/jcl/CBADMCDJ.jcl`)",
           "replace_or_retain": "Replaced by the target's resource-definition and deployment tooling"
         },
         {
           "product": "High Level Assembler (`ASMA90`)",
           "vendor": "IBM",
-          "role": "Assemble each BMS map source twice — once to the physical map, once to the symbolic map copybook",
-          "depends_on_it": "2 assembly steps per map in `samples/proc/BUILDBMS.prc` (`:49`, `:78`), so the 17 map copybooks exist only as build output",
+          "role": "Assemble each BMS map source twice: once to the physical map, once to the symbolic copybook",
+          "depends_on_it": "2 assembly steps per map, so the 17 map copybooks exist only as build output (`samples/proc/BUILDBMS.prc`)",
           "replace_or_retain": "Replaced by the target's screen technology; the copybooks are regenerated, not migrated"
         },
         {
           "product": "Binder (`HEWL`)",
           "vendor": "IBM",
           "role": "Link-edit a compiled program into the load library",
-          "depends_on_it": "Every build: `LKED EXEC PGM=HEWL` in `samples/proc/BUILDBAT.prc:74` and `samples/proc/BUILDONL.prc:91`",
-          "replace_or_retain": "Replaced by the target build; the link-edit parameters record which run-time libraries every program was bound against"
+          "depends_on_it": "Every build, in both compile procedures (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
+          "replace_or_retain": "Replaced by the target build; the parameters record which run-time libraries each program was bound against"
         },
         {
           "product": "IEBGENER",
           "vendor": "IBM",
           "role": "Copy a sequential data set or a listing to SYSOUT",
-          "depends_on_it": "1 application step (`JOB-DUSRSECJ`, which copies the seeded security file, `app/jcl/DUSRSECJ.jcl:32`) and 5 build steps: 3 put a listing on SYSOUT (`samples/proc/BUILDBAT.prc:64`, `samples/proc/BUILDONL.prc:70`, `samples/proc/BUILDBMS.prc:96`) and 2 copy a member forward for a later step, the CICS stub `DFHEILID` at `samples/proc/BUILDONL.prc:79` and the map source at `samples/proc/BUILDBMS.prc:36`",
+          "depends_on_it": "1 application step in `JOB-DUSRSECJ`, which copies the seeded security file, plus 5 build steps (`app/jcl/DUSRSECJ.jcl`; evidence `EV-01-020`)",
           "replace_or_retain": "Trivial; replaced by a target file copy or a scheduler file action"
         },
         {
           "product": "IEFBR14",
           "vendor": "IBM",
           "role": "Allocate and delete data sets with no program of its own",
-          "depends_on_it": "3 steps in `app/jcl/CREASTMT.JCL`, `app/jcl/DUSRSECJ.jcl` and `app/jcl/PRTCATBL.jcl`",
+          "depends_on_it": "3 steps (`app/jcl/CREASTMT.JCL`, `app/jcl/DUSRSECJ.jcl`, `app/jcl/PRTCATBL.jcl`)",
           "replace_or_retain": "Trivial; replaced by target data set or object-store operations"
         },
         {
           "product": "IBM Enterprise COBOL compiler (`IGYCRCTL`)",
           "vendor": "IBM",
-          "role": "Compile all 28 programs, at one compiler level, in a CICS dialect for the online programs and a batch dialect for the rest",
-          "depends_on_it": "Every build; `COBLIB=IGY.SIGYCOMP.V63` in both compile procedures (`samples/proc/BUILDBAT.prc:26`, `samples/proc/BUILDONL.prc:27`)",
-          "replace_or_retain": "Replaced by the target compiler or translated code; the dialect features in the section above are what the replacement has to absorb"
+          "role": "Compile all 28 programs at one compiler level, in a CICS dialect for the online half and a batch dialect for the rest",
+          "depends_on_it": "Every build, at `COBLIB=IGY.SIGYCOMP.V63` (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
+          "replace_or_retain": "Replaced by the target compiler or translated code; the dialect features above are what it must absorb"
         }
       ]
     },
     "third_party_and_in_house_libraries": {
-      "text": "The shared members of the estate, in the order a reader needs them: the one callable program, then the sixteen copybooks that are not record layouts, then the seventeen generated map layouts, then the two CICS-supplied copybooks that are not in the repository at all. **Each copybook's byte length and the `PGM-` ids of the programs that copy it are stated in its notes, each id followed by the site that cites it, and each of those notes ends with the member's `Length:`**; the `Used by` column carries the reach instead of the list — the number of programs that copy the member on the thirty-three `CPY-` rows, and a sentence rather than a count on the two rows that are not `CPY-` units, the callable utility and the CICS-supplied pair — so the column answers how far the member reaches and the note answers which programs it reaches. Every length is the sum of the member's pictures with `REDEFINES` contributing nothing, and where a redefinition reserves more slots than the data view below it populates the note states the size the 01-level allocates as well, so the two figures reconcile without the source; every map layout's length was reconciled both ways — against its own picture sum and against the named `DFHMDF` lengths of its map source. The twelve record layouts are deliberately absent: `CVACT01Y`, `CVACT02Y`, `CVACT03Y`, `CVCUS01Y`, `CVTRA01Y` through `CVTRA06Y`, `CSUSR01Y` and `CUSTREC` are defined in [[ref|3|data_layouts|document 3]], which owns every store record.",
+      "text": "The table holds 35 estate units — one callable utility, sixteen copybooks that are not record layouts and seventeen generated screen maps — plus the two CICS-supplied members absent from the estate. **Each row gives the unit's size and reach.** The twelve store-record copybooks belong to [[ref|3|data_layouts|document 3]] (`app/cpy`).",
       "table": [
         {
           "name": "`PGM-CSUTLDTC` — `CSUTLDTC`",
           "kind": "Callable utility: date validation through the Language Environment `CEEDAYS` service",
           "owner": "CardDemo (in-house)",
-          "used_by": "`PGM-CORPT00C` (`app/cbl/CORPT00C.cbl:392`, `:412`), `PGM-COTRN02C` (`app/cbl/COTRN02C.cbl:393`, `:413`) and `PGM-COACTUPC`, which copies `CSUTLDPY` (`app/cbl/COACTUPC.cbl:4232`) and so carries that member's `EDIT-DATE-LE` paragraph and the fifth call site (`app/cpy/CSUTLDPY.cpy:293`) — 5 `CALL` statements from 3 programs, which makes it the only shared program in the estate",
-          "notes": "Validates one date string against a format mask and returns a severity and a message: its interface is `PROCEDURE DIVISION USING LS-DATE, LS-DATE-FORMAT, LS-RESULT` with three `PIC X` parameters (`app/cbl/CSUTLDTC.cbl:88`), it calls `CEEDAYS` to convert the string to a Lillain day number (`:116`), maps the nine CEEDAYS feedback codes to a fifteen-character result (`:128-149`) and moves the severity to `RETURN-CODE` (`:98`). Its callers accept severity `0000` as a valid date and message `2513` as an acceptable blank (`app/cbl/CORPT00C.cbl:396-399`). It declares its own working storage (`app/cbl/CSUTLDTC.cbl:25-80`) and copies no copybook; the shape its callers pass is `PIC X(10)`, `PIC X(10)` and an 80-byte result area whose last 61 bytes are the message text (`app/cbl/COTRN02C.cbl:62-69`, where `CSUTLDTC-RESULT` at `:65` is `X(04)` + `X(11)` + `X(04)` + `X(61)`), the same 80 bytes the callee declares as `01 LS-RESULT PIC X(80)` (`app/cbl/CSUTLDTC.cbl:86`). **No job and no transaction reaches it directly**: it is only ever called."
+          "used_by": "`PGM-CORPT00C`, `PGM-COTRN02C` and `PGM-COACTUPC` (through `CSUTLDPY`) — the only shared program in the estate, with 5 `CALL` statements from 3 programs",
+          "notes": "Validates a date string against a format mask and returns a severity and message; only a `CALL` reaches it (`app/cbl/CSUTLDTC.cbl`; evidence `EV-01-021`)"
         },
         {
           "name": "`CPY-COADM02Y` — `COADM02Y`",
           "kind": "Menu option table (administration menu)",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "`01 CARDDEMO-ADMIN-MENU-OPTIONS` (`app/cpy/COADM02Y.cpy:19`): `CDEMO-ADMIN-OPT-COUNT` PIC 9(02) VALUE 4, then four option entries of `FILLER` PIC 9(02), PIC X(35) holding the option text and PIC X(08) holding the program to transfer to, redefined as `CDEMO-ADMIN-OPT OCCURS 9 TIMES` of `CDEMO-ADMIN-OPT-NUM` PIC 9(02), `CDEMO-ADMIN-OPT-NAME` PIC X(35) and `CDEMO-ADMIN-OPT-PGMNAME` PIC X(08). Four options exist and nine slots are reserved: 9(02) + 4 x (9(02) + X(35) + X(08)) = 182 bytes. **The nine-slot view is the longer of the two**: the `OCCURS 9` redefinition is 405 bytes against the 180-byte data view it redefines (`app/cpy/COADM02Y.cpy:44`), so the 01-level allocates 407 bytes — 225 more than the 182 the four entries account for — while only those four entries carry values, and `PGM-COADM01C` bounds both its option check and its menu-build loop at `CDEMO-ADMIN-OPT-COUNT` (`app/cbl/COADM01C.cbl:128`, `:229`), so the reserved slots are never read. Used by: `PGM-COADM01C` (`app/cbl/COADM01C.cbl:51`). Length: 182."
+          "notes": "1 01-level, 4 fields. Used by: `PGM-COADM01C`. Length: 182. Nine reserved slots are never read (`app/cpy/COADM02Y.cpy`; evidence `EV-01-022`)"
         },
         {
           "name": "`CPY-COCOM01Y` — `COCOM01Y`",
           "kind": "Commarea (screen-to-screen state)",
           "owner": "CardDemo (in-house)",
           "used_by": "17 programs",
-          "notes": "`01 CARDDEMO-COMMAREA` (`app/cpy/COCOM01Y.cpy:19`) in five groups: `CDEMO-GENERAL-INFO` with `CDEMO-FROM-TRANID` PIC X(04), `CDEMO-FROM-PROGRAM` PIC X(08), `CDEMO-TO-TRANID` PIC X(04), `CDEMO-TO-PROGRAM` PIC X(08), `CDEMO-USER-ID` PIC X(08), `CDEMO-USER-TYPE` PIC X(01) with 88-level values `A` for an administrator and `U` for a user, and the re-entry flag `CDEMO-PGM-CONTEXT` PIC 9(01) (`app/cpy/COCOM01Y.cpy:29`) with 88-level values `0` for a first entry and `1` for a re-entry; `CDEMO-CUSTOMER-INFO` with `CDEMO-CUST-ID` PIC 9(09) and the first, middle and last names PIC X(25) each; `CDEMO-ACCOUNT-INFO` with `CDEMO-ACCT-ID` PIC 9(11) and `CDEMO-ACCT-STATUS` PIC X(01); `CDEMO-CARD-INFO` with `CDEMO-CARD-NUM` PIC 9(16); and `CDEMO-MORE-INFO` with `CDEMO-LAST-MAP` and `CDEMO-LAST-MAPSET` PIC X(7) each. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl:650`). Length: 160."
+          "notes": "1 01-level, 16 fields. Used by: 17 programs. Length: 160. One structure carries the state of all 17 online programs (`app/cpy/COCOM01Y.cpy`; evidence `EV-01-023`)"
         },
         {
           "name": "`CPY-COMEN02Y` — `COMEN02Y`",
           "kind": "Menu option table (main menu)",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "`01 CARDDEMO-MAIN-MENU-OPTIONS` (`app/cpy/COMEN02Y.cpy:19`): `CDEMO-MENU-OPT-COUNT` PIC 9(02) VALUE 10, then ten option entries of `FILLER` PIC 9(02) (option number), PIC X(35) (option text), PIC X(08) (program name) and PIC X(01) (user type), redefined as `CDEMO-MENU-OPT OCCURS 12 TIMES` of `CDEMO-MENU-OPT-NUM` PIC 9(02), `CDEMO-MENU-OPT-NAME` PIC X(35), `CDEMO-MENU-OPT-PGMNAME` PIC X(08) and `CDEMO-MENU-OPT-USRTYPE` PIC X(01). Ten options exist and twelve slots are reserved: 9(02) + 10 x 46 = 462 bytes. **The twelve-slot view is the longer of the two**: the `OCCURS 12` redefinition is 552 bytes against the 460-byte data view it redefines (`app/cpy/COMEN02Y.cpy:87`), so the 01-level allocates 554 bytes — 92 more than the 462 the ten entries account for — while only those ten entries carry values, and `PGM-COMEN01C` bounds both its option check and its menu-build loop at `CDEMO-MENU-OPT-COUNT` (`app/cbl/COMEN01C.cbl:128`, `:239`), so the reserved slots are never read. Used by: `PGM-COMEN01C` (`app/cbl/COMEN01C.cbl:51`). Length: 462."
+          "notes": "1 01-level, 5 fields. Used by: `PGM-COMEN01C`. Length: 462. Twelve slots are reserved against ten options (`app/cpy/COMEN02Y.cpy`; evidence `EV-01-024`)"
         },
         {
           "name": "`CPY-COSTM01` — `COSTM01`",
           "kind": "Report record layout (the statement's transaction record)",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "`01 TRNX-RECORD` (`app/cpy/COSTM01.CPY:20`), a 350-byte transaction record resequenced for the statement: `TRNX-KEY` with `TRNX-CARD-NUM` PIC X(16) and `TRNX-ID` PIC X(16), then `TRNX-REST` with `TRNX-TYPE-CD` PIC X(02), `TRNX-CAT-CD` PIC 9(04), `TRNX-SOURCE` PIC X(10), `TRNX-DESC` PIC X(100), `TRNX-AMT` PIC S9(09)V99, `TRNX-MERCHANT-ID` PIC 9(09), `TRNX-MERCHANT-NAME` PIC X(50), `TRNX-MERCHANT-CITY` PIC X(50), `TRNX-MERCHANT-ZIP` PIC X(10), `TRNX-ORIG-TS` and `TRNX-PROC-TS` PIC X(26) each and `FILLER` PIC X(20). It is not a store record — the transaction master's layout is `app/cpy/CVTRA05Y.cpy`, defined in [[ref|3|data_layouts|document 3]] — it is the printed record the statement program builds. Used by: `PGM-CBSTM03A` (`app/cbl/CBSTM03A.CBL:51`). Length: 350."
+          "notes": "1 01-level, 13 fields. Used by: `PGM-CBSTM03A`. Length: 350. The record the statement prints, not a store record (`app/cpy/COSTM01.CPY`; evidence `EV-01-025`)"
         },
         {
           "name": "`CPY-COTTL01Y` — `COTTL01Y`",
           "kind": "Screen title literals",
           "owner": "CardDemo (in-house)",
           "used_by": "17 programs",
-          "notes": "`01 CCDA-SCREEN-TITLE` (`app/cpy/COTTL01Y.cpy:17`): `CCDA-TITLE01` PIC X(40) VALUE '      AWS Mainframe Modernization       ', `CCDA-TITLE02` PIC X(40) VALUE '              CardDemo                  ' and `CCDA-THANK-YOU` PIC X(40) VALUE 'Thank you for using CCDA application... '. Every screen carries the same two title lines. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl:620`). Length: 120."
+          "notes": "1 01-level, 3 fields. Used by: 17 programs. Length: 120. Every screen carries the same two title lines (`app/cpy/COTTL01Y.cpy`; evidence `EV-01-026`)"
         },
         {
           "name": "`CPY-CSDAT01Y` — `CSDAT01Y`",
           "kind": "Date and time working storage",
           "owner": "CardDemo (in-house)",
           "used_by": "17 programs",
-          "notes": "`01 WS-DATE-TIME` (`app/cpy/CSDAT01Y.cpy:17`): `WS-CURDATE-DATA` holding `WS-CURDATE` (year 9(04), month 9(02), day 9(02)) with `WS-CURDATE-N` REDEFINES PIC 9(08) and `WS-CURTIME` (hours, minutes, seconds and hundredths 9(02) each) with `WS-CURTIME-N` REDEFINES PIC 9(08); `WS-CURDATE-MM-DD-YY` as 9(02)/'/'/9(02)/'/'/9(02); `WS-CURTIME-HH-MM-SS` as 9(02)/':'/9(02)/':'/9(02); and `WS-TIMESTAMP` as 9(04)'-'9(02)'-'9(02)' '9(02)':'9(02)':'9(02)'.9(06). Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl:626`). Length: 58."
+          "notes": "1 01-level, 22 fields. Used by: 17 programs. Length: 58. Every online program reads its date and time here (`app/cpy/CSDAT01Y.cpy`; evidence `EV-01-027`)"
         },
         {
           "name": "`CPY-CSLKPCDY` — `CSLKPCDY`",
           "kind": "Edit-pattern code lists",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Three 01-levels and 1,276 values, with no storage beyond four short fields: `WS-US-PHONE-AREA-CODE-TO-EDIT` PIC XXX (`app/cpy/CSLKPCDY.cpy:24`) carrying three separate 88-level lists — 490 phone area codes, 410 general-purpose codes and 80 easy-recognition area codes; `US-STATE-CODE-TO-EDIT` PIC X(2) (`:1012`) with 56 state and territory codes; and `US-STATE-ZIPCODE-TO-EDIT` (`:1071`), which declares two fields, `US-STATE-AND-FIRST-ZIP2` PIC X(4) (`:1072`) carrying 240 state-plus-ZIP combinations and `LAST-3-OF-ZIP` PIC X(3) (`:1314`) carrying the last three digits of the ZIP code. The 1,318 lines are almost all value lists. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl:602`). Length: 12 (3 + 2 + 4 + 3)."
+          "notes": "3 01-levels, 4 fields. Used by: `PGM-COACTUPC`. Length: 12. Five embedded code lists a target must hold as data (`app/cpy/CSLKPCDY.cpy`; evidence `EV-01-028`)"
         },
         {
           "name": "`CPY-CSMSG01Y` — `CSMSG01Y`",
           "kind": "Screen messages",
           "owner": "CardDemo (in-house)",
           "used_by": "17 programs",
-          "notes": "`01 CCDA-COMMON-MESSAGES` (`app/cpy/CSMSG01Y.cpy:17`): `CCDA-MSG-THANK-YOU` PIC X(50) VALUE 'Thank you for using CardDemo application...      ' and `CCDA-MSG-INVALID-KEY` PIC X(50) VALUE 'Invalid key pressed. Please see below...         '. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COBIL00C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-CORPT00C`, `PGM-COSGN00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C` (`app/cbl/COACTUPC.cbl:629`). Length: 100."
+          "notes": "1 01-level, 2 fields. Used by: 17 programs. Length: 100. Two common messages every screen can show (`app/cpy/CSMSG01Y.cpy`; evidence `EV-01-029`)"
         },
         {
           "name": "`CPY-CSMSG02Y` — `CSMSG02Y`",
           "kind": "Abend work area",
           "owner": "CardDemo (in-house)",
           "used_by": "4 programs",
-          "notes": "`01 ABEND-DATA` (`app/cpy/CSMSG02Y.cpy:21`, in fixed format with sequence numbers in columns 1-6): `ABEND-CODE` PIC X(4), `ABEND-CULPRIT` PIC X(8), `ABEND-REASON` PIC X(50) and `ABEND-MSG` PIC X(72), all initialised to spaces. The original member header names it `CABENDD.CPY`, so the member was renamed at some point and only the header remembers the old name. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC` (`app/cbl/COACTUPC.cbl:632`). Length: 134."
+          "notes": "1 01-level, 4 fields. Used by: 4 programs. Length: 134. The abend detail four online programs share, in fixed format (`app/cpy/CSMSG02Y.cpy`; evidence `EV-01-030`)"
         },
         {
           "name": "`CPY-CSSETATY` — `CSSETATY`",
           "kind": "Procedure snippet template (screen field error marking)",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "No data levels: ten lines of procedure code (`app/cpy/CSSETATY.cpy:18`) that set a screen field red and put '*' in it when its flag is blank, written against placeholder names `(TESTVAR1)`, `(SCRNVAR2)` and `(MAPNAME3)`. It can therefore only be used through `COPY CSSETATY REPLACING`, which `COACTUPC` does 39 times (`app/cbl/COACTUPC.cbl:3208`). Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl:3208`). Length: 0 (a snippet with no data description)."
+          "notes": "No 01-levels, no fields. Used by: `PGM-COACTUPC`. Length: 0. A ten-line snippet used only through `COPY ... REPLACING`, 39 times (`app/cpy/CSSETATY.cpy`; evidence `EV-01-031`)"
         },
         {
           "name": "`CPY-CSSTRPFY` — `CSSTRPFY`",
           "kind": "Procedure snippet (AID key to PF key mapping)",
           "owner": "CardDemo (in-house)",
           "used_by": "5 programs",
-          "notes": "No data levels: one paragraph, `YYYY-STORE-PFKEY` (`app/cpy/CSSTRPFY.cpy:17`), with an `EVALUATE TRUE` over `EIBAID` that sets one `CCARD-AID-*` condition for ENTER, CLEAR, PA1, PA2 and each PF key, ending at `YYYY-STORE-PFKEY-EXIT`. The paragraph name is copied literally — none of the five programs that copy the member passes a `REPLACING` clause — and every one of them `PERFORM`s `YYYY-STORE-PFKEY` verbatim (`app/cbl/COACTUPC.cbl:898-899`, `app/cbl/COACTVWC.cbl:299-300`, `app/cbl/COCRDSLC.cbl:284-285`). Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC` (`app/cbl/COACTUPC.cbl:4199`). Length: 0 (a paragraph with no data description)."
+          "notes": "No 01-levels, no fields. Used by: 5 programs. Length: 0. One paragraph maps every AID key, performed by name (`app/cpy/CSSTRPFY.cpy`; evidence `EV-01-032`)"
         },
         {
           "name": "`CPY-CSUTLDPY` — `CSUTLDPY`",
           "kind": "Procedure copybook (date editing)",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "No data levels: the paragraphs `EDIT-DATE-CCYYMMDD`, `EDIT-YEAR-CCYY`, `EDIT-MONTH`, `EDIT-DAY`, `EDIT-DAY-MONTH-YEAR`, `EDIT-DATE-LE` and `EDIT-DATE-OF-BIRTH` with their `-EXIT` paragraphs (`app/cpy/CSUTLDPY.cpy:18`). `EDIT-DATE-LE` calls `CALL 'CSUTLDTC'` with the date the edits above have assembled and the `YYYYMMDD` mask, and sets the day, month and year error flags when the routine returns a severity other than `0` (`:293`); `EDIT-DATE-OF-BIRTH` compares against `FUNCTION CURRENT-DATE` (`:341`); each edit leaves its paragraph with `GO TO` under a comment that calls it an intentional deviation from structured programming (`:41`). The fields the paragraphs work on are declared by `CPY-CSUTLDWY`. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl:4232`). Length: 0 (procedure text only)."
+          "notes": "No 01-levels, no fields. Used by: `PGM-COACTUPC`. Length: 0. Seven date-editing paragraphs that call the date utility (`app/cpy/CSUTLDPY.cpy`; evidence `EV-01-033`)"
         },
         {
           "name": "`CPY-CSUTLDWY` — `CSUTLDWY`",
           "kind": "Working storage for the date-editing paragraphs",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Seven level-10 areas with no 01-level, copied into a program's working storage (`app/cpy/CSUTLDWY.cpy:4`): `WS-EDIT-DATE-CCYYMMDD` (century `PIC X(2)`, year `PIC X(2)`, month and day `PIC X(2)` each, with numeric REDEFINES and 88-level checks for century 20/19, month 1-12 and day ranges); `WS-EDIT-DATE-CCYYMMDD-N` REDEFINES PIC 9(8); `WS-EDIT-DATE-BINARY` PIC S9(9) BINARY; `WS-CURRENT-DATE` with a `PIC X(8)` date, its numeric REDEFINES and a binary form; `WS-EDIT-DATE-FLGS` with `WS-EDIT-YEAR-FLG`, `WS-EDIT-MONTH` and `WS-EDIT-DAY` PIC X(01) each and valid, not-ok and blank 88-level values; `WS-DATE-FORMAT` PIC X(08) VALUE 'YYYYMMDD'; and `WS-DATE-VALIDATION-RESULT`, the severity, message number, result text, test date and mask the caller reads back. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl:166`). Length: 115 across the seven areas."
+          "notes": "No 01-levels, 16 fields. Used by: `PGM-COACTUPC`. Length: 115. Seven level-10 areas a program copies into its storage (`app/cpy/CSUTLDWY.cpy`; evidence `EV-01-034`)"
         },
         {
           "name": "`CPY-CVCRD01Y` — `CVCRD01Y`",
           "kind": "Commarea work area (AID key, next program, ids and messages)",
           "owner": "CardDemo (in-house)",
           "used_by": "5 programs",
-          "notes": "`01 CC-WORK-AREAS` (`app/cpy/CVCRD01Y.cpy:1`, in fixed format with sequence numbers in columns 1-6): `CCARD-AID` PIC X(5) with 88-level values for ENTER, CLEAR, PA1, PA2 and PF1 to PF12; `CCARD-NEXT-PROG` PIC X(8), `CCARD-NEXT-MAPSET` and `CCARD-NEXT-MAP` PIC X(7) each; `CCARD-ERROR-MSG` and `CCARD-RETURN-MSG` PIC X(75) each, the latter with an 88-level value of LOW-VALUES meaning 'no message'; and the three identifiers `CC-ACCT-ID` PIC X(11), `CC-CARD-NUM` PIC X(16) and `CC-CUST-ID` PIC X(09), each with a numeric REDEFINES. Three further fields are commented out in the member — `CCARD-LAST-PROG`, `CCARD-RETURN-TO-PROG` and `CCARD-FUNCTION` with its two 88-level values — so the layout has drifted from the one the early screens were written against. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC` (`app/cbl/COACTUPC.cbl:597`). Length: 213."
+          "notes": "1 01-level, 12 fields. Used by: 5 programs. Length: 213. Fixed format, with three fields commented out (`app/cpy/CVCRD01Y.cpy`; evidence `EV-01-035`)"
         },
         {
           "name": "`CPY-CVTRA07Y` — `CVTRA07Y`",
           "kind": "Report structure for the statement",
           "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Seven 01-levels: `REPORT-NAME-HEADER` (`app/cpy/CVTRA07Y.cpy:4`) with `REPT-SHORT-NAME` PIC X(38), `REPT-LONG-NAME` PIC X(41), `REPT-DATE-HEADER` PIC X(12), `REPT-START-DATE` and `REPT-END-DATE` PIC X(10) and a `FILLER` PIC X(04) ' to '; `TRANSACTION-DETAIL-REPORT` (`:15`) with `TRAN-REPORT-TRANS-ID` PIC X(16), `TRAN-REPORT-ACCOUNT-ID` PIC X(11), `TRAN-REPORT-TYPE-CD` PIC X(02), `TRAN-REPORT-TYPE-DESC` PIC X(15), `TRAN-REPORT-CAT-CD` PIC 9(04), `TRAN-REPORT-CAT-DESC` PIC X(29), `TRAN-REPORT-SOURCE` PIC X(10), `TRAN-REPORT-AMT` PIC -ZZZ,ZZZ,ZZZ.ZZ and the `FILLER` separators between them; `TRANSACTION-HEADER-1` (`:33`) with seven `FILLER` items PIC X(17), X(12), X(19), X(35), X(14), X(01) (a one-byte spacer between the 'Tran Source' heading and the amount heading) and X(16); `TRANSACTION-HEADER-2` (`:48`) PIC X(133) VALUE ALL '-'; and the three total lines `REPORT-PAGE-TOTALS`, `REPORT-ACCOUNT-TOTALS` and `REPORT-GRAND-TOTALS` (`:50`, `:56`, `:62`), each a heading, a dotted filler and a total PIC +ZZZ,ZZZ,ZZZ.ZZ. Used by: `PGM-CBTRN03C` (`app/cbl/CBTRN03C.cbl:113`). Length: 812 across the seven 01-levels (115, 114, 114, 133, 112, 112, 112)."
+          "notes": "7 01-levels, 17 fields. Used by: `PGM-CBTRN03C`. Length: 812. The printed statement's layout, which a target must reproduce (`app/cpy/CVTRA07Y.cpy`; evidence `EV-01-036`)"
         },
         {
           "name": "`CPY-UNUSED1Y` — `UNUSED1Y`",
           "kind": "Unused member (a second copy of the security user record)",
           "owner": "CardDemo (in-house)",
           "used_by": "0 programs",
-          "notes": "`01 UNUSED-DATA` (`app/cpy/UNUSED1Y.cpy:1`) declares `UNUSED-ID` PIC X(08), `UNUSED-FNAME` and `UNUSED-LNAME` PIC X(20) each, `UNUSED-PWD` PIC X(08), `UNUSED-TYPE` PIC X(01) and `UNUSED-FILLER` PIC X(23) — **the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy`, field for field, under different names** (`app/cpy/CSUSR01Y.cpy:17`). Whether it is a discarded variant or a member kept for a compile that no longer exists is not established by the checkout. Used by: none (no `COPY` statement in `app/cbl` names it). Length: 80."
+          "notes": "1 01-level, 6 fields. Used by: none. Length: 80. It repeats the eighty-byte security record and no program copies it (`app/cpy/UNUSED1Y.cpy`; evidence `EV-01-037`, `OG-03`)"
         },
         {
           "name": "`CPY-COACTUP` — `COACTUP.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COACTUP.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COACTUP` map in `app/bms/COACTUP.bms`: input view `CACTUPAI` and output view `CACTUPAO REDEFINES CACTUPAI`, both 1095 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `ACSTTUSI`/`ACSTTUSO` PIC X(1), `OPNYEARI`/`OPNYEARO` PIC X(4), `OPNMONI`/`OPNMONO` PIC X(2), `OPNDAYI`/`OPNDAYO` PIC X(2), `ACRDLIMI`/`ACRDLIMO` PIC X(15), `EXPYEARI`/`EXPYEARO` PIC X(4), `EXPMONI`/`EXPMONO` PIC X(2), `EXPDAYI`/`EXPDAYO` PIC X(2), `ACSHLIMI`/`ACSHLIMO` PIC X(15), `RISYEARI`/`RISYEARO` PIC X(4), `RISMONI`/`RISMONO` PIC X(2), `RISDAYI`/`RISDAYO` PIC X(2), `ACURBALI`/`ACURBALO` PIC X(15), `ACRCYCRI`/`ACRCYCRO` PIC X(15), `AADDGRPI`/`AADDGRPO` PIC X(10), `ACRCYDBI`/`ACRCYDBO` PIC X(15), `ACSTNUMI`/`ACSTNUMO` PIC X(9), `ACTSSN1I`/`ACTSSN1O` PIC X(3), `ACTSSN2I`/`ACTSSN2O` PIC X(2), `ACTSSN3I`/`ACTSSN3O` PIC X(4), `DOBYEARI`/`DOBYEARO` PIC X(4), `DOBMONI`/`DOBMONO` PIC X(2), `DOBDAYI`/`DOBDAYO` PIC X(2), `ACSTFCOI`/`ACSTFCOO` PIC X(3), `ACSFNAMI`/`ACSFNAMO` PIC X(25), `ACSMNAMI`/`ACSMNAMO` PIC X(25), `ACSLNAMI`/`ACSLNAMO` PIC X(25), `ACSADL1I`/`ACSADL1O` PIC X(50), `ACSSTTEI`/`ACSSTTEO` PIC X(2), `ACSADL2I`/`ACSADL2O` PIC X(50), `ACSZIPCI`/`ACSZIPCO` PIC X(5), `ACSCITYI`/`ACSCITYO` PIC X(50), `ACSCTRYI`/`ACSCTRYO` PIC X(3), `ACSPH1AI`/`ACSPH1AO` PIC X(3), `ACSPH1BI`/`ACSPH1BO` PIC X(3), `ACSPH1CI`/`ACSPH1CO` PIC X(4), `ACSGOVTI`/`ACSGOVTO` PIC X(20), `ACSPH2AI`/`ACSPH2AO` PIC X(3), `ACSPH2BI`/`ACSPH2BO` PIC X(3), `ACSPH2CI`/`ACSPH2CO` PIC X(4), `ACSEFTCI`/`ACSEFTCO` PIC X(10), `ACSPFLGI`/`ACSPFLGO` PIC X(1), `INFOMSGI`/`INFOMSGO` PIC X(45), `ERRMSGI`/`ERRMSGO` PIC X(78), `FKEYSI`/`FKEYSO` PIC X(21), `FKEY05I`/`FKEY05O` PIC X(7), `FKEY12I`/`FKEY12O` PIC X(10). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 54 x 7 + 705 = **1095**` bytes. The 54 named `DFHMDF` fields in `app/bms/COACTUP.bms` carry the same 705 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COACTUPC` (`app/cbl/COACTUPC.cbl:623`). Length: 1095."
+          "notes": "2 01-levels, 54 fields. Used by: `PGM-COACTUPC`. Length: 1095. The `COACTUP` screen's input and output views, which a target must reproduce (`app/cpy-bms/COACTUP.CPY`; evidence `EV-01-038`)"
         },
         {
           "name": "`CPY-COACTVW` — `COACTVW.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COACTVW.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COACTVW` map in `app/bms/COACTVW.bms`: input view `CACTVWAI` and output view `CACTVWAO REDEFINES CACTVWAI`, both 955 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI` PIC 99999999999 / `ACCTSIDO` PIC X(11), `ACSTTUSI`/`ACSTTUSO` PIC X(1), `ADTOPENI`/`ADTOPENO` PIC X(10), `ACRDLIMI` PIC X(15) / `ACRDLIMO` PIC +ZZZ,ZZZ,ZZZ.99, `AEXPDTI`/`AEXPDTO` PIC X(10), `ACSHLIMI` PIC X(15) / `ACSHLIMO` PIC +ZZZ,ZZZ,ZZZ.99, `AREISDTI`/`AREISDTO` PIC X(10), `ACURBALI` PIC X(15) / `ACURBALO` PIC +ZZZ,ZZZ,ZZZ.99, `ACRCYCRI` PIC X(15) / `ACRCYCRO` PIC +ZZZ,ZZZ,ZZZ.99, `AADDGRPI`/`AADDGRPO` PIC X(10), `ACRCYDBI` PIC X(15) / `ACRCYDBO` PIC +ZZZ,ZZZ,ZZZ.99, `ACSTNUMI`/`ACSTNUMO` PIC X(9), `ACSTSSNI`/`ACSTSSNO` PIC X(12), `ACSTDOBI`/`ACSTDOBO` PIC X(10), `ACSTFCOI`/`ACSTFCOO` PIC X(3), `ACSFNAMI`/`ACSFNAMO` PIC X(25), `ACSMNAMI`/`ACSMNAMO` PIC X(25), `ACSLNAMI`/`ACSLNAMO` PIC X(25), `ACSADL1I`/`ACSADL1O` PIC X(50), `ACSSTTEI`/`ACSSTTEO` PIC X(2), `ACSADL2I`/`ACSADL2O` PIC X(50), `ACSZIPCI`/`ACSZIPCO` PIC X(5), `ACSCITYI`/`ACSCITYO` PIC X(50), `ACSCTRYI`/`ACSCTRYO` PIC X(3), `ACSPHN1I`/`ACSPHN1O` PIC X(13), `ACSGOVTI`/`ACSGOVTO` PIC X(20), `ACSPHN2I`/`ACSPHN2O` PIC X(13), `ACSEFTCI`/`ACSEFTCO` PIC X(10), `ACSPFLGI`/`ACSPFLGO` PIC X(1), `INFOMSGI`/`INFOMSGO` PIC X(45), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 37 x 7 + 684 = **955**` bytes. The 37 named `DFHMDF` fields in `app/bms/COACTVW.bms` carry the same 684 data bytes in total, which is how this layout and its map source were reconciled. The output view names the same fields with an `O` suffix and edits the six numeric ones — `ACCTSIDO` PIC X(11) and `ACRDLIMO`, `ACSHLIMO`, `ACURBALO`, `ACRCYCRO` and `ACRCYDBO` each PIC +ZZZ,ZZZ,ZZZ.99 — every edited picture occupying the same bytes as the input picture it replaces (`app/cpy-bms/COACTVW.CPY:284`, `:302`, `:314`, `:326`, `:332`, `:344`), so both views are the same length. Used by: `PGM-COACTVWC` (`app/cbl/COACTVWC.cbl:229`). Length: 955."
+          "notes": "2 01-levels, 37 fields. Used by: `PGM-COACTVWC`. Length: 955. The `COACTVW` screen's input and output views, which a target must reproduce (`app/cpy-bms/COACTVW.CPY`; evidence `EV-01-039`)"
         },
         {
           "name": "`CPY-COADM01` — `COADM01.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COADM01.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COADM01` map in `app/bms/COADM01.bms`: input view `COADM1AI` and output view `COADM1AO REDEFINES COADM1AI`, both 820 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `OPTN001I`/`OPTN001O` PIC X(40), `OPTN002I`/`OPTN002O` PIC X(40), `OPTN003I`/`OPTN003O` PIC X(40), `OPTN004I`/`OPTN004O` PIC X(40), `OPTN005I`/`OPTN005O` PIC X(40), `OPTN006I`/`OPTN006O` PIC X(40), `OPTN007I`/`OPTN007O` PIC X(40), `OPTN008I`/`OPTN008O` PIC X(40), `OPTN009I`/`OPTN009O` PIC X(40), `OPTN010I`/`OPTN010O` PIC X(40), `OPTN011I`/`OPTN011O` PIC X(40), `OPTN012I`/`OPTN012O` PIC X(40), `OPTIONI`/`OPTIONO` PIC X(2), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 20 x 7 + 668 = **820**` bytes. The 20 named `DFHMDF` fields in `app/bms/COADM01.bms` carry the same 668 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COADM01C` (`app/cbl/COADM01C.cbl:53`). Length: 820."
+          "notes": "2 01-levels, 20 fields. Used by: `PGM-COADM01C`. Length: 820. The `COADM01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COADM01.CPY`; evidence `EV-01-040`)"
         },
         {
           "name": "`CPY-COBIL00` — `COBIL00.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COBIL00.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COBIL00` map in `app/bms/COBIL00.bms`: input view `COBIL0AI` and output view `COBIL0AO REDEFINES COBIL0AI`, both 294 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACTIDINI`/`ACTIDINO` PIC X(11), `CURBALI`/`CURBALO` PIC X(14), `CONFIRMI`/`CONFIRMO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 10 x 7 + 212 = **294**` bytes. The 10 named `DFHMDF` fields in `app/bms/COBIL00.bms` carry the same 212 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COBIL00C` (`app/cbl/COBIL00C.cbl:74`). Length: 294."
+          "notes": "2 01-levels, 10 fields. Used by: `PGM-COBIL00C`. Length: 294. The `COBIL00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COBIL00.CPY`; evidence `EV-01-041`)"
         },
         {
           "name": "`CPY-COCRDLI` — `COCRDLI.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COCRDLI.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COCRDLI` map in `app/bms/COCRDLI.bms`: input view `CCRDLIAI` and output view `CCRDLIAO REDEFINES CCRDLIAI`, both 797 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `PAGENOI`/`PAGENOO` PIC X(3), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `CARDSIDI`/`CARDSIDO` PIC X(16), `CRDSEL1I`/`CRDSEL1O` PIC X(1), `ACCTNO1I`/`ACCTNO1O` PIC X(11), `CRDNUM1I`/`CRDNUM1O` PIC X(16), `CRDSTS1I`/`CRDSTS1O` PIC X(1), `CRDSEL2I`/`CRDSEL2O` PIC X(1), `CRDSTP2I`/`CRDSTP2O` PIC X(1), `ACCTNO2I`/`ACCTNO2O` PIC X(11), `CRDNUM2I`/`CRDNUM2O` PIC X(16), `CRDSTS2I`/`CRDSTS2O` PIC X(1), `CRDSEL3I`/`CRDSEL3O` PIC X(1), `CRDSTP3I`/`CRDSTP3O` PIC X(1), `ACCTNO3I`/`ACCTNO3O` PIC X(11), `CRDNUM3I`/`CRDNUM3O` PIC X(16), `CRDSTS3I`/`CRDSTS3O` PIC X(1), `CRDSEL4I`/`CRDSEL4O` PIC X(1), `CRDSTP4I`/`CRDSTP4O` PIC X(1), `ACCTNO4I`/`ACCTNO4O` PIC X(11), `CRDNUM4I`/`CRDNUM4O` PIC X(16), `CRDSTS4I`/`CRDSTS4O` PIC X(1), `CRDSEL5I`/`CRDSEL5O` PIC X(1), `CRDSTP5I`/`CRDSTP5O` PIC X(1), `ACCTNO5I`/`ACCTNO5O` PIC X(11), `CRDNUM5I`/`CRDNUM5O` PIC X(16), `CRDSTS5I`/`CRDSTS5O` PIC X(1), `CRDSEL6I`/`CRDSEL6O` PIC X(1), `CRDSTP6I`/`CRDSTP6O` PIC X(1), `ACCTNO6I`/`ACCTNO6O` PIC X(11), `CRDNUM6I`/`CRDNUM6O` PIC X(16), `CRDSTS6I`/`CRDSTS6O` PIC X(1), `CRDSEL7I`/`CRDSEL7O` PIC X(1), `CRDSTP7I`/`CRDSTP7O` PIC X(1), `ACCTNO7I`/`ACCTNO7O` PIC X(11), `CRDNUM7I`/`CRDNUM7O` PIC X(16), `CRDSTS7I`/`CRDSTS7O` PIC X(1), `INFOMSGI`/`INFOMSGO` PIC X(45), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 45 x 7 + 470 = **797**` bytes. The 45 named `DFHMDF` fields in `app/bms/COCRDLI.bms` carry the same 470 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COCRDLIC` (`app/cbl/COCRDLIC.cbl:276`). Length: 797."
+          "notes": "2 01-levels, 45 fields. Used by: `PGM-COCRDLIC`. Length: 797. The `COCRDLI` screen's input and output views, which a target must reproduce (`app/cpy-bms/COCRDLI.CPY`; evidence `EV-01-042`)"
         },
         {
           "name": "`CPY-COCRDSL` — `COCRDSL.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COCRDSL.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COCRDSL` map in `app/bms/COCRDSL.bms`: input view `CCRDSLAI` and output view `CCRDSLAO REDEFINES CCRDSLAI`, both 504 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `CARDSIDI`/`CARDSIDO` PIC X(16), `CRDNAMEI`/`CRDNAMEO` PIC X(50), `CRDSTCDI`/`CRDSTCDO` PIC X(1), `EXPMONI`/`EXPMONO` PIC X(2), `EXPYEARI`/`EXPYEARO` PIC X(4), `INFOMSGI`/`INFOMSGO` PIC X(40), `ERRMSGI`/`ERRMSGO` PIC X(80), `FKEYSI`/`FKEYSO` PIC X(75). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 15 x 7 + 387 = **504**` bytes. The 15 named `DFHMDF` fields in `app/bms/COCRDSL.bms` carry the same 387 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COCRDSLC` (`app/cbl/COCRDSLC.cbl:215`). Length: 504."
+          "notes": "2 01-levels, 15 fields. Used by: `PGM-COCRDSLC`. Length: 504. The `COCRDSL` screen's input and output views, which a target must reproduce (`app/cpy-bms/COCRDSL.CPY`; evidence `EV-01-043`)"
         },
         {
           "name": "`CPY-COCRDUP` — `COCRDUP.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COCRDUP.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COCRDUP` map in `app/bms/COCRDUP.bms`: input view `CCRDUPAI` and output view `CCRDUPAO REDEFINES CCRDUPAI`, both 484 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACCTSIDI`/`ACCTSIDO` PIC X(11), `CARDSIDI`/`CARDSIDO` PIC X(16), `CRDNAMEI`/`CRDNAMEO` PIC X(50), `CRDSTCDI`/`CRDSTCDO` PIC X(1), `EXPMONI`/`EXPMONO` PIC X(2), `EXPYEARI`/`EXPYEARO` PIC X(4), `EXPDAYI`/`EXPDAYO` PIC X(2), `INFOMSGI`/`INFOMSGO` PIC X(40), `ERRMSGI`/`ERRMSGO` PIC X(80), `FKEYSI`/`FKEYSO` PIC X(21), `FKEYSCI`/`FKEYSCO` PIC X(18). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 17 x 7 + 353 = **484**` bytes. The 17 named `DFHMDF` fields in `app/bms/COCRDUP.bms` carry the same 353 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COCRDUPC` (`app/cbl/COCRDUPC.cbl:334`). Length: 484."
+          "notes": "2 01-levels, 17 fields. Used by: `PGM-COCRDUPC`. Length: 484. The `COCRDUP` screen's input and output views, which a target must reproduce (`app/cpy-bms/COCRDUP.CPY`; evidence `EV-01-044`)"
         },
         {
           "name": "`CPY-COMEN01` — `COMEN01.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COMEN01.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COMEN01` map in `app/bms/COMEN01.bms`: input view `COMEN1AI` and output view `COMEN1AO REDEFINES COMEN1AI`, both 820 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `OPTN001I`/`OPTN001O` PIC X(40), `OPTN002I`/`OPTN002O` PIC X(40), `OPTN003I`/`OPTN003O` PIC X(40), `OPTN004I`/`OPTN004O` PIC X(40), `OPTN005I`/`OPTN005O` PIC X(40), `OPTN006I`/`OPTN006O` PIC X(40), `OPTN007I`/`OPTN007O` PIC X(40), `OPTN008I`/`OPTN008O` PIC X(40), `OPTN009I`/`OPTN009O` PIC X(40), `OPTN010I`/`OPTN010O` PIC X(40), `OPTN011I`/`OPTN011O` PIC X(40), `OPTN012I`/`OPTN012O` PIC X(40), `OPTIONI`/`OPTIONO` PIC X(2), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 20 x 7 + 668 = **820**` bytes. The 20 named `DFHMDF` fields in `app/bms/COMEN01.bms` carry the same 668 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COMEN01C` (`app/cbl/COMEN01C.cbl:53`). Length: 820."
+          "notes": "2 01-levels, 20 fields. Used by: `PGM-COMEN01C`. Length: 820. The `COMEN01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COMEN01.CPY`; evidence `EV-01-045`)"
         },
         {
           "name": "`CPY-CORPT00` — `CORPT00.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/CORPT00.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `CORPT00` map in `app/bms/CORPT00.bms`: input view `CORPT0AI` and output view `CORPT0AO REDEFINES CORPT0AI`, both 337 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `MONTHLYI`/`MONTHLYO` PIC X(1), `YEARLYI`/`YEARLYO` PIC X(1), `CUSTOMI`/`CUSTOMO` PIC X(1), `SDTMMI`/`SDTMMO` PIC X(2), `SDTDDI`/`SDTDDO` PIC X(2), `SDTYYYYI`/`SDTYYYYO` PIC X(4), `EDTMMI`/`EDTMMO` PIC X(2), `EDTDDI`/`EDTDDO` PIC X(2), `EDTYYYYI`/`EDTYYYYO` PIC X(4), `CONFIRMI`/`CONFIRMO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 17 x 7 + 206 = **337**` bytes. The 17 named `DFHMDF` fields in `app/bms/CORPT00.bms` carry the same 206 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-CORPT00C` (`app/cbl/CORPT00C.cbl:140`). Length: 337."
+          "notes": "2 01-levels, 17 fields. Used by: `PGM-CORPT00C`. Length: 337. The `CORPT00` screen's input and output views, which a target must reproduce (`app/cpy-bms/CORPT00.CPY`; evidence `EV-01-046`)"
         },
         {
           "name": "`CPY-COSGN00` — `COSGN00.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COSGN00.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COSGN00` map in `app/bms/COSGN00.bms`: input view `COSGN0AI` and output view `COSGN0AO REDEFINES COSGN0AI`, both 308 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(9), `APPLIDI`/`APPLIDO` PIC X(8), `SYSIDI`/`SYSIDO` PIC X(8), `USERIDI`/`USERIDO` PIC X(8), `PASSWDI`/`PASSWDO` PIC X(8), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 11 x 7 + 219 = **308**` bytes. The 11 named `DFHMDF` fields in `app/bms/COSGN00.bms` carry the same 219 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COSGN00C` (`app/cbl/COSGN00C.cbl:50`). Length: 308."
+          "notes": "2 01-levels, 11 fields. Used by: `PGM-COSGN00C`. Length: 308. The `COSGN00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COSGN00.CPY`; evidence `EV-01-047`)"
         },
         {
           "name": "`CPY-COTRN00` — `COTRN00.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COTRN00.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COTRN00` map in `app/bms/COTRN00.bms`: input view `COTRN0AI` and output view `COTRN0AO REDEFINES COTRN0AI`, both 1265 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `PAGENUMI`/`PAGENUMO` PIC X(8), `TRNIDINI`/`TRNIDINO` PIC X(16), `SEL0001I`/`SEL0001O` PIC X(1), `TRNID01I`/`TRNID01O` PIC X(16), `TDATE01I`/`TDATE01O` PIC X(8), `TDESC01I`/`TDESC01O` PIC X(26), `TAMT001I`/`TAMT001O` PIC X(12), `SEL0002I`/`SEL0002O` PIC X(1), `TRNID02I`/`TRNID02O` PIC X(16), `TDATE02I`/`TDATE02O` PIC X(8), `TDESC02I`/`TDESC02O` PIC X(26), `TAMT002I`/`TAMT002O` PIC X(12), `SEL0003I`/`SEL0003O` PIC X(1), `TRNID03I`/`TRNID03O` PIC X(16), `TDATE03I`/`TDATE03O` PIC X(8), `TDESC03I`/`TDESC03O` PIC X(26), `TAMT003I`/`TAMT003O` PIC X(12), `SEL0004I`/`SEL0004O` PIC X(1), `TRNID04I`/`TRNID04O` PIC X(16), `TDATE04I`/`TDATE04O` PIC X(8), `TDESC04I`/`TDESC04O` PIC X(26), `TAMT004I`/`TAMT004O` PIC X(12), `SEL0005I`/`SEL0005O` PIC X(1), `TRNID05I`/`TRNID05O` PIC X(16), `TDATE05I`/`TDATE05O` PIC X(8), `TDESC05I`/`TDESC05O` PIC X(26), `TAMT005I`/`TAMT005O` PIC X(12), `SEL0006I`/`SEL0006O` PIC X(1), `TRNID06I`/`TRNID06O` PIC X(16), `TDATE06I`/`TDATE06O` PIC X(8), `TDESC06I`/`TDESC06O` PIC X(26), `TAMT006I`/`TAMT006O` PIC X(12), `SEL0007I`/`SEL0007O` PIC X(1), `TRNID07I`/`TRNID07O` PIC X(16), `TDATE07I`/`TDATE07O` PIC X(8), `TDESC07I`/`TDESC07O` PIC X(26), `TAMT007I`/`TAMT007O` PIC X(12), `SEL0008I`/`SEL0008O` PIC X(1), `TRNID08I`/`TRNID08O` PIC X(16), `TDATE08I`/`TDATE08O` PIC X(8), `TDESC08I`/`TDESC08O` PIC X(26), `TAMT008I`/`TAMT008O` PIC X(12), `SEL0009I`/`SEL0009O` PIC X(1), `TRNID09I`/`TRNID09O` PIC X(16), `TDATE09I`/`TDATE09O` PIC X(8), `TDESC09I`/`TDESC09O` PIC X(26), `TAMT009I`/`TAMT009O` PIC X(12), `SEL0010I`/`SEL0010O` PIC X(1), `TRNID10I`/`TRNID10O` PIC X(16), `TDATE10I`/`TDATE10O` PIC X(8), `TDESC10I`/`TDESC10O` PIC X(26), `TAMT010I`/`TAMT010O` PIC X(12), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 59 x 7 + 840 = **1265**` bytes. The 59 named `DFHMDF` fields in `app/bms/COTRN00.bms` carry the same 840 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COTRN00C` (`app/cbl/COTRN00C.cbl:72`). Length: 1265."
+          "notes": "2 01-levels, 59 fields. Used by: `PGM-COTRN00C`. Length: 1265. The `COTRN00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COTRN00.CPY`; evidence `EV-01-048`)"
         },
         {
           "name": "`CPY-COTRN01` — `COTRN01.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COTRN01.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COTRN01` map in `app/bms/COTRN01.bms`: input view `COTRN1AI` and output view `COTRN1AO REDEFINES COTRN1AI`, both 575 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `TRNIDINI`/`TRNIDINO` PIC X(16), `TRNIDI`/`TRNIDO` PIC X(16), `CARDNUMI`/`CARDNUMO` PIC X(16), `TTYPCDI`/`TTYPCDO` PIC X(2), `TCATCDI`/`TCATCDO` PIC X(4), `TRNSRCI`/`TRNSRCO` PIC X(10), `TDESCI`/`TDESCO` PIC X(60), `TRNAMTI`/`TRNAMTO` PIC X(12), `TORIGDTI`/`TORIGDTO` PIC X(10), `TPROCDTI`/`TPROCDTO` PIC X(10), `MIDI`/`MIDO` PIC X(9), `MNAMEI`/`MNAMEO` PIC X(30), `MCITYI`/`MCITYO` PIC X(25), `MZIPI`/`MZIPO` PIC X(10), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 21 x 7 + 416 = **575**` bytes. The 21 named `DFHMDF` fields in `app/bms/COTRN01.bms` carry the same 416 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COTRN01C` (`app/cbl/COTRN01C.cbl:63`). Length: 575."
+          "notes": "2 01-levels, 21 fields. Used by: `PGM-COTRN01C`. Length: 575. The `COTRN01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COTRN01.CPY`; evidence `EV-01-049`)"
         },
         {
           "name": "`CPY-COTRN02` — `COTRN02.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COTRN02.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COTRN02` map in `app/bms/COTRN02.bms`: input view `COTRN2AI` and output view `COTRN2AO REDEFINES COTRN2AI`, both 555 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `ACTIDINI`/`ACTIDINO` PIC X(11), `CARDNINI`/`CARDNINO` PIC X(16), `TTYPCDI`/`TTYPCDO` PIC X(2), `TCATCDI`/`TCATCDO` PIC X(4), `TRNSRCI`/`TRNSRCO` PIC X(10), `TDESCI`/`TDESCO` PIC X(60), `TRNAMTI`/`TRNAMTO` PIC X(12), `TORIGDTI`/`TORIGDTO` PIC X(10), `TPROCDTI`/`TPROCDTO` PIC X(10), `MIDI`/`MIDO` PIC X(9), `MNAMEI`/`MNAMEO` PIC X(30), `MCITYI`/`MCITYO` PIC X(25), `MZIPI`/`MZIPO` PIC X(10), `CONFIRMI`/`CONFIRMO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 21 x 7 + 396 = **555**` bytes. The 21 named `DFHMDF` fields in `app/bms/COTRN02.bms` carry the same 396 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COTRN02C` (`app/cbl/COTRN02C.cbl:82`). Length: 555."
+          "notes": "2 01-levels, 21 fields. Used by: `PGM-COTRN02C`. Length: 555. The `COTRN02` screen's input and output views, which a target must reproduce (`app/cpy-bms/COTRN02.CPY`; evidence `EV-01-050`)"
         },
         {
           "name": "`CPY-COUSR00` — `COUSR00.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COUSR00.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COUSR00` map in `app/bms/COUSR00.bms`: input view `COUSR0AI` and output view `COUSR0AO REDEFINES COUSR0AI`, both 1127 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `PAGENUMI`/`PAGENUMO` PIC X(8), `USRIDINI`/`USRIDINO` PIC X(8), `SEL0001I`/`SEL0001O` PIC X(1), `USRID01I`/`USRID01O` PIC X(8), `FNAME01I`/`FNAME01O` PIC X(20), `LNAME01I`/`LNAME01O` PIC X(20), `UTYPE01I`/`UTYPE01O` PIC X(1), `SEL0002I`/`SEL0002O` PIC X(1), `USRID02I`/`USRID02O` PIC X(8), `FNAME02I`/`FNAME02O` PIC X(20), `LNAME02I`/`LNAME02O` PIC X(20), `UTYPE02I`/`UTYPE02O` PIC X(1), `SEL0003I`/`SEL0003O` PIC X(1), `USRID03I`/`USRID03O` PIC X(8), `FNAME03I`/`FNAME03O` PIC X(20), `LNAME03I`/`LNAME03O` PIC X(20), `UTYPE03I`/`UTYPE03O` PIC X(1), `SEL0004I`/`SEL0004O` PIC X(1), `USRID04I`/`USRID04O` PIC X(8), `FNAME04I`/`FNAME04O` PIC X(20), `LNAME04I`/`LNAME04O` PIC X(20), `UTYPE04I`/`UTYPE04O` PIC X(1), `SEL0005I`/`SEL0005O` PIC X(1), `USRID05I`/`USRID05O` PIC X(8), `FNAME05I`/`FNAME05O` PIC X(20), `LNAME05I`/`LNAME05O` PIC X(20), `UTYPE05I`/`UTYPE05O` PIC X(1), `SEL0006I`/`SEL0006O` PIC X(1), `USRID06I`/`USRID06O` PIC X(8), `FNAME06I`/`FNAME06O` PIC X(20), `LNAME06I`/`LNAME06O` PIC X(20), `UTYPE06I`/`UTYPE06O` PIC X(1), `SEL0007I`/`SEL0007O` PIC X(1), `USRID07I`/`USRID07O` PIC X(8), `FNAME07I`/`FNAME07O` PIC X(20), `LNAME07I`/`LNAME07O` PIC X(20), `UTYPE07I`/`UTYPE07O` PIC X(1), `SEL0008I`/`SEL0008O` PIC X(1), `USRID08I`/`USRID08O` PIC X(8), `FNAME08I`/`FNAME08O` PIC X(20), `LNAME08I`/`LNAME08O` PIC X(20), `UTYPE08I`/`UTYPE08O` PIC X(1), `SEL0009I`/`SEL0009O` PIC X(1), `USRID09I`/`USRID09O` PIC X(8), `FNAME09I`/`FNAME09O` PIC X(20), `LNAME09I`/`LNAME09O` PIC X(20), `UTYPE09I`/`UTYPE09O` PIC X(1), `SEL0010I`/`SEL0010O` PIC X(1), `USRID10I`/`USRID10O` PIC X(8), `FNAME10I`/`FNAME10O` PIC X(20), `LNAME10I`/`LNAME10O` PIC X(20), `UTYPE10I`/`UTYPE10O` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 59 x 7 + 702 = **1127**` bytes. The 59 named `DFHMDF` fields in `app/bms/COUSR00.bms` carry the same 702 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COUSR00C` (`app/cbl/COUSR00C.cbl:76`). Length: 1127."
+          "notes": "2 01-levels, 59 fields. Used by: `PGM-COUSR00C`. Length: 1127. The `COUSR00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR00.CPY`; evidence `EV-01-051`)"
         },
         {
           "name": "`CPY-COUSR01` — `COUSR01.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COUSR01.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COUSR01` map in `app/bms/COUSR01.bms`: input view `COUSR1AI` and output view `COUSR1AO REDEFINES COUSR1AI`, both 339 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `FNAMEI`/`FNAMEO` PIC X(20), `LNAMEI`/`LNAMEO` PIC X(20), `USERIDI`/`USERIDO` PIC X(8), `PASSWDI`/`PASSWDO` PIC X(8), `USRTYPEI`/`USRTYPEO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 12 x 7 + 243 = **339**` bytes. The 12 named `DFHMDF` fields in `app/bms/COUSR01.bms` carry the same 243 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COUSR01C` (`app/cbl/COUSR01C.cbl:48`). Length: 339."
+          "notes": "2 01-levels, 12 fields. Used by: `PGM-COUSR01C`. Length: 339. The `COUSR01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR01.CPY`; evidence `EV-01-052`)"
         },
         {
           "name": "`CPY-COUSR02` — `COUSR02.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COUSR02.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COUSR02` map in `app/bms/COUSR02.bms`: input view `COUSR2AI` and output view `COUSR2AO REDEFINES COUSR2AI`, both 339 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `USRIDINI`/`USRIDINO` PIC X(8), `FNAMEI`/`FNAMEO` PIC X(20), `LNAMEI`/`LNAMEO` PIC X(20), `PASSWDI`/`PASSWDO` PIC X(8), `USRTYPEI`/`USRTYPEO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 12 x 7 + 243 = **339**` bytes. The 12 named `DFHMDF` fields in `app/bms/COUSR02.bms` carry the same 243 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COUSR02C` (`app/cbl/COUSR02C.cbl:60`). Length: 339."
+          "notes": "2 01-levels, 12 fields. Used by: `PGM-COUSR02C`. Length: 339. The `COUSR02` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR02.CPY`; evidence `EV-01-053`)"
         },
         {
           "name": "`CPY-COUSR03` — `COUSR03.CPY`",
           "kind": "Map layout",
-          "owner": "CardDemo (in-house, generated from `app/bms/COUSR03.bms` by `samples/proc/BUILDBMS.prc`)",
+          "owner": "CardDemo (in-house)",
           "used_by": "1 program",
-          "notes": "Generated symbolic map of the `COUSR03` map in `app/bms/COUSR03.bms`: input view `COUSR3AI` and output view `COUSR3AO REDEFINES COUSR3AI`, both 324 bytes. Data fields, input view name / output view name: `TRNNAMEI`/`TRNNAMEO` PIC X(4), `TITLE01I`/`TITLE01O` PIC X(40), `CURDATEI`/`CURDATEO` PIC X(8), `PGMNAMEI`/`PGMNAMEO` PIC X(8), `TITLE02I`/`TITLE02O` PIC X(40), `CURTIMEI`/`CURTIMEO` PIC X(8), `USRIDINI`/`USRIDINO` PIC X(8), `FNAMEI`/`FNAMEO` PIC X(20), `LNAMEI`/`LNAMEO` PIC X(20), `USRTYPEI`/`USRTYPEO` PIC X(1), `ERRMSGI`/`ERRMSGO` PIC X(78). Each field also carries generated bytes — `L` PIC S9(4) COMP, an `F` flag with its `A` attribute redefinition and `FILLER` X(4) in the input view; `C`, `P`, `H` and `V` attribute bytes with `FILLER` X(3) in the output view — so the view is `12 + 11 x 7 + 235 = **324**` bytes. The 11 named `DFHMDF` fields in `app/bms/COUSR03.bms` carry the same 235 data bytes in total, which is how this layout and its map source were reconciled. Used by: `PGM-COUSR03C` (`app/cbl/COUSR03C.cbl:60`). Length: 324."
+          "notes": "2 01-levels, 11 fields. Used by: `PGM-COUSR03C`. Length: 324. The `COUSR03` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR03.CPY`; evidence `EV-01-054`)"
         },
         {
-          "name": "`DFHAID` / `DFHBMSCA` (CICS-supplied, not in the checkout)",
+          "name": "`DFHAID` / `DFHBMSCA` (CICS-supplied)",
           "kind": "Vendor copybooks: attention-identifier and screen-attribute constants",
           "owner": "IBM (CICS)",
-          "used_by": "all 17 online programs, one `COPY` each (`app/cbl/COSGN00C.cbl:57`, `app/cbl/COSGN00C.cbl:58`)",
-          "notes": "Neither member is in the repository, and the online programs cannot be compiled without them: they supply the `EIBAID`/`DFHENTER`/`DFHPF*` constants and the `DFHRED`/`DFHGREEN`/`DFHNEUTRAL`-style attributes the code moves into screen fields. Their absence is also the proof that the online programs must be compiled with the CICS compiler dialect, because `SYSLIB` has to point at the CICS copy library (`samples/proc/BUILDONL.prc:44`). No `CPY-` identifier is given to them here: they are not units of this estate and do not enter the copybook count."
+          "used_by": "all 17 online programs, one `COPY` each (`app/cbl/COSGN00C.cbl`)",
+          "notes": "Neither member is in the estate, and no online program compiles without them: they supply the AID and attribute constants (`samples/proc/BUILDONL.prc`; evidence `EV-01-055`)"
         }
       ]
     }
