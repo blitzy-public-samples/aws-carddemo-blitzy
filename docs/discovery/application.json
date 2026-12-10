@@ -1,7 +1,7 @@
 {
   "name": "CardDemo -- Mainframe CardDemo Application",
   "code": "CardDemo",
-  "estate": "The sample mainframe estate the repository documents: a single z/OS environment in which CICS serves the online transactions and batch JCL reads and writes the VSAM clusters and fixed-width sequential data sets, all of it under the AWS.M2 high-level qualifier and all of its programs loaded from AWS.M2.CARDDEMO.LOADLIB. The checkout names no LPAR and documents no real customer estate, so none is claimed here.",
+  "estate": "A single sample z/OS environment: CICS serves the online transactions while batch jobs read and write the VSAM clusters and the fixed-width sequential data sets, all under the `AWS.M2` high-level qualifier with every program loaded from `AWS.M2.CARDDEMO.LOADLIB`.",
   "completed": "2026-12-08",
-  "scope": "Every surface this record covers: the high-level qualifier `AWS.M2`, with its `CARDDEMO.CBL`, `CARDDEMO.CPY`, `CARDDEMO.BMS`, `CARDDEMO.JCL` and `CARDDEMO.PROC` data sets and the VSAM and sequential data sets beneath it; the CICS group `CARDDEMO`, holding 18 transaction definitions, 17 mapsets, 18 program definitions and 8 file definitions; and the load library `AWS.M2.CARDDEMO.LOADLIB`, from which the online and batch programs are loaded. The checkout documents neither an LPAR name nor a CICS region name, so this record claims neither."
+  "scope": "The `AWS.M2` high-level qualifier with its five `CARDDEMO` source libraries and the VSAM and sequential data sets beneath it; the CICS group `CARDDEMO` with 18 transactions, 17 mapsets, 18 programs and 8 files; and the load library `AWS.M2.CARDDEMO.LOADLIB`. No LPAR or CICS region name is documented."
 }

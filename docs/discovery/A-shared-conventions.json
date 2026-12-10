@@ -719,7 +719,7 @@
         {
           "id_type": "`CPY-`",
           "defined_in": "[[ref|3|data_layouts|document 3]] for the twelve record layouts, inside the title of each `R-` layout key; [[ref|1|third_party_and_in_house_libraries|document 1]] for the sixteen non-record members and the seventeen map layouts",
-          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|9||9]], [[ref|OG||the register]]"
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|OG||the register]]"
         },
         {
           "id_type": "`JOB-`",
@@ -734,12 +734,12 @@
         {
           "id_type": "`MAP-`",
           "defined_in": "[[ref|5|workflows|document 5]], inside the item of the transaction that sends it",
-          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]], and [[ref|5||5]], which names every map identifier it defines in the item title of the transaction that sends it as well as in the band that defines it — no other document names a `MAP-` identifier, and this index names one only as the prefix's example in section 3"
+          "consumed_by": "[[ref|0||0]], [[ref|2||2]], [[ref|7||7]], [[ref|8||8]], and [[ref|5||5]], which names every map identifier it defines in the item title of the transaction that sends it as well as in the band that defines it — no other document names a `MAP-` identifier, and this index names one only as the prefix's example in section 3"
         },
         {
           "id_type": "`TBL-`",
           "defined_in": "[[ref|3|data_stores|document 3]], one row for each VSAM cluster and alternate-index path",
-          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]], [[ref|9||9]]"
+          "consumed_by": "[[ref|2||2]], [[ref|4||4]], [[ref|5||5]], [[ref|6||6]], [[ref|7||7]], [[ref|8||8]]"
         },
         {
           "id_type": "`FIL-`",

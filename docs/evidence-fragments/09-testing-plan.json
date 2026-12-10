@@ -1,0 +1,40 @@
+{
+  "entries": [
+    {
+      "id": "EV-09-001",
+      "source": "docs/discovery/04-batch-workflow-catalog.json",
+      "location": "sections.workflows.streams[] — the `JOB-` and `PGM-` rows",
+      "detail": "Batch programs exercised, with the job that runs each: `JOB-POSTTRAN` (`PGM-CBTRN02C`), `JOB-INTCALC` (`PGM-CBACT04C`), `JOB-CREASTMT` (`PGM-CBSTM03A` with `PGM-CBSTM03B`), `JOB-TRANREPT` (`PGM-CBTRN03C`), and the four listing jobs `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` behind `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C` and `PGM-CBCUS01C`. `PGM-CBTRN01C`, which no job runs, is characterised from a hand-built `DD` set so that it is not the one program with no record of its behaviour."
+    },
+    {
+      "id": "EV-09-002",
+      "source": "docs/discovery/04-batch-workflow-catalog.json",
+      "location": "sections.workflows.streams[] — the `BS-01` and `BS-02` rows",
+      "detail": "The nine `BS-02` load jobs: `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG` and `JOB-TRANTYPE`; plus `JOB-DUSRSECJ`, the security load of `BS-01`, which produces the ten user records the member carries in-stream."
+    },
+    {
+      "id": "EV-09-003",
+      "source": "docs/discovery/02-interface-integration-catalog.json",
+      "location": "sections.interface_register.table — the `IFC-01` to `IFC-22` rows",
+      "detail": "The loads behind `IFC-01` to `IFC-10`: `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DUSRSECJ` and `JOB-TRANFILE`; the posting read and its reject file, `IFC-11` and `IFC-12`, in `JOB-POSTTRAN`; the date-window parameter record `IFC-13` that `JOB-TRANREPT` reads, blocked against `OG-36`; the generation hand-offs `IFC-14` to `IFC-22` across `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-PRTCATBL` and `JOB-CREASTMT`; and the three definition jobs no run order schedules — `JOB-DEFCUST`, `JOB-REPTFILE` and `JOB-CBADMCDJ` — whose statements are checked for the idempotence a rerun needs."
+    },
+    {
+      "id": "EV-09-004",
+      "source": "docs/discovery/04-batch-workflow-catalog.json",
+      "location": "sections.workflows.streams[] — the `JOB-` rows of the setup and full batch orders",
+      "detail": "The setup order and the full batch order over these jobs: `JOB-DUSRSECJ`, `JOB-CLOSEFIL`, `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-OPENFIL`, `JOB-DEFGDGB`, `JOB-TRANBKP`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-COMBTRAN`, `JOB-CREASTMT` and `JOB-TRANIDX` — nineteen of the twenty-nine `JOB-` units of document 4."
+    },
+    {
+      "id": "EV-09-005",
+      "source": "docs/discovery/05-online-workflow-catalog.json",
+      "location": "sections.workflows.items[] — the `TXN-` and `MAP-` rows",
+      "detail": "The eighteen transactions with the map each binds: `TXN-CC00` (`MAP-COSGN00`), `TXN-CM00` (`MAP-COMEN01`), `TXN-CA00` (`MAP-COADM01`), `TXN-CAVW` (`MAP-COACTVW`), `TXN-CAUP` (`MAP-COACTUP`), `TXN-CCLI` (`MAP-COCRDLI`), `TXN-CCDL` (`MAP-COCRDSL`), `TXN-CCUP` (`MAP-COCRDUP`), `TXN-CT00` (`MAP-COTRN00`), `TXN-CT01` (`MAP-COTRN01`), `TXN-CT02` (`MAP-COTRN02`), `TXN-CR00` (`MAP-CORPT00`), `TXN-CB00` (`MAP-COBIL00`), `TXN-CU00` (`MAP-COUSR00`), `TXN-CU01` (`MAP-COUSR01`), `TXN-CU02` (`MAP-COUSR02`), `TXN-CU03` (`MAP-COUSR03`) and `TXN-CDV1`, which has no map of its own."
+    },
+    {
+      "id": "EV-09-006",
+      "source": "docs/discovery/05-online-workflow-catalog.json",
+      "location": "sections.workflows.items[] — the `TXN-CT02`, `TXN-CR00` and `TXN-CAUP` items' `Calls` and `Copybooks` rows",
+      "detail": "The three transactions that reach the shared date service `PGM-CSUTLDTC`, and the program each enters through: `TXN-CT02` through `PGM-COTRN02C`, which calls the service twice in `VALIDATE-INPUT-DATA-FIELDS` to validate the original and processed dates; `TXN-CR00` through `PGM-CORPT00C`, which calls it twice in `PROCESS-ENTER-KEY` to validate the start and end dates; and `TXN-CAUP` through `PGM-COACTUPC`, whose field validation runs the edit patterns of `CPY-CSLKPCDY` against the shared date edit routine `EDIT-DATE-LE` in `CPY-CSUTLDPY`."
+    }
+  ]
+}
