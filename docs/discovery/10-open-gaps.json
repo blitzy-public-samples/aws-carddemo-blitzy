@@ -4,7 +4,7 @@
     "**The register holds 47 gaps: 10 missing sources, 13 conflicts of evidence, 18 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.** Each entry gives the kind, the open question, what is established, what closes it, its impact and the documents and clusters affected.",
     "A decision-maker ranks by impact and reads the kind to see what settles each: `Missing source` needs a document, `Conflicting evidence` needs a ruling, `Needs confirmation` needs one more fact, and `Needs runtime evidence` needs a measurement. **No gap removes a unit from its inventory.**"
   ],
-  "role": "The one home of every open question about the application and the only place a gap is defined. **Each gap names its kind, its evidence, what would close it and its impact on modernization.**",
+  "role": "The one home of every open question about the application. **Every other document refers here and defines no gap of its own.**",
   "gaps": [
     {
       "id": "OG-01",
@@ -61,7 +61,7 @@
     {
       "id": "OG-04",
       "kind": "Missing source",
-      "gap": "**No security definition exists in the repository.** RACF is named among the technologies while no protection profile exists, so access control cannot be assessed.",
+      "gap": "**No security definition exists in the source.** RACF is named among the technologies while no protection profile exists, so access control cannot be assessed.",
       "known": "That sign-on security is the application's own user file deciding who signs on, and no program calls an external security manager. (`app/cpy/CSUSR01Y.cpy`, evidence `EV-10-004`)",
       "close": "The RACF class, group and profile definitions for the CICS region and the `AWS.M2.*` data sets, exported from the security database.",
       "documents": [
@@ -97,7 +97,7 @@
     {
       "id": "OG-06",
       "kind": "Conflicting evidence",
-      "gap": "**The group is defined twice.** `app/csd/CARDDEMO.CSD` holds the `DEFINE` statements and `app/jcl/CBADMCDJ.jcl` another copy inline, so the live attributes are unstated. (`app/csd/CARDDEMO.CSD`, `app/jcl/CBADMCDJ.jcl`, evidence `EV-10-006`)",
+      "gap": "**Two copies of the group leave live attributes unstated.** The resource-definition member and an administration job each hold `DEFINE` statements. (`app/csd/CARDDEMO.CSD`, `app/jcl/CBADMCDJ.jcl`, evidence `EV-10-006`)",
       "known": "That both are `CARDDEMO` group definitions of the same 18 transactions, 17 mapsets, 18 programs and 8 files, and the CSD is the fuller.",
       "close": "A `DFHCSDUP LIST GROUP(CARDDEMO)` output from the production region, showing the attributes actually installed.",
       "documents": [
@@ -175,7 +175,8 @@
       "close": "The `COPY` statement of the customer program in the source library, or a compiler listing showing which member expands.",
       "documents": [
         "1",
-        "3"
+        "3",
+        "8"
       ],
       "clusters": [
         "CLU-01",
@@ -237,7 +238,7 @@
     {
       "id": "OG-14",
       "kind": "Needs confirmation",
-      "gap": "**The category-balance record has no copybook.** Four fields and 38 bytes come from the sort cards while the output declares 40.",
+      "gap": "**The category-balance record has no copybook.** Four fields cover 38 of its 40 bytes, so the last two must be settled.",
       "known": "That the four fields' names, positions and formats are pinned by the sort's `OUTREC`, and their source fields match `R-CVTRA01Y`. (`app/jcl/PRTCATBL.jcl`, evidence `EV-10-014`)",
       "close": "A copybook for the 40-byte report record in `app/cpy`, or a printout of one generation of that data set.",
       "documents": [
@@ -284,7 +285,7 @@
     {
       "id": "OG-17",
       "kind": "Conflicting evidence",
-      "gap": "**Two fixtures disagree.** Cross-reference lines are 36 characters against a 50-byte record, and one master holds 51 rows, not 50. (`app/data/ASCII/cardxref.txt`, `app/data/ASCII/discgrp.txt`, evidence `EV-10-017`)",
+      "gap": "**Neither fixture proves the load's input.** Lines carry 36 characters against a 50-byte record, and one master holds 51 rows. (`app/data/ASCII/cardxref.txt`, `app/data/ASCII/discgrp.txt`, evidence `EV-10-017`)",
       "known": "That every fixture's width and line count is established, and that the extra disclosure-group row has a unique key.",
       "close": "The EBCDIC originals of the two fixtures, or the input the load jobs are given in their production environment.",
       "documents": [
@@ -302,7 +303,7 @@
     {
       "id": "OG-18",
       "kind": "Conflicting evidence",
-      "gap": "**One job's cluster is left unowned.** `DEFCUST.jcl` deletes an `AWS.CCDA` cluster and defines a different one under `AWS` with a ten-byte key. (`app/jcl/DEFCUST.jcl`, evidence `EV-10-018`)",
+      "gap": "**The new cluster has no owner.** `DEFCUST.jcl` deletes an `AWS.CCDA` cluster and builds another under `AWS` with a ten-byte key. (`app/jcl/DEFCUST.jcl`, evidence `EV-10-018`)",
       "known": "That the definition fixes a 500-byte record size, and that no job, program or file definition reads the cluster afterwards.",
       "close": "A catalog lookup of both qualifiers, showing which cluster exists and whether anything ever wrote it.",
       "documents": [
@@ -491,6 +492,7 @@
       "close": "Scheduler history or SMF records covering one month, showing which of the ten jobs were submitted.",
       "documents": [
         "0",
+        "2",
         "4",
         "9"
       ],
@@ -558,7 +560,7 @@
       "id": "OG-33",
       "kind": "Missing source",
       "gap": "**No estate dependency map exists.** Which application supplies the transaction file and where statements go cannot be stated, so every interface is marked new.",
-      "known": "That the repository evidences every crossing it holds: nine file feeds in, the statement and report files out, and the sessions. (`app/jcl/POSTTRAN.jcl`, evidence `EV-10-033`)",
+      "known": "That every crossing the application evidences is recorded: nine file feeds in, the statement and report files out, and the sessions. (`app/jcl/POSTTRAN.jcl`, evidence `EV-10-033`)",
       "close": "The estate's dependency map, or the interface register of the programme that owns it, naming the LPAR and the CICS region.",
       "documents": [
         "0",
@@ -592,7 +594,7 @@
     {
       "id": "OG-35",
       "kind": "Missing source",
-      "gap": "**Nothing in the repository writes the daily transaction file.** The posting job reads and posts it, so the producing system is external and unnamed.",
+      "gap": "**No source writes the daily transaction file.** The posting job reads and posts it, so the producing system is external and unnamed.",
       "known": "That its layout is `CPY-CVTRA06Y` at 350 bytes, and each record passes a card-reference read and an account read. (`app/jcl/POSTTRAN.jcl`, evidence `EV-10-035`)",
       "close": "The interface specification of the system that sends `AWS.M2.CARDDEMO.DALYTRAN.PS`, or a sample of that file from a production day.",
       "documents": [
@@ -614,6 +616,7 @@
       "documents": [
         "2",
         "4",
+        "7",
         "9"
       ],
       "clusters": [
@@ -736,9 +739,9 @@
     {
       "id": "OG-43",
       "kind": "Needs confirmation",
-      "gap": "**Map-layout facts sit in a notes column.** Document 1's library table has fixed columns, so a consumer expecting typed fields finds none.",
-      "known": "That each map layout's 01-levels, field names, pictures and buffer length are recorded, reconciled against the `DFHMDF` lengths. (`app/cpy-bms/COSGN00.CPY`, evidence `EV-10-043`)",
-      "close": "No source is missing: the confirmation needed is that a consumer reads the notes column for these facts.",
+      "gap": "**No record holds the symbolic map.** Whether the target needs the seventeen screen layouts as records is unconfirmed.",
+      "known": "That each map layout declares its 01-levels, field names and pictures, its buffer length exceeding the named fields. (`app/cpy-bms/COSGN00.CPY`, evidence `EV-10-043`)",
+      "close": "Confirmation of that need, from the target's record design.",
       "documents": [
         "1",
         "5"
@@ -751,9 +754,9 @@
     {
       "id": "OG-44",
       "kind": "Needs confirmation",
-      "gap": "**Job facts sit in a banded table block.** Document 4 carries each job's steps and allocations beneath a band, so a typed-column reader sees none.",
-      "known": "That 29 job rows and 10 program rows exist, each banded by its unit identifier with its steps, allocations and error behaviour. (`app/jcl/POSTTRAN.jcl`, evidence `EV-10-044`)",
-      "close": "No source is missing: the confirmation needed is that a consumer resolves each band to its job identifier and reads the rows beneath it.",
+      "gap": "**No schedule spans the 29 jobs.** Whether the target must model them as one schedule is unconfirmed.",
+      "known": "That 29 jobs carry their steps and allocations, and 10 batch programs their file bindings and error paths. (`app/jcl/POSTTRAN.jcl`, evidence `EV-10-044`)",
+      "close": "Confirmation of that need, from the target's scheduler design.",
       "documents": [
         "4",
         "7",
@@ -769,9 +772,9 @@
     {
       "id": "OG-45",
       "kind": "Needs confirmation",
-      "gap": "**No four-column map field table exists.** All four facts are present, but a four-column reader finds no such table.",
+      "gap": "**No record types the map fields.** Whether the target needs every field's length and attribute as data is unconfirmed.",
       "known": "That every field of all seventeen maps carries its length, its input-or-protected attribute and its declaring source line. (`app/bms/COSGN00.bms`, evidence `EV-10-045`)",
-      "close": "No source is missing: the confirmation needed is that a consumer parses the labelled parts of each field row.",
+      "close": "Confirmation of that need, from the target's screen field definitions.",
       "documents": [
         "5"
       ],

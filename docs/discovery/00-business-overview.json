@@ -32,9 +32,9 @@
       "list": [
         "**Two user types decide which menu opens.** An administrator reaches user administration and everyone else the main menu, so a replacement needs one rule, not a role model (`app/cbl/COSGN00C.cbl`).",
         "**Fourteen numbered options carry the business work**: ten on the main menu, four on administration, so a replacement must reproduce all fourteen (`app/cpy/COMEN02Y.cpy`, `app/cpy/COADM02Y.cpy`).",
-        "**The installed inventory holds one transaction the documented one lacks.** `TXN-CDV1` is enabled in the `CARDDEMO` group, so a scope drawn from the documentation misses it (`app/csd/CARDDEMO.CSD`; `OG-31`).",
+        "**The installed inventory holds one transaction the documented one lacks**: a developer transaction enabled in the `CARDDEMO` group that a scope drawn from the documentation misses (`app/csd/CARDDEMO.CSD`; `OG-31`).",
         "**The batch cycle is sequenced by hand**, so the migration must carry the order: two run orders in the installation guide are its only statement (`README.md`; `OG-01`).",
-        "**The batch window is two jobs, not a clock.** `JOB-CLOSEFIL` and `JOB-OPENFIL` bracket the cycle, so the two sides share one availability window (`app/jcl/CLOSEFIL.jcl`).",
+        "**The batch window is two jobs, not a clock.** The file-close and file-open jobs bracket the cycle, so the two sides share one availability window (`app/jcl/CLOSEFIL.jcl`).",
         "**Production volume, run time and processor cost are unmeasured**, so migration sizing rests on a single catalog snapshot rather than on production data (`OG-38`, `OG-39`, `OG-40`)."
       ]
     },
@@ -242,12 +242,12 @@
         },
         {
           "when": "**At the start of the cycle**",
-          "what_happens": "`JOB-CLOSEFIL` takes five files from the online region, the masters and reference files are refreshed, the transaction master created and the security file rebuilt (`README.md`).",
+          "what_happens": "The file-close job takes five files offline; later jobs refresh master and reference files, create the transaction master and rebuild the security file (`README.md`).",
           "business_purpose": "The batch side takes ownership of the data and starts from a known state."
         },
         {
           "when": "**Once the day's transactions have arrived**",
-          "what_happens": "`JOB-POSTTRAN` posts the day against the account, category-balance and cross-reference files and writes rejects to a generation (`app/jcl/POSTTRAN.jcl`).",
+          "what_happens": "The posting job checks the day's card numbers against the cross-reference file, updates the account and category balances and writes rejects to a generation (`app/jcl/POSTTRAN.jcl`).",
           "business_purpose": "The balance the customer is given includes today's spending."
         },
         {
@@ -257,7 +257,7 @@
         },
         {
           "when": "**At the end of the cycle**",
-          "what_happens": "`JOB-OPENFIL` reopens the five files to the online region (`app/jcl/OPENFIL.jcl`).",
+          "what_happens": "The file-open job reopens the five files to the online region (`app/jcl/OPENFIL.jcl`).",
           "business_purpose": "The online functions can be worked again."
         },
         {

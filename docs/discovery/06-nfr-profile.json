@@ -50,15 +50,15 @@
         {
           "id": "NFR-01",
           "requirement": "**The nightly cycle finishes, and the files are back with CICS, before the business day starts.**",
-          "today": "**Five of eight files leave the region for the whole window, and no start time, deadline or elapsed time is recorded** (`app/jcl/CLOSEFIL.jcl`; evidence `EV-06-004`).",
+          "today": "**Five of eight files leave the region for the whole window, and no start time, deadline or elapsed time is recorded** (`app/jcl/CLOSEFIL.jcl`; `OG-38`; evidence `EV-06-004`).",
           "the_new_system_must": "Run inside an agreed window with a measured duration and a stated margin, proven on a rehearsal that reproduces the current cycle's results.",
           "risk": "High"
         },
         {
           "id": "NFR-02",
           "requirement": "**Posting a day's transactions completes inside the window, however large the day is.**",
-          "today": "**Posting is one step over the whole daily file, and neither its size nor the step's time is recorded** (`app/jcl/POSTTRAN.jcl`; evidence `EV-06-005`).",
-          "the_new_system_must": "Produce the same per-record result at a measured throughput, with the window sized from a real peak day rather than a sample.",
+          "today": "**Posting is one step over the whole daily file, and neither its size nor the step's time is recorded** (`app/jcl/POSTTRAN.jcl`; `OG-38`; evidence `EV-06-005`).",
+          "the_new_system_must": "Produce the same per-record result at a throughput measured on the current system, with the window sized from a real peak day, not a sample.",
           "risk": "High"
         },
         {
@@ -78,11 +78,11 @@
       ]
     },
     "scalability": {
-      "text": "**Almost nothing runs in parallel today**: one string per CICS file, locking updates with no record-level sharing, whole-file batch steps, and fixed allocations on one volume. Capacity therefore grows by outage rather than by adding resource, so the target must add capacity without one (`app/csd/CARDDEMO.CSD`).",
+      "text": "**Almost nothing runs in parallel today**: one string per CICS file, locking updates with no record-level sharing, whole-file batch steps, and fixed allocations on one volume. Growing a store today means taking the system down to redefine it, so the target must add capacity without an outage (`app/csd/CARDDEMO.CSD`, `app/jcl/ACCTFILE.jcl`).",
       "growth_text": "**No growth rate can be stated**: the only figures are a point-in-time count of records and allocated space, registered store by store as corroboration in [[ref|3|data_stores|document 3]], so sizing starts from record ceilings and a measured production volume (`app/catlg/LISTCAT.txt`).",
       "growth_text_2": "**Every cluster was created with the same small ceiling** — one cylinder of primary space and five of secondary — and 14 of the 16 sequential allocations are in the cylinder form; CICS itself imposes no record limit on any file (`app/jcl/ACCTFILE.jcl`, `app/jcl/POSTTRAN.jcl`; evidence `EV-06-007`).",
       "processor_capacity_text": "**No processor figure is stated**: no MSU value, capacity report or capacity plan exists. The structural finding is what matters — one string per file and one job at a time mean added work becomes queueing before it becomes throughput (`app/csd/CARDDEMO.CSD`).",
-      "processor_capacity_text_2": "**The capacity statements the sources do make are about room, not rate**: a single LSR pool, two data buffers and one index buffer per file, no record limit, and one transaction class shared by every transaction, so no transaction is given priority (`app/csd/CARDDEMO.CSD`).",
+      "processor_capacity_text_2": "**The capacity statements the sources do make are about room, not rate**: every file is defined with the same fixed buffer settings, no definition limits records, and every transaction shares one class, so none is given priority (`app/csd/CARDDEMO.CSD`; evidence `EV-06-008`).",
       "scalability_requirements_table": [
         {
           "id": "NFR-05",
@@ -119,7 +119,7 @@
       "table": [
         {
           "id": "NFR-09",
-          "requirement": "**The stored record cannot be turned back into a password.**",
+          "requirement": "**A user's password cannot be recovered from what the application stores.**",
           "today": "**The stored bytes are the password**: an eight-character field compared with a plain `=` at sign-on, with no hash, salt or encryption (`app/cpy/CSUSR01Y.cpy`; evidence `EV-06-012`).",
           "the_new_system_must": "Store a verifier that cannot be reversed into the password, and never carry the password itself through an interface, a queue or a log.",
           "risk": "High"
@@ -135,7 +135,7 @@
           "id": "NFR-11",
           "requirement": "**No environment starts life with credentials that are already known.**",
           "today": "**Ten accounts share one eight-character password written into a job member**, which the documented batch order re-runs, restoring those credentials (`app/jcl/DUSRSECJ.jcl`; evidence `EV-06-014`).",
-          "the_new_system_must": "Provision accounts without a password in source control or in a job, force a change at first use, and audit the reset path.",
+          "the_new_system_must": "Provision accounts without a password in source control or a job, force a first-use change, and make the reset path an audited administrative action.",
           "risk": "High"
         },
         {
@@ -149,7 +149,7 @@
           "id": "NFR-13",
           "requirement": "**Card data cannot be read out of the data the application stores.**",
           "today": "**The card number and its verification value are stored as plain values**, with no encryption or token field in the record (`app/cpy/CVACT02Y.cpy`; evidence `EV-06-015`).",
-          "the_new_system_must": "Keep the card number and verification value out of the application's stores, or hold them in a vault reached by token, and state the boundary.",
+          "the_new_system_must": "Keep card numbers and verification values out of the stores or in a vault reached by token; state the boundary the data may not cross.",
           "risk": "High"
         },
         {
@@ -178,7 +178,7 @@
               "id": "NFR-16",
               "requirement": "**Running the posting twice does not apply a day's transactions twice.**",
               "today": "**Nothing marks a transaction as applied**, so a second run on the same input re-applies every amount to the balances (`app/cbl/CBTRN02C.cbl`; evidence `EV-06-018`).",
-              "the_new_system_must": "Make posting idempotent by a key it writes or a guard a second run can see, and prove it by running a day twice.",
+              "the_new_system_must": "Make posting idempotent by a recorded key or a guard a second run sees; prove it by running the same day twice and comparing balances.",
               "risk": "High"
             },
             {
@@ -204,7 +204,7 @@
               "id": "NFR-19",
               "requirement": "**A user working while the files are gone is told what happened.**",
               "today": "**A sign-on during the window fails with a generic message, and no source states how long the window lasts** (`app/cbl/COSGN00C.cbl`; `OG-41`; evidence `EV-06-021`).",
-              "the_new_system_must": "Define and publish the behaviour of each function during the window — refused, queued or served — and hold it in the target.",
+              "the_new_system_must": "Define and publish each function's behaviour during the window — refused with a stated message, queued or served — and hold it in the target.",
               "risk": "Medium"
             }
           ]
@@ -234,7 +234,7 @@
             {
               "id": "NFR-22",
               "requirement": "**The order the run book describes is enforced by the system, not by the person reading it.**",
-              "today": "**No scheduler, calendar or dependency exists**: order lives in a run book, and four `COND=` checks in two members enforce it (`README.md`, `app/jcl/CREASTMT.JCL`; evidence `EV-06-024`).",
+              "today": "**No scheduler definition, calendar, dependency or run book is documented**; only the two job-order tables state the order (`README.md`; `OG-01`; evidence `EV-06-024`).",
               "the_new_system_must": "Express the cycle as an explicit dependency graph with a calendar, failure propagation and a restart entry point, and treat the order as code.",
               "risk": "High"
             },
@@ -242,7 +242,7 @@
               "id": "NFR-23",
               "requirement": "**The interest accrual runs for the date the operator chooses.**",
               "today": "**The accrual date is a literal inside the member**, so another date means editing the job (`app/jcl/INTCALC.jcl`; evidence `EV-06-025`).",
-              "the_new_system_must": "Take the accrual date as a parameter rather than a literal in the member, reject an unusable date, and record the date used.",
+              "the_new_system_must": "Take the accrual date from the run rather than the member, reject a date it cannot use, and record which date each run accrued for.",
               "risk": "High"
             }
           ]

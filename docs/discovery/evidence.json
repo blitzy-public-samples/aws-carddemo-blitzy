@@ -845,7 +845,7 @@
       "detail": [
         "Written by `REPRO` and again by `JOB-TRANREPT` from the same source before reporting (app/proc/TRANREPT.prc lines 21-29).",
         "`JOB-COMBTRAN` and `JOB-TRANREPT` read generation `(0)` and `(+1)`.",
-        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 24-29); the catalog holds 76 generations, `G0001V00` to `G0076V00`, a disagreement the definition does not explain.",
+        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 24-29); the catalog holds 76 generations, `G0001V00` to `G0076V00`, a disagreement the definition does not explain (app/catlg/LISTCAT.txt).",
         "No program writes it: the whole write is an `IDCAMS` `REPRO`."
       ]
     },
@@ -857,7 +857,7 @@
         "The merge of the day's own transactions with the interest and fee transactions the batch invented.",
         "Loaded straight back into the transaction master by the `REPRO` step after the sort.",
         "The output is allocated `DCB=(*.SORTIN)` so it inherits the input's `LRECL` 350 (lines 33-37).",
-        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 54-58); 5 generations catalogued. No program writes it."
+        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 54-58); 5 generations catalogued (app/catlg/LISTCAT.txt). No program writes it."
       ]
     },
     {
@@ -867,7 +867,7 @@
       "detail": [
         "The sort selects `TRAN-PROC-DT` between the two parameter dates and sorts on `TRAN-CARD-NUM`.",
         "`PGM-CBTRN03C` reads generation `(+1)` of it as its `TRANFILE`.",
-        "Written `DCB=(*.SORTIN)` (lines 49-53); `LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 30-34); 30 generations catalogued, `G0001V00` to `G0030V00`.",
+        "Written `DCB=(*.SORTIN)` (lines 49-53); `LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 30-34); 30 generations catalogued, `G0001V00` to `G0030V00` (app/catlg/LISTCAT.txt).",
         "It is the report's own working file rather than a business record, but it is catalogued and holds a full copy of the reported transactions."
       ]
     },
@@ -1020,7 +1020,7 @@
       "location": "the `REPROC` step, lines 29-39",
       "detail": [
         "Taken immediately before the category balances are printed, so the printed report can be reproduced from a known copy rather than from a file posting may change while the report runs.",
-        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 42-46); 5 generations catalogued. No program writes it: the write is an `IDCAMS` `REPRO`."
+        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 42-46); 5 generations catalogued (app/catlg/LISTCAT.txt). No program writes it: the write is an `IDCAMS` `REPRO`."
       ]
     },
     {

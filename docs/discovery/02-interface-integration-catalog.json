@@ -2,7 +2,7 @@
   "informs": "Informs every decision about what crosses the application boundary: which files, generations, queues, screens and shared data sets a re-host or a rewrite must keep feeding, in which direction, and what the receiving side does with data it cannot use.",
   "intro": [
     "**Thirty crossings carry data, commands or screens between CardDemo and everything outside it**: twelve inbound, ten outbound and eight two-way. Each carries an `IFC-` identifier defined only in this catalog, so a re-host that keeps these rows keeps the boundary.",
-    "**Two questions face a team that replaces the application.** Which crossings must keep their exact artifact and timing, and who receives the rejects, the reports and the statements? The register fixes the first; each contract states what a receiver relies on and does with bad data. No recipient is named anywhere in the set (`OG-33`, `OG-34`)."
+    "**Two questions face a team that replaces the application.** Which crossings must keep their exact artifact and timing, and who receives the rejects, the reports and the statements? The register fixes the first; each contract states what a receiver relies on and does with bad data. No recipient is named in any source (`OG-33`, `OG-34`)."
   ],
   "sections": {
     "summary": {
@@ -253,12 +253,12 @@
         },
         {
           "id": "`IFC-14`",
-          "flow": "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` → `AWS.M2.CARDDEMO.TRANSACT.BKUP(+1)` → `JOB-COMBTRAN` and `JOB-TRANREPT`",
-          "mechanism_and_artifact": "`EXEC PROC=REPROC` unloads the master in `JOB-TRANBKP` for two consumers (evidence `EV-02-013`)",
+          "flow": "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` → `AWS.M2.CARDDEMO.TRANSACT.BKUP(+1)` → `JOB-COMBTRAN` and the first step of `JOB-TRANREPT`",
+          "mechanism_and_artifact": "`EXEC PROC=REPROC` unloads the master in `JOB-TRANBKP` (evidence `EV-02-013`)",
           "layout": "`CPY-CVTRA05Y` → `R-CVTRA05Y`, 350 bytes",
-          "frequency": "One generation per cycle: `JOB-TRANBKP` unloads it and two jobs read it",
+          "frequency": "Per execution: `JOB-TRANBKP` unloads one generation and `JOB-COMBTRAN` reads generation (0); `JOB-TRANREPT` unloads its own generation for its filter",
           "coupling": "Tight",
-          "estate_ref": "(new) (`app/jcl/TRANBKP.jcl`, `app/proc/REPROC.prc`, `app/jcl/COMBTRAN.jcl`)"
+          "estate_ref": "(new) (`app/jcl/TRANBKP.jcl`, `app/proc/REPROC.prc`, `app/jcl/COMBTRAN.jcl`, `app/jcl/TRANREPT.jcl`)"
         },
         {
           "id": "`IFC-15`",
@@ -363,7 +363,7 @@
           "id": "`IFC-26`",
           "flow": "batch `SDSF` steps → the command queue of CICS region `CICSAWSA`",
           "mechanism_and_artifact": "`CEMT` close and open commands, the only guard between the region and batch (evidence `EV-02-025`)",
-          "layout": "No record crosses; the commands act on the stores behind the six layouts above",
+          "layout": "No record crosses; the commands act on the stores behind six layouts: `R-CVACT01Y`, `R-CVACT02Y`, `R-CVACT03Y`, `R-CVCUS01Y`, `R-CVTRA05Y`, `R-CSUSR01Y`",
           "frequency": "One command per file per batch window: five through the dedicated pair, the rest inside the loads",
           "coupling": "Loose",
           "estate_ref": "(new) (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`)"
@@ -373,7 +373,7 @@
           "flow": "account master `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READACCT`",
           "mechanism_and_artifact": "`PGM-CBACT01C` displays every record of the master as it reads it (evidence `EV-02-026`)",
           "layout": "No layout of its own: the listing reproduces the `R-CVACT01Y` record ([[ref|3|data_layouts|data layouts]])",
-          "frequency": "One pass over the whole master per run; no documented run order starts it",
+          "frequency": "One pass over the whole master per run; no documented run order starts it (`OG-01`, `OG-29`).",
           "coupling": "Loose",
           "estate_ref": "(new) (`app/jcl/READACCT.jcl`)"
         },
@@ -382,7 +382,7 @@
           "flow": "card master `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READCARD`",
           "mechanism_and_artifact": "`PGM-CBACT02C` displays each record once, its second display commented out (evidence `EV-02-027`)",
           "layout": "No layout of its own: the listing reproduces the `R-CVACT02Y` record ([[ref|3|data_layouts|data layouts]])",
-          "frequency": "One pass over the whole master per run; no documented run order starts it",
+          "frequency": "One pass over the whole master per run; no documented run order starts it (`OG-01`, `OG-29`).",
           "coupling": "Loose",
           "estate_ref": "(new) (`app/jcl/READCARD.jcl`)"
         },
@@ -391,7 +391,7 @@
           "flow": "customer master `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` → the `SYSOUT` and `SYSPRINT` listings of `JOB-READCUST`",
           "mechanism_and_artifact": "`PGM-CBCUS01C` displays each record twice, once per loop (evidence `EV-02-028`)",
           "layout": "No layout of its own: the listing reproduces the `R-CVCUS01Y` record ([[ref|3|data_layouts|data layouts]])",
-          "frequency": "One pass over the whole master per run; no documented run order starts it",
+          "frequency": "One pass over the whole master per run; no documented run order starts it (`OG-01`, `OG-29`).",
           "coupling": "Loose",
           "estate_ref": "(new) (`app/jcl/READCUST.jcl`)"
         },
@@ -400,7 +400,7 @@
           "flow": "card-to-account cross-reference master `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` → the listings of `JOB-READXREF`",
           "mechanism_and_artifact": "`PGM-CBACT03C` displays each record twice, once per loop (evidence `EV-02-029`)",
           "layout": "No layout of its own: the listing reproduces the `R-CVACT03Y` record ([[ref|3|data_layouts|data layouts]])",
-          "frequency": "One pass over the whole master per run; no documented run order starts it",
+          "frequency": "One pass over the whole master per run; no documented run order starts it (`OG-01`, `OG-29`).",
           "coupling": "Loose",
           "estate_ref": "(new) (`app/jcl/READXREF.jcl`)"
         }
@@ -437,7 +437,7 @@
               "items": [
                 "`REPRO` ends with a non-zero condition code and its step ends there; no condition test follows, so the next job reads a master that never loaded.",
                 "The card, customer and transaction-master loads close their files to CICS first, so a load that fails after the delete leaves the region without the file.",
-                "The cross-reference extract holds 36 bytes a record against a 50-byte record, and whether the load pads, truncates or fails is unestablished (evidence `EV-02-004`).",
+                "The cross-reference extract holds 36 bytes a record against a 50-byte record, and whether the load pads, truncates or fails is unestablished (`OG-17`) (evidence `EV-02-004`).",
                 "The user list is padded to the record length rather than rejected, and the ten user ids, names and passwords sit in clear in the load member (evidence `EV-02-009`)."
               ]
             },
@@ -547,11 +547,11 @@
           "blocks": [
             {
               "type": "p",
-              "text": "**The report prints a transaction only when its processed date falls between a start and an end date**, and the estate supplies those dates three different ways, so which one is in force at run time is not established."
+              "text": "**The report prints a transaction only when its processed date falls between a start and an end date**, and the estate supplies those dates three different ways, so which one is in force at run time is not established (`OG-36`)."
             },
             {
               "type": "h4",
-              "text": "Three sources, three stories"
+              "text": "Three disagreeing sources"
             },
             {
               "type": "ul",
@@ -649,7 +649,7 @@
             },
             {
               "type": "h4",
-              "text": "Duplicate protection, and what a generation does not give you"
+              "text": "Duplicate protection, and what a generation does not provide"
             },
             {
               "type": "ul",
@@ -682,7 +682,7 @@
             },
             {
               "type": "p",
-              "text": "**No recipient is named**: no print, distribution, email or file-transfer step exists, so the statement files and report generations stay on the volume, and only the submitted job on the `JOBS` queue leaves through a channel the application owns."
+              "text": "**No recipient is named**: no print, distribution, email or file-transfer step exists, so the statement files and report generations stay on the volume, and only the submitted job on the `JOBS` queue leaves through a channel the application owns (`OG-34`)."
             },
             {
               "type": "h4",
@@ -786,7 +786,7 @@
           ]
         },
         {
-          "title": "`IFC-25` — submitting a job from a screen, and the silence that follows it",
+          "title": "`IFC-25` — submitting a job from a screen, with no reply on the outcome",
           "blocks": [
             {
               "type": "p",
@@ -845,7 +845,7 @@
             },
             {
               "type": "p",
-              "text": "**Nothing.** The step ends with the condition code of the console session rather than of the command, so a refused close or a file never opened is invisible where it happens; it appears later as a delete failing because the file is in use (evidence `EV-02-025`)."
+              "text": "**Nothing.** The step ends with the condition code of the console session rather than of the command, so a refused close or a file never opened is invisible where it happens; it appears later as a delete failing because the file is in use (`OG-37`) (evidence `EV-02-025`)."
             },
             {
               "type": "h4",

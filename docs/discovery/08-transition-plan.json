@@ -1,8 +1,7 @@
 {
   "informs": "The estate leaves the mainframe wave by wave: what becomes of each wave's code and data, how old and new run side by side, how the data is converted and how the estate gets back out.",
   "intro": [
-    "Each wave's disposition is document 7's, repeated here unchanged and written onto the rows that define the wave's units, so a unit's fate sits beside its facts. Every `WAVE-Bn`, `CLU-nn`, `SEAM-nn`, `IFC-nn`, `TS-nn` and unit ID named below is defined in document 7, 2, 9, 4, 5 or 3; only the risk labels `R-01` to `R-09` are local to this document.",
-    "Every wave runs on evidence rather than on a calendar: no date, duration, blackout window, cost or staffing estimate appears, because no source holds one. `OG-01` and `OG-38` carry those questions in document 10."
+    "Each wave's disposition is document 7's, written onto the rows that define the wave's units, so a unit's fate sits beside its facts; the one unit outside that write-back is explained in [[ref|A|disposition_vocabulary|A's disposition vocabulary]]. Every identifier named below is defined in the document that owns it, and only the risk labels `R-01` to `R-09` are local to this document. No date, duration, blackout window, cost or staffing estimate is claimed (`OG-01`, `OG-38`)."
   ],
   "sections": {
     "summary": {
@@ -47,23 +46,23 @@
         "The balance gets one owner before any of its clusters leaves: `CLU-01`, `CLU-03` and `CLU-04` share one wave and one bridge because three clusters write the account master.",
         "Every back-out names the artifact it restores, and a back-out without one is an assumption rather than a plan.",
         "The first wave is a cleanup, not a move: it changes no program and no screen, and it retires the objects nothing reads.",
-        "Four questions the sources cannot settle — `TXN-CDV1`'s missing program, the absent scheduler, the binary fixtures (`OG-12`) and the anonymised catalog — stay gaps in document 10."
+        "Four estate-wide questions stay open in document 10 (`OG-32`, `OG-01`, `OG-12`, `OG-11`)."
       ]
     },
     "transition_strategy": {
-      "text": "**Each wave's disposition is document 7's**, repeated unchanged and matched to the badges written on the unit rows. Each row's pattern, coexistence and back-out is `Inferred` from what the sources make possible, while every fact a row cites is `Observed`.",
+      "text": "**Each wave moves by one pattern with one back-out.** Every row names the member, store or limit its pattern, coexistence and back-out depend on. The pattern, the coexistence and the back-out of each wave are plan decisions and so `Inferred`; the facts each one cites are `Observed`.",
       "table": [
         {
           "wave": "`WAVE-B0`",
           "disposition": "[[disp|Retain]], [[disp|Retire]]",
           "pattern": "Definitions are corrected in place: no program and no screen moves. Sixteen of seventeen jobs stay and two unread objects are switched off.",
-          "how_old_and_new_coexist": "Nothing coexists, because nothing leaves; the wave instead leaves the data estate well defined for every later wave (evidence `EV-08-001`, `EV-08-003`).",
-          "back_out": "Revert the member: every job deletes and redefines its own object, so a rerun restores the previous definition (`app/jcl/ACCTFILE.jcl`, evidence `EV-08-006`)."
+          "how_old_and_new_coexist": "Nothing coexists, because nothing leaves; the wave instead leaves the data estate well defined for every later wave.",
+          "back_out": "Revert the member: every job deletes and redefines its own object, so a rerun restores the previous definition (`app/jcl/ACCTFILE.jcl`, evidence `EV-08-001`, `EV-08-003`, `EV-08-006`)."
         },
         {
           "wave": "`WAVE-B1`",
           "disposition": "[[disp|Rehost]], [[disp|Replace]]",
-          "pattern": "Strangler by session: sign-on, menu and user-administration screens of `CLU-05` lift unchanged, and the one unit outside the write-back, `PGM-CSUTLDTC`, is reimplemented once (`SEAM-09`).",
+          "pattern": "Strangler by session: `CLU-05`'s seven screens lift unchanged; `PGM-CSUTLDTC`, `CLU-09`'s date routine and the one unit outside the write-back, is reimplemented once (`SEAM-09`).",
           "how_old_and_new_coexist": "The mainframe keeps the dispatcher and the `COMMAREA` contract while two bridges answer the sign-on read and reproduce the transfer (`SEAM-08`).",
           "back_out": "Switch the bridges off: `TXN-CC00` resumes as the only entry point and the security file rebuilds from its inline records (`app/jcl/DUSRSECJ.jcl`)."
         },
@@ -71,29 +70,28 @@
           "wave": "`WAVE-B2`",
           "disposition": "[[disp|Refactor]], [[disp|Retire]]",
           "pattern": "Compare, then retire the readers: two report programs move onto the store the business uses and five superseded readers switch off after the captures.",
-          "how_old_and_new_coexist": "The report is the evidence: both report jobs run on both sides and are compared line for line before the readers retire (evidence `EV-08-010`).",
-          "back_out": "Re-run both report jobs on the mainframe; both read only, so the report always comes back (`app/jcl/PRTCATBL.jcl`)."
+          "how_old_and_new_coexist": "The report is the evidence: both report jobs run on both sides and are compared line for line before the readers retire.",
+          "back_out": "Re-run both report jobs on the mainframe; both read only, so the report always comes back (`app/jcl/PRTCATBL.jcl`, evidence `EV-08-010`)."
         },
         {
           "wave": "`WAVE-B3`",
           "disposition": "[[disp|Refactor]]",
           "pattern": "Strangler by store behind a read bridge: four card-side stores leave with three screens and four transactions; a lookup service answers the rest (`SEAM-03`).",
-          "how_old_and_new_coexist": "`CLU-03` and `CLU-04` read the card cross reference before moving money, so the lookup must answer while the card cluster is gone (evidence `EV-08-009`).",
-          "back_out": "Rebuild the two clusters from their extracts and point the lookup back; each job deletes and redefines its cluster, so the rerun restores it (`app/jcl/CARDFILE.jcl`)."
+          "how_old_and_new_coexist": "Three of `CLU-03`'s five programs and two of `CLU-04`'s read `CARDXREF` before moving money, so the lookup answers while `CLU-02` is gone.",
+          "back_out": "Rebuild both clusters from their extracts and repoint the lookup; each job deletes and redefines its cluster, so the rerun restores it (`app/jcl/CARDFILE.jcl`, evidence `EV-08-018`)."
         },
         {
           "wave": "`WAVE-B4`",
           "disposition": "[[disp|Refactor]]",
           "pattern": "One owner for the balance, then parallel run: three balance-writing clusters move behind an account service (`SEAM-01`) and the mainframe posts until the numbers match.",
-          "how_old_and_new_coexist": "The mainframe posts alone, one operation at a time; posting writes the category balance and interest reads it a cycle later (evidence `EV-08-027`).",
-          "back_out": "Restore both masters: the account cluster rebuilds from its extract, the transaction master from its newest backup, and the posting rerun rewrites the rejects (`app/jcl/ACCTFILE.jcl`)."
+          "how_old_and_new_coexist": "The mainframe posts alone, one operation at a time; posting writes the category balance and interest reads it a cycle later.",
+          "back_out": "Restore both masters: the account cluster from `AWS.M2.CARDDEMO.ACCTDATA.PS`, the transaction master from its newest backup; replay posting rewrites the rejects (`app/jcl/ACCTFILE.jcl`, evidence `EV-08-027`, `EV-08-032`)."
         }
       ],
       "principles_steps": [
         "Settle three defects first: which member owns the transaction alternate index, whether the report generation limit is five or ten, and the reject generation posting needs (evidence `EV-08-001`, `EV-08-012`, `EV-08-011`).",
         "Freeze the captures first: `TS-01` records what each batch program writes for fixed input before any program is recompiled, since no untouched system survives the first rebuild.",
         "Move in the dependency order document 7 fixes, and open no wave until the one before it has passed its go/no-go inputs.",
-        "Write each unit's disposition where the unit is defined, so the plan cannot drift from the rows it describes without the drift showing there.",
         "Carry every unestablished value into the gap register rather than into the plan, so the plan states only what a source supports."
       ]
     },
@@ -117,9 +115,9 @@
         {
           "bridge": "Identity bridge for the `USRSEC` sign-on read",
           "used_by": "`WAVE-B1`",
-          "what_it_does": "Answers the `USRSEC` read `PGM-COSGN00C` makes while `CLU-01`, `CLU-02`, `CLU-03` and `CLU-08` remain on the mainframe (`app/cbl/COSGN00C.cbl`).",
+          "what_it_does": "Answers the `USRSEC` read `PGM-COSGN00C` makes while `CLU-01`, `CLU-02`, `CLU-03` and `CLU-08` remain on the mainframe.",
           "retired_when": "`WAVE-B1` closes, because the target identity store then answers the read itself",
-          "risk": "Sign-on sends type `A` to administration and the rest to the operator menu, so identity must hold the type, not just the credential (evidence `EV-08-008`)."
+          "risk": "Sign-on sends type `A` to administration and the rest to the operator menu, so identity must hold the type as well (`app/cbl/COSGN00C.cbl`, evidence `EV-08-008`)."
         },
         {
           "bridge": "Navigation bridge reproducing the `XCTL` dispatcher (`SEAM-08`)",
@@ -161,10 +159,10 @@
     "data_migration": {
       "table": [
         {
-          "data": "The nine fixed-width master and reference extracts (evidence `EV-08-021`)",
-          "conversion_issues": "EBCDIC to ASCII is the first hazard, and the cross-reference fixture is 36 characters wide against a 50-byte record (evidence `EV-08-021`).",
+          "data": "The nine fixed-width master and reference extracts",
+          "conversion_issues": "EBCDIC to ASCII is the first hazard, and the cross-reference fixture is 36 characters wide against a 50-byte record.",
           "wave": "`WAVE-B0`",
-          "approach": "Load through the target's loader with a per-record check rather than by `IDCAMS REPRO`, and reconcile each load by count, key order and sum (`TS-03`)."
+          "approach": "Load through the target's loader with a per-record check rather than `IDCAMS REPRO`; reconcile each load by count, key order and sum (`TS-03`, evidence `EV-08-021`)."
         },
         {
           "data": "The account and customer masters",
@@ -197,10 +195,10 @@
           "approach": "Load the records, carry the user type as an attribute, replace the clear-text password in the wave, and replay one administrator and one operator (`TS-09`)."
         },
         {
-          "data": "The catalog itself, with the names, volumes and attributes it carries (evidence `EV-08-024`)",
-          "conversion_issues": "The snapshot is anonymised, so it corroborates structure and establishes nothing about placement, capacity or naming (evidence `EV-08-024`).",
+          "data": "The catalog itself, with the names, volumes and attributes it carries",
+          "conversion_issues": "No data converts from it; the sizing question is a risk of its own.",
           "wave": "All waves",
-          "approach": "Use the snapshot only for the structural facts document 3 derives from it, and take capacity figures from a measurement on the real catalog (`OG-11`)."
+          "approach": "Take only its structural facts; sizing follows `R-06` (`OG-11`, evidence `EV-08-024`)."
         }
       ],
       "text": "Reconciliation is by count, sum and sample at every step: `TS-03` for the nine loads, `TS-04` for posting, interest and merge, `TS-05` for the statements. Source stores are in the [[ref|3|data_stores|data store register]] and are not repeated here. No row states a volume (`OG-39`, evidence `EV-08-034`)."
@@ -232,19 +230,19 @@
           "wave": "`WAVE-B3`",
           "go_no_go_inputs": "`TS-09` for the four card transactions, `TS-10` for a rerun of the two card loads, and `TS-08` for the cycle.",
           "rollback_trigger": "A card screen that returns a different message or refuses a field the mainframe accepts, or a lookup answering one path and not the other.",
-          "rollback_action": "Rebuild the two card clusters from their extracts and point the lookup service back at them (`app/jcl/CARDFILE.jcl`).",
-          "point_of_no_return": "Retiring the validation in `PGM-COCRDUPC`, 1,560 lines and 282 decision points, after which the mainframe no longer holds the rule the screen enforces (evidence `EV-08-029`)."
+          "rollback_action": "Rebuild the two card clusters from their extracts and point the lookup service back at them.",
+          "point_of_no_return": "Retiring the validation in `PGM-COCRDUPC`, 1,560 lines and 282 decision points: the mainframe then no longer holds the rule the screen enforces (`app/jcl/CARDFILE.jcl`, evidence `EV-08-029`)."
         },
         {
           "wave": "`WAVE-B4`",
           "go_no_go_inputs": "`TS-04` for posting, interest and merge, `TS-05` for the statements, `TS-09` for six transactions, `TS-01` for the captures and `TS-08` with `TS-10` for the cycle.",
           "rollback_trigger": "A balance that differs from the mainframe's for the same cycle, a duplicate posting, a reject that became a partial update, or a differing total.",
-          "rollback_action": "Restore the account master from its extract, the transaction master from the newest backup generation, and replay posting, which rewrites the rejects (`app/jcl/ACCTFILE.jcl`).",
+          "rollback_action": "Restore the account master from `AWS.M2.CARDDEMO.ACCTDATA.PS`, the transaction master from the newest backup generation, and replay posting to rewrite the rejects (`app/jcl/ACCTFILE.jcl`, evidence `EV-08-027`, `EV-08-032`).",
           "point_of_no_return": "Retiring `PGM-CBTRN02C`, which holds the posting rule for the whole estate: until the target reproduces it there is a system to compare against."
         }
       ],
       "note": [
-        "A go/no-go input is a plan decision and so `Inferred`; the units it exercises are `Observed`. Each rollback action is `Inferred` from the member that deletes and redefines its object, because no rollback has been executed.",
+        "A go/no-go input and a rollback action are plan decisions and so `Inferred`; the units they exercise are `Observed`.",
         "Every restore assumes the extract a load consumes is current. `FIL-AWS.M2.CARDDEMO.DATEPARM` exists in the catalog and no member creates it, so the `WAVE-B2` report cannot be rehearsed from the sources alone.",
         "The restores are bounded by retention: where the only copy is a generation with `LIMIT(5) SCRATCH` behind it, the fifth-oldest backup is the oldest state the estate can reach, and that bound becomes a target requirement (`app/jcl/DEFGDGB.jcl`)."
       ]
@@ -267,7 +265,7 @@
           "id": "R-03",
           "risk": "One copybook, `UNUSED1Y`, is copied by no program, so nothing in the estate verifies its content.",
           "wave": "`WAVE-B1`",
-          "mitigation": "Convert every copybook a program compiles against and record `UNUSED1Y` alone as unreferenced; identifiers survive a re-run because each is the member name (evidence `EV-08-031`)."
+          "mitigation": "Convert every copybook a program compiles against, and record `UNUSED1Y` alone as unreferenced (evidence `EV-08-031`)."
         },
         {
           "id": "R-04",
@@ -283,9 +281,9 @@
         },
         {
           "id": "R-06",
-          "risk": "The catalog snapshot is anonymised, so a target sized from it would be sized from placeholders (evidence `EV-08-024`).",
+          "risk": "The catalog snapshot is anonymised, so a target sized from it would be sized from placeholders.",
           "wave": "All waves",
-          "mitigation": "Use the snapshot only for the structural facts document 3 derives from it, and size the target from a measurement on the real catalog."
+          "mitigation": "Use the snapshot only for the structural facts document 3 holds, and size the target from a measurement on the real catalog (evidence `EV-08-024`)."
         },
         {
           "id": "R-07",

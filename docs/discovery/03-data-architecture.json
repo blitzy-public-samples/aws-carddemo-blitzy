@@ -1,8 +1,8 @@
 {
   "informs": "Whether CardDemo's data can move as it stands, and what a target schema, a conversion and a retention design must preserve: every data store, the record it holds, the programs that change it, how values are encoded and what removes data.",
   "intro": [
-    "**CardDemo holds no relational database.** All 39 data stores are fixed-length records — 15 VSAM data sets, 7 generation data group bases and 17 sequential files — and a COBOL copybook or a program declares every record's shape.",
-    "Two inventories disagree and both readings stand: the catalog holds 10 clusters, 3 alternate-index paths and 7 generation data group bases, while CICS exposes 8 files, so four clusters are reachable from batch alone."
+    "**CardDemo holds no relational database.** The estate's records are fixed-length — 15 VSAM data sets, 7 generation data group bases and 17 sequential files — and every store's shape and length comes from a COBOL copybook, a program's file declaration or a job's sort or file-management control statement, except one: `AWS.M2.CARDDEMO.SECURITY.PS`, whose shape and length no source describes ([[ref|OG||OG-19]]).",
+    "Two inventories disagree and both readings stand: the catalog holds 10 clusters, 3 alternate-index paths and 7 generation data group bases, while CICS exposes 8 files, so four clusters are reachable from batch alone ([[ref|OG||OG-09]])."
   ],
   "areas": [
     "Customer",
@@ -67,7 +67,7 @@
       "size": "50 records of 300 characters, 15,050 bytes in all (`app/data/ASCII/acctdata.txt`).",
       "writers": 0,
       "cls": "PII, financial",
-      "what": "[[disp|Retain]] — `WAVE-B0`. A load input no program writes; `JOB-ACCTFILE` copies it, so a target starting there can skip it. [[ev|Observed]] (evidence `EV-03-005`)."
+      "what": "[[disp|Retain]] — `WAVE-B0`. A load input no program writes; `JOB-ACCTFILE` copies it into the cluster. A conversion from the cluster can skip it. [[ev|Observed]] (evidence `EV-03-005`)."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS",
@@ -163,7 +163,7 @@
       "kind": "GDG base",
       "area": "Transaction",
       "layout": "R-CVTRA05Y",
-      "size": "350-byte records, a limit of five generations against 76 catalogued (`app/jcl/DEFGDGB.jcl`).",
+      "size": "350-byte records, a limit of five generations against 76 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 0,
       "cls": "PCI, PII",
       "what": "[[disp|Retain]] — `WAVE-B0`. **The only place a posted transaction survives its cycle.** A `REPRO` writes it; the five-generation limit ends it. [[ev|Observed]] (evidence `EV-03-014`)."
@@ -174,7 +174,7 @@
       "kind": "GDG base",
       "area": "Transaction",
       "layout": "R-CVTRA05Y",
-      "size": "350-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`).",
+      "size": "350-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 0,
       "cls": "PCI, PII",
       "what": "[[disp|Retain]] — `WAVE-B0`. **A target that takes over posting must reproduce two sources**, since the file merges the network's transactions with batch-computed interest. [[ev|Observed]] (evidence `EV-03-015`)."
@@ -185,7 +185,7 @@
       "kind": "GDG base",
       "area": "Transaction",
       "layout": "R-CVTRA05Y",
-      "size": "350-byte records, a limit of five generations, 30 catalogued (`app/jcl/DEFGDGB.jcl`).",
+      "size": "350-byte records, a limit of five generations, 30 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 0,
       "cls": "PCI, PII",
       "what": "[[disp|Refactor]] — `WAVE-B2`. The date-filtered, card-number-sorted extract the report prints: a full copy of the reported transactions, from a `DFSORT` step. [[ev|Observed]] (evidence `EV-03-016`)."
@@ -196,7 +196,7 @@
       "kind": "GDG base",
       "area": "Transaction",
       "layout": "R-CVTRA05Y",
-      "size": "350-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`).",
+      "size": "350-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 1,
       "cls": "PCI, PII",
       "what": "[[disp|Refactor]] — `WAVE-B4`. **The only transaction store a program creates**: `PGM-CBACT04C` writes the interest and fees it computes for each account. [[ev|Observed]] (evidence `EV-03-017`)."
@@ -207,7 +207,7 @@
       "kind": "GDG base",
       "area": "Transaction",
       "layout": "R-DALYREJS",
-      "size": "430-byte records, a limit of five generations, 5 catalogued (`app/jcl/DALYREJS.jcl`).",
+      "size": "430-byte records, a limit of five generations, 5 catalogued (`app/jcl/DALYREJS.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 1,
       "cls": "PCI, PII",
       "what": "[[disp|Refactor]] — `WAVE-B4`. **Where a refused transaction goes with its reason.** Nothing reads it back, so the transaction becomes invisible ([[ref|OG||OG-16]]). [[ev|Observed]] (evidence `EV-03-018`)."
@@ -350,7 +350,7 @@
       "kind": "GDG base",
       "area": "Reference data",
       "layout": "R-CVTRA01Y",
-      "size": "50-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`).",
+      "size": "50-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 0,
       "cls": "financial",
       "what": "[[disp|Refactor]] — `WAVE-B4`. **The only history of a balance overwritten in place.** A `REPRO` writes it before each report. [[ev|Observed]] (evidence `EV-03-031`)."
@@ -361,7 +361,7 @@
       "kind": "VSAM KSDS",
       "area": "Security",
       "layout": "R-CSUSR01Y",
-      "size": "80-byte records, 8-byte key, 10 catalogued records (`app/jcl/DUSRSECJ.jcl`).",
+      "size": "80-byte records, 8-byte key, 10 catalogued records (`app/jcl/DUSRSECJ.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 3,
       "cls": "PII, credential",
       "what": "[[disp|Rehost]] — `WAVE-B1`. The user security file: who can work at all. **Three programs change it, and the password is clear text.** [[ev|Observed]] (evidence `EV-03-032`)."
@@ -372,7 +372,7 @@
       "kind": "Sequential (PS)",
       "area": "Security",
       "layout": "R-CSUSR01Y",
-      "size": "10 records of 57 characters padded to 80 by `IEBGENER`, no ASCII sample (`app/jcl/DUSRSECJ.jcl`).",
+      "size": "10 records of 57 characters padded to 80 by `IEBGENER`; no ASCII sample (`app/jcl/DUSRSECJ.jcl`).",
       "writers": 0,
       "cls": "PII, credential",
       "what": "[[disp|Rehost]] — `WAVE-B1`. The source of the security master. **Every run rebuilds it, so a user added online is lost.** [[ev|Observed]] (evidence `EV-03-033`)."
@@ -405,7 +405,7 @@
       "kind": "Sequential (PS)",
       "area": "Work, report and load files",
       "layout": "R-TCATBALF-REPT",
-      "size": "40-byte records set by the sort step, no ASCII sample (`app/jcl/PRTCATBL.jcl`).",
+      "size": "40-byte records set by the sort step; no ASCII sample (`app/jcl/PRTCATBL.jcl`).",
       "writers": 0,
       "cls": "financial",
       "what": "[[disp|Refactor]] — `WAVE-B2`. The category-balance report, 40 bytes from a 50-byte record. **Its format lives in the job, not COBOL.** [[ev|Observed]] (evidence `EV-03-036`)."
@@ -450,19 +450,19 @@
       "kind": "rec",
       "title": "CPY-CVACT01Y — account master record",
       "source": "app/cpy/CVACT01Y.cpy",
-      "note": "Length: 300, the sum of the pictures. Used by: `PGM-CBACT01C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-ACCTFILE`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-READACCT`, `JOB-CREASTMT`. **`ACCT-EXPIRAION-DATE` is spelled that way in the copybook**, so a rename has to reach every user. [[ev|Observed]] (evidence `EV-03-040`)",
+      "note": "Length: 300, the sum of the pictures. Used by: `PGM-CBACT01C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-ACCTFILE`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-READACCT`, `JOB-CREASTMT`. **`ACCT-EXPIRAION-DATE` is spelled that way in the copybook**, so a rename has to reach every user. `Observed` (evidence `EV-03-040`)",
       "fields": [
         {
           "name": "ACCT-ID",
           "picture": "9(11)",
           "key": true,
-          "note": "Primary key of 11 bytes, `KEYS(11 0)`. Accounts are numbered rather than encoded, so the key carries identity only (`app/jcl/ACCTFILE.jcl`)."
+          "note": "Primary key of 11 bytes. Accounts are numbered rather than encoded, so the key carries identity only (`app/jcl/ACCTFILE.jcl`)."
         },
         {
           "name": "ACCT-ACTIVE-STATUS",
           "picture": "X(01)",
           "key": false,
-          "note": "One character, `Y` or `N`: the flag that closes an account. The screens show it and no program derives it from a date."
+          "note": "One character, `Y` or `N`. The account screens show it and no program derives it from a date."
         },
         {
           "name": "ACCT-CURR-BAL",
@@ -537,7 +537,7 @@
       "kind": "rec",
       "title": "CPY-CVACT02Y — card master record",
       "source": "app/cpy/CVACT02Y.cpy",
-      "note": "Length: 150, the sum of the pictures. Used by: `PGM-CBACT02C`, `PGM-CBTRN01C`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CARDFILE`, `JOB-READCARD`. **The card number is text, not a number**, so leading zeros survive. [[ev|Observed]] (evidence `EV-03-041`)",
+      "note": "Length: 150, the sum of the pictures. Used by: `PGM-CBACT02C`, `PGM-CBTRN01C`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CARDFILE`, `JOB-READCARD`. **The card number is text, not a number**, so leading zeros survive. `Observed` (evidence `EV-03-041`)",
       "fields": [
         {
           "name": "CARD-NUM",
@@ -588,7 +588,7 @@
       "kind": "rec",
       "title": "CPY-CVACT03Y — card-to-customer-to-account cross-reference record",
       "source": "app/cpy/CVACT03Y.cpy",
-      "note": "Length: 50, the sum of the pictures. Used by: `PGM-CBACT03C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-XREFFILE`, `JOB-READXREF`. **The load file is 36 characters wide** because the trailing filler is absent ([[ref|OG||OG-17]]). [[ev|Observed]] (evidence `EV-03-042`)",
+      "note": "Length: 50, the sum of the pictures. Used by: `PGM-CBACT03C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-XREFFILE`, `JOB-READXREF`. **The load file is 36 characters wide** because the trailing filler is absent ([[ref|OG||OG-17]]). `Observed` (evidence `EV-03-042`)",
       "fields": [
         {
           "name": "XREF-CARD-NUM",
@@ -621,7 +621,7 @@
       "kind": "rec",
       "title": "CPY-CVCUS01Y — customer master record",
       "source": "app/cpy/CVCUS01Y.cpy",
-      "note": "Length: 500, the sum of the pictures. Used by: `PGM-CBCUS01C`, `PGM-CBTRN01C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CUSTFILE`, `JOB-READCUST`. **`CUSTREC` declares the same `CUSTOMER-RECORD` name in the same 500 bytes**, so the estate holds two copybooks for one record and both are kept ([[ref|OG||OG-10]]). [[ev|Observed]] (evidence `EV-03-043`)",
+      "note": "Length: 500, the sum of the pictures. Used by: `PGM-CBCUS01C`, `PGM-CBTRN01C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CUSTFILE`, `JOB-READCUST`. **`CUSTREC` declares the same `CUSTOMER-RECORD` name in the same 500 bytes**, so the estate holds two copybooks for one record and both are kept ([[ref|OG||OG-10]]). `Observed` (evidence `EV-03-043`)",
       "fields": [
         {
           "name": "CUST-ID",
@@ -744,7 +744,7 @@
       "kind": "rec",
       "title": "CPY-CUSTREC — the second declaration of the customer master record",
       "source": "app/cpy/CUSTREC.cpy",
-      "note": "Length: 500. Used by: `PGM-CBSTM03A`, which copies the member. **It declares a 01-level `CUSTOMER-RECORD` with the same names and bytes as `CPY-CVCUS01Y`**, differing only in the date-of-birth field name, and no store points at it ([[ref|OG||OG-10]]). [[ev|Observed]] (evidence `EV-03-044`)",
+      "note": "Length: 500. Used by: `PGM-CBSTM03A`, which copies the member. **It declares a 01-level `CUSTOMER-RECORD` with the same names and bytes as `CPY-CVCUS01Y`**, differing only in the date-of-birth field name, and no store points at it ([[ref|OG||OG-10]]). `Observed` (evidence `EV-03-044`)",
       "fields": [
         {
           "name": "CUST-ID",
@@ -762,7 +762,7 @@
           "name": "CUST-MIDDLE-NAME",
           "picture": "X(25)",
           "key": false,
-          "note": "Middle name or initial, not printed."
+          "note": "Middle name or initial."
         },
         {
           "name": "CUST-LAST-NAME",
@@ -867,7 +867,7 @@
       "kind": "rec",
       "title": "CPY-CSUSR01Y — user security record",
       "source": "app/cpy/CSUSR01Y.cpy",
-      "note": "Length: 80, the sum of the pictures. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-COSGN00C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C`, `JOB-DUSRSECJ`. **`UNUSED1Y` declares the same eighty bytes under different names** and no program copies it. [[ev|Observed]] (evidence `EV-03-045`)",
+      "note": "Length: 80, the sum of the pictures. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-COSGN00C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C`, `JOB-DUSRSECJ`. **`UNUSED1Y` declares the same eighty bytes under different names** and no program copies it. `Observed` (evidence `EV-03-045`)",
       "fields": [
         {
           "name": "SEC-USR-ID",
@@ -912,7 +912,7 @@
       "kind": "rec",
       "title": "CPY-CVTRA01Y — transaction category balance record",
       "source": "app/cpy/CVTRA01Y.cpy",
-      "note": "Length: 50, key 17. Used by: `PGM-CBACT04C`, `PGM-CBTRN02C`, `JOB-TCATBALF`, `JOB-PRTCATBL`. **The record holds a total and nothing about how it was reached**, so the balance cannot be rebuilt from itself. [[ev|Observed]] (evidence `EV-03-046`)",
+      "note": "Length: 50, key 17. Used by: `PGM-CBACT04C`, `PGM-CBTRN02C`, `JOB-TCATBALF`, `JOB-PRTCATBL`. **The record holds a total and nothing about how it was reached**, so the balance cannot be rebuilt from itself. `Observed` (evidence `EV-03-046`)",
       "fields": [
         {
           "name": "TRANCAT-ACCT-ID",
@@ -951,7 +951,7 @@
       "kind": "rec",
       "title": "CPY-CVTRA02Y — disclosure group record",
       "source": "app/cpy/CVTRA02Y.cpy",
-      "note": "Length: 50, key 16. Used by: `PGM-CBACT04C`, `JOB-DISCGRP`. **The record is the pricing table**: a group that is missing is a category charged nothing. [[ev|Observed]] (evidence `EV-03-047`)",
+      "note": "Length: 50, key 16. Used by: `PGM-CBACT04C`, `JOB-DISCGRP`. **The record is the pricing table**: a group that is missing is a category charged nothing. `Observed` (evidence `EV-03-047`)",
       "fields": [
         {
           "name": "DIS-ACCT-GROUP-ID",
@@ -990,7 +990,7 @@
       "kind": "rec",
       "title": "CPY-CVTRA03Y — transaction type record",
       "source": "app/cpy/CVTRA03Y.cpy",
-      "note": "Length: 60, a two-byte key. Used by: `PGM-CBTRN03C`, `JOB-TRANTYPE`. **Seven type codes cover every card transaction the application can post**, and the report is the only reader. [[ev|Observed]] (evidence `EV-03-048`)",
+      "note": "Length: 60, a two-byte key. Used by: `PGM-CBTRN03C`, `JOB-TRANTYPE`. **Seven type codes cover every card transaction the application can post**, and the report is the only reader. `Observed` (evidence `EV-03-048`)",
       "fields": [
         {
           "name": "TRAN-TYPE",
@@ -1017,7 +1017,7 @@
       "kind": "rec",
       "title": "CPY-CVTRA04Y — transaction category record",
       "source": "app/cpy/CVTRA04Y.cpy",
-      "note": "Length: 60, key 6. Used by: `PGM-CBTRN03C`, `JOB-TRANCATG`. **The category descriptions live here rather than in the type record**, so the two files together are the vocabulary the report prints. [[ev|Observed]] (evidence `EV-03-049`)",
+      "note": "Length: 60, key 6. Used by: `PGM-CBTRN03C`, `JOB-TRANCATG`. **The category descriptions live here rather than in the type record**, so the two files together are the vocabulary the report prints. `Observed` (evidence `EV-03-049`)",
       "fields": [
         {
           "name": "TRAN-TYPE-CD",
@@ -1050,7 +1050,7 @@
       "kind": "rec",
       "title": "CPY-CVTRA05Y — transaction master record",
       "source": "app/cpy/CVTRA05Y.cpy",
-      "note": "Length: 350, key 16. Used by: `PGM-CBACT04C`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COBIL00C`, `PGM-CORPT00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-CREASTMT`. **`TRAN-PROC-TS` begins at byte 305**, the offset of the only alternate index over the record. [[ev|Observed]] (evidence `EV-03-050`)",
+      "note": "Length: 350, key 16. Used by: `PGM-CBACT04C`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COBIL00C`, `PGM-CORPT00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-CREASTMT`. **`TRAN-PROC-TS` begins at byte 305**, the offset of the only alternate index over the record. `Observed` (evidence `EV-03-050`)",
       "fields": [
         {
           "name": "TRAN-ID",
@@ -1143,7 +1143,7 @@
       "kind": "rec",
       "title": "CPY-CVTRA06Y — daily transaction record as received from the card network",
       "source": "app/cpy/CVTRA06Y.cpy",
-      "note": "Length: 350, key 16. Used by: `PGM-CBTRN01C`, `PGM-CBTRN02C`, `JOB-POSTTRAN`, `JOB-TRANFILE`. **It is byte for byte the transaction master's shape under different names**, so the two layouts change together or not at all. [[ev|Observed]] (evidence `EV-03-051`)",
+      "note": "Length: 350, key 16. Used by: `PGM-CBTRN01C`, `PGM-CBTRN02C`, `JOB-POSTTRAN`, `JOB-TRANFILE`. **It is byte for byte the transaction master's shape under different names**, so the two layouts change together or not at all. `Observed` (evidence `EV-03-051`)",
       "fields": [
         {
           "name": "DALYTRAN-ID",
@@ -1236,7 +1236,7 @@
       "kind": "rec",
       "title": "R-DATEPARM — the date parameters the transaction report runs to",
       "source": "app/cbl/CBTRN03C.cbl",
-      "note": "Length: 80. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record**: the program declares one 80-byte field and 59 bytes of it stay undocumented ([[ref|OG||OG-13]]). [[ev|Needs SME]] (evidence `EV-03-052`)",
+      "note": "Length: 80. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record**: the program declares one 80-byte field and 59 bytes of it stay undocumented ([[ref|OG||OG-13]]). `Needs SME` (evidence `EV-03-052`)",
       "fields": [
         {
           "name": "WS-START-DATE",
@@ -1269,7 +1269,7 @@
       "kind": "rec",
       "title": "R-TCATBALF-REPT — the printed category balance line",
       "source": "app/jcl/PRTCATBL.jcl",
-      "note": "Length: 40. Used by: `JOB-PRTCATBL`. **No copybook describes the record**: its fields come from the sort's control cards, which define 38 of the 40 bytes, so the last two are padding. [[ev|Inferred]] (evidence `EV-03-053`)",
+      "note": "Length: 40. Used by: `JOB-PRTCATBL`. **No copybook describes the record**: its fields come from the sort's control cards, which define 38 of the 40 bytes, so the last two are padding. `Inferred` (evidence `EV-03-053`)",
       "fields": [
         {
           "name": "TRANCAT-ACCT-ID",
@@ -1308,7 +1308,7 @@
       "kind": "rec",
       "title": "R-TRXFL — the statement's copy of a transaction, re-keyed on card number and transaction id",
       "source": "app/jcl/CREASTMT.JCL",
-      "note": "Length: 350, of which 328 bytes are defined, key 32. Used by: `JOB-CREASTMT`, `PGM-CBSTM03B`. **The sort defines the record**, so its order and placement are job code, and the 50-byte tail cuts the processed timestamp to 24 characters. [[ev|Inferred]] (evidence `EV-03-054`)",
+      "note": "Length: 350, of which 328 bytes are defined, key 32. Used by: `JOB-CREASTMT`, `PGM-CBSTM03B`. **The sort defines the record**, so its order and placement are job code, and the 50-byte tail cuts the processed timestamp to 24 characters. `Inferred` (evidence `EV-03-054`)",
       "fields": [
         {
           "name": "TRAN-CARD-NUM",
@@ -1401,7 +1401,7 @@
       "kind": "rec",
       "title": "R-DALYREJS — a rejected transaction with the reason it was rejected",
       "source": "app/cbl/CBTRN02C.cbl",
-      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer whose layout nothing declares ([[ref|OG||OG-16]]). [[ev|Needs SME]] (evidence `EV-03-055`)",
+      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer whose layout nothing declares ([[ref|OG||OG-16]]). `Needs SME` (evidence `EV-03-055`)",
       "fields": [
         {
           "name": "FD-REJECT-RECORD",
@@ -1422,7 +1422,7 @@
       "kind": "rec",
       "title": "R-TRANREPT — one printed line of the transaction detail report",
       "source": "app/cbl/CBTRN03C.cbl",
-      "note": "Length: 133. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record as a store record**: it is a printed line carrying edited amounts and totals, so nothing can load it back. [[ev|Observed]] (evidence `EV-03-056`)",
+      "note": "Length: 133. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record as a store record**: it is a printed line carrying edited amounts and totals, so nothing can load it back. `Observed` (evidence `EV-03-056`)",
       "fields": [
         {
           "name": "FD-REPTFILE-REC",
@@ -1437,7 +1437,7 @@
       "kind": "rec",
       "title": "R-STATEMNT-PS — one printed line of the customer statement in text form",
       "source": "app/cbl/CBSTM03A.CBL",
-      "note": "Length: 80. Used by: `PGM-CBSTM03A`, `JOB-CREASTMT`. **No copybook describes the record**: it is a printed line whose content the program assembles from the four record layouts it copies. [[ev|Observed]] (evidence `EV-03-057`)",
+      "note": "Length: 80. Used by: `PGM-CBSTM03A`, `JOB-CREASTMT`. **No copybook describes the record**: it is a printed line whose content the program assembles from the four record layouts it copies. `Observed` (evidence `EV-03-057`)",
       "fields": [
         {
           "name": "FD-STMTFILE-REC",
@@ -1452,7 +1452,7 @@
       "kind": "rec",
       "title": "R-STATEMNT-HTML — one line of the customer statement in HTML form",
       "source": "app/cbl/CBSTM03A.CBL",
-      "note": "Length: 100. Used by: `PGM-CBSTM03A`, `JOB-CREASTMT`. **No copybook describes the record**: it is a line of markup written from the same in-memory lines as the text statement. [[ev|Observed]] (evidence `EV-03-058`)",
+      "note": "Length: 100. Used by: `PGM-CBSTM03A`, `JOB-CREASTMT`. **No copybook describes the record**: it is a line of markup written from the same in-memory lines as the text statement. `Observed` (evidence `EV-03-058`)",
       "fields": [
         {
           "name": "FD-HTMLFILE-REC",
@@ -1467,7 +1467,7 @@
       "kind": "rec",
       "title": "R-SECURITY-PS — the record of a data set nothing describes",
       "source": "app/catlg/LISTCAT.txt",
-      "note": "Length: not established. Used by: nothing. **No source describes the content**, so its fields and its owner stay open ([[ref|OG||OG-19]]). [[ev|Needs SME]] (evidence `EV-03-059`)",
+      "note": "Length: not established. Used by: nothing. **No source describes the content**, so its fields and its owner stay open ([[ref|OG||OG-19]]). `Needs SME` (evidence `EV-03-059`)",
       "fields": []
     },
     "R-CUSTDATA-CLUSTER": {
@@ -1475,7 +1475,7 @@
       "kind": "rec",
       "title": "R-CUSTDATA-CLUSTER — the record of the stray customer cluster a definition job creates",
       "source": "app/jcl/DEFCUST.jcl",
-      "note": "Length: 500, key 10. Used by: `JOB-DEFCUST`. **No copybook describes the record**: the definition states a key length and a record length and nothing else, so only those two fields are listed ([[ref|OG||OG-18]]). [[ev|Needs SME]] (evidence `EV-03-060`)",
+      "note": "Length: 500, key 10. Used by: `JOB-DEFCUST`. **No copybook describes the record**: the definition states a key length and a record length and nothing else, so only those two fields are listed ([[ref|OG||OG-18]]). `Needs SME` (evidence `EV-03-060`)",
       "fields": [
         {
           "name": "CUST-CLUSTER-KEY",
@@ -1776,7 +1776,7 @@
         "**Seven stores are filled by an `IDCAMS` `REPRO` or a `DFSORT` step, not a program**, so a rewrite that ports the COBOL and drops the JCL loses them.",
         "**One data set is described by no source.** `AWS.M2.CARDDEMO.SECURITY.PS` exists in the catalog and appears in no `DD`, copybook or inventory, so its content stays unknown ([[ref|OG||OG-19]]).",
         "**Two copybooks declare the same customer record**, `CVCUS01Y` and `CUSTREC`, so a change made to one is invisible to the other ([[ref|OG||OG-10]]).",
-        "**Two fixtures are shorter than their records**: the card cross-reference is 36 characters against 50 bytes and the statement sort writes 328 into 350, so a copy corrupts both ([[ref|OG||OG-17]]).",
+        "**Two records are shorter than their definitions**: `FIL-AWS.M2.CARDDEMO.CARDXREF.PS` is 36 characters against 50 bytes ([[ref|OG||OG-17]]) and `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ` defines 328 bytes of its 350 ([[ref|OG||OG-15]]), so a copy corrupts both.",
         "**No store has a stated growth rate or retention period.** Every count here is one moment's population, and compliance periods and volumes stay open ([[ref|OG||OG-21]], [[ref|OG||OG-39]])."
       ]
     },
@@ -1788,7 +1788,7 @@
       "interfaces_and_work_files_text": "**The work and report files carry records between batch phases and hold no relationships of their own.** Six are intermediate copies of a record another store already holds, and one parameter file is an input to a job that no job writes. The flows between them belong to [[ref|2|interface_register|document 2]] and [[ref|4|workflows|document 4]]."
     },
     "data_layouts": {
-      "text": "**Twenty-one record layouts describe the estate; all are `rec` and none is relational.** Twelve are copybook members; nine are declared only in a program or a job control card. The copybook lengths agree with the catalog and with `README.md`, and `R-CUSTREC` declares the customer record a second time (`app/catlg/LISTCAT.txt`, `README.md`).",
+      "text": "**Twenty-one record layouts describe the estate; all are `rec` and none is relational.** Twelve are copybook members; eight are declared only in a program or a job control card and one by neither. The copybook lengths agree with the catalog and the inventory, and `R-CUSTREC` declares the customer record a second time (`app/catlg/LISTCAT.txt`, `README.md`).",
       "data_representation_text": "**The conversion carries the estate's real risk.** Every record is fixed-length, every number is zoned decimal held as characters, every date is text, and no record carries a packed-decimal, binary, variable-length or nullable field. The trap is the sign overpunch: a straight EBCDIC-to-ASCII translation turns it into a punctuation character and nothing fails until a balance reads back wrong.",
       "data_representation_table": [
         {
@@ -1808,7 +1808,7 @@
         },
         {
           "representation": "Fixed-length records, `RECFM=FB` or `RECFM=F`",
-          "where_it_appears": "Every sequential data set and every VSAM cluster, at ten distinct record lengths from 40 to 500 bytes.",
+          "where_it_appears": "Every sequential data set and every VSAM cluster, at eleven established record lengths from 40 to 500 bytes, the security data set excepted ([[ref|OG||OG-19]]).",
           "what_conversion_must_preserve": "The record length. A `REPRO` copies records without reblocking and a short `DFSORT` record is padded, so a variable-length target changes what a load produces."
         },
         {
