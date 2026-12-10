@@ -1269,7 +1269,7 @@
       "kind": "rec",
       "title": "R-TCATBALF-REPT — the printed category balance line",
       "source": "app/jcl/PRTCATBL.jcl",
-      "note": "Length: 40. Used by: `JOB-PRTCATBL`. **No copybook describes the record**: its fields come from the sort's control cards, which define 38 of the 40 bytes, so the last two are padding. `Inferred` (evidence `EV-03-053`)",
+      "note": "Length: 40. Used by: `JOB-PRTCATBL`. **No copybook describes the record**: its fields come from the sort's control cards, which define 38 of the 40 bytes, so the last two are padding (`OG-14`). `Inferred` (evidence `EV-03-053`)",
       "fields": [
         {
           "name": "TRANCAT-ACCT-ID",

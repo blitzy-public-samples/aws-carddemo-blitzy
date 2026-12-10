@@ -785,7 +785,7 @@
         {
           "id_type": "`OG-`",
           "defined_in": "[[ref|OG||the gap register]], one entry per gap",
-          "consumed_by": "[[ref|0||0]] to [[ref|9||9]] and this file — 42 of the 47 entries by identifier, and each remaining entry lists its documents"
+          "consumed_by": "[[ref|0||0]] to [[ref|9||9]] and this file — 43 of the 47 entries by identifier, and each remaining entry lists its documents"
         },
         {
           "id_type": "`EV-`",
