@@ -1,8 +1,8 @@
 {
   "informs": "Whether CardDemo's data can move as it stands, and what a target schema, a conversion and a retention design must preserve: every data store, the record it holds, the programs that change it, how values are encoded and what removes data.",
   "intro": [
-    "**CardDemo holds no relational database.** The estate's records are fixed-length — 15 VSAM data sets, 7 generation data group bases and 17 sequential files — and every store's shape and length comes from a COBOL copybook, a program's file declaration or a job's sort or file-management control statement, except one: `AWS.M2.CARDDEMO.SECURITY.PS`, whose shape and length no source describes ([[ref|OG||OG-19]]).",
-    "Two inventories disagree and both readings stand: the catalog holds 10 clusters, 3 alternate-index paths and 7 generation data group bases, while CICS exposes 8 files, so four clusters are reachable from batch alone ([[ref|OG||OG-09]])."
+    "**CardDemo holds no relational database.** The estate's records are fixed-length — 15 VSAM data sets, 7 generation data group bases and 17 sequential files — and every store's shape and length comes from a COBOL copybook, a program's file declaration or a job's sort or file-management control statement, except one: `AWS.M2.CARDDEMO.SECURITY.PS`, whose shape and length no source describes (`OG-19`).",
+    "Two inventories disagree and both readings stand: the catalog holds 10 clusters, 3 alternate-index paths and 7 generation data group bases, while CICS exposes 8 files, so four clusters are reachable from batch alone (`OG-09`)."
   ],
   "areas": [
     "Customer",
@@ -45,7 +45,7 @@
       "size": "500-byte records, 10-byte key, no catalogued entry (`app/jcl/DEFCUST.jcl`).",
       "writers": 0,
       "cls": "",
-      "what": "[[disp|Retire]] — `WAVE-B0`. **A stray cluster outside the application's qualifier**, keyed at 10 bytes where the master uses 9 ([[ref|OG||OG-18]]). [[ev|Needs SME]] (evidence `EV-03-003`)."
+      "what": "[[disp|Retire]] — `WAVE-B0`. **A stray cluster outside the application's qualifier**, keyed at 10 bytes where the master uses 9 (`OG-18`). [[ev|Needs SME]] (evidence `EV-03-003`)."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS",
@@ -133,7 +133,7 @@
       "size": "50 records of 36 characters against a 50-byte record, 1,850 bytes in all (`app/data/ASCII/cardxref.txt`).",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the cross-reference, **the one image narrower than its record**: 36 characters against 50 ([[ref|OG||OG-17]]). [[ev|Inferred]] (evidence `EV-03-011`)."
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the cross-reference, **the one image narrower than its record**: 36 characters against 50 (`OG-17`). [[ev|Inferred]] (evidence `EV-03-011`)."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS",
@@ -155,7 +155,7 @@
       "size": "A non-unique index of 26 bytes at offset 304, 39 catalogued records (`app/catlg/LISTCAT.txt`).",
       "writers": 0,
       "cls": "PCI, PII",
-      "what": "[[disp|Refactor]] — `WAVE-B4`. An index by processed timestamp. Nothing names it, so whether anything reads it is open ([[ref|OG||OG-09]], [[ref|OG||OG-28]]). [[ev|Inferred]] (evidence `EV-03-013`)."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. An index by processed timestamp. Nothing names it, so whether anything reads it is open (`OG-09`, `OG-28`). [[ev|Inferred]] (evidence `EV-03-013`)."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP",
@@ -210,7 +210,7 @@
       "size": "430-byte records, a limit of five generations, 5 catalogued (`app/jcl/DALYREJS.jcl`, `app/catlg/LISTCAT.txt`).",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "[[disp|Refactor]] — `WAVE-B4`. **Where a refused transaction goes with its reason.** Nothing reads it back, so the transaction becomes invisible ([[ref|OG||OG-16]]). [[ev|Observed]] (evidence `EV-03-018`)."
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **Where a refused transaction goes with its reason.** Nothing reads it back, so the transaction becomes invisible (`OG-16`). [[ev|Observed]] (evidence `EV-03-018`)."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.DALYTRAN.PS",
@@ -232,7 +232,7 @@
       "size": "One record of 350 bytes (`README.md`).",
       "writers": 0,
       "cls": "",
-      "what": "[[disp|Retain]] — `WAVE-B0`. A one-record skeleton that gives the master's key space a start. Nothing writes it; its content is unread ([[ref|OG||OG-12]]). [[ev|Needs SME]] (evidence `EV-03-020`)."
+      "what": "[[disp|Retain]] — `WAVE-B0`. A one-record skeleton that gives the master's key space a start. Nothing writes it; its content is unread (`OG-12`). [[ev|Needs SME]] (evidence `EV-03-020`)."
     },
     {
       "id": "TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS",
@@ -383,7 +383,7 @@
       "kind": "Sequential (PS)",
       "area": "Security",
       "layout": "R-SECURITY-PS",
-      "size": "Not established ([[ref|OG||OG-19]]).",
+      "size": "Not established (`OG-19`).",
       "writers": 0,
       "cls": "",
       "what": "[[disp|Rehost]] — `WAVE-B1`. **A data set the catalog holds and nothing else names**, so its content and owner stay unknown. [[ev|Needs SME]] (evidence `EV-03-034`)."
@@ -397,7 +397,7 @@
       "size": "One 80-byte record, a single data set with no generations (`app/cbl/CBTRN03C.cbl`).",
       "writers": 0,
       "cls": "",
-      "what": "[[disp|Refactor]] — `WAVE-B2`. **Dates set by hand.** The sort filters on its own literals, so header and rows can disagree ([[ref|OG||OG-13]]). [[ev|Observed]] (evidence `EV-03-035`)."
+      "what": "[[disp|Refactor]] — `WAVE-B2`. **Dates set by hand.** The sort filters on its own literals, so header and rows can disagree (`OG-13`). [[ev|Observed]] (evidence `EV-03-035`)."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.REPT",
@@ -419,7 +419,7 @@
       "size": "133-byte print lines from `FD-REPTFILE-REC`, 5 generations catalogued (`app/cbl/CBTRN03C.cbl`, `app/catlg/LISTCAT.txt`).",
       "writers": 1,
       "cls": "PCI, PII",
-      "what": "[[disp|Refactor]] — `WAVE-B2`. The transaction detail report. **Two members set its limit at five and at ten**; the catalog holds five ([[ref|OG||OG-20]]). [[ev|Observed]] (evidence `EV-03-037`)."
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The transaction detail report. **Two members set its limit at five and at ten**; the catalog holds five (`OG-20`). [[ev|Observed]] (evidence `EV-03-037`)."
     },
     {
       "id": "FIL-AWS.M2.CARDDEMO.STATEMNT.PS",
@@ -588,7 +588,7 @@
       "kind": "rec",
       "title": "CPY-CVACT03Y — card-to-customer-to-account cross-reference record",
       "source": "app/cpy/CVACT03Y.cpy",
-      "note": "Length: 50, the sum of the pictures. Used by: `PGM-CBACT03C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-XREFFILE`, `JOB-READXREF`. **The load file is 36 characters wide** because the trailing filler is absent ([[ref|OG||OG-17]]). `Observed` (evidence `EV-03-042`)",
+      "note": "Length: 50, the sum of the pictures. Used by: `PGM-CBACT03C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-XREFFILE`, `JOB-READXREF`. **The load file is 36 characters wide** because the trailing filler is absent (`OG-17`). `Observed` (evidence `EV-03-042`)",
       "fields": [
         {
           "name": "XREF-CARD-NUM",
@@ -621,7 +621,7 @@
       "kind": "rec",
       "title": "CPY-CVCUS01Y — customer master record",
       "source": "app/cpy/CVCUS01Y.cpy",
-      "note": "Length: 500, the sum of the pictures. Used by: `PGM-CBCUS01C`, `PGM-CBTRN01C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CUSTFILE`, `JOB-READCUST`. **`CUSTREC` declares the same `CUSTOMER-RECORD` name in the same 500 bytes**, so the estate holds two copybooks for one record and both are kept ([[ref|OG||OG-10]]). `Observed` (evidence `EV-03-043`)",
+      "note": "Length: 500, the sum of the pictures. Used by: `PGM-CBCUS01C`, `PGM-CBTRN01C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CUSTFILE`, `JOB-READCUST`. **`CUSTREC` declares the same `CUSTOMER-RECORD` name in the same 500 bytes**, so the estate holds two copybooks for one record and both are kept (`OG-10`). `Observed` (evidence `EV-03-043`)",
       "fields": [
         {
           "name": "CUST-ID",
@@ -744,7 +744,7 @@
       "kind": "rec",
       "title": "CPY-CUSTREC — the second declaration of the customer master record",
       "source": "app/cpy/CUSTREC.cpy",
-      "note": "Length: 500. Used by: `PGM-CBSTM03A`, which copies the member. **It declares a 01-level `CUSTOMER-RECORD` with the same names and bytes as `CPY-CVCUS01Y`**, differing only in the date-of-birth field name, and no store points at it ([[ref|OG||OG-10]]). `Observed` (evidence `EV-03-044`)",
+      "note": "Length: 500. Used by: `PGM-CBSTM03A`, which copies the member. **It declares a 01-level `CUSTOMER-RECORD` with the same names and bytes as `CPY-CVCUS01Y`**, differing only in the date-of-birth field name, and no store points at it (`OG-10`). `Observed` (evidence `EV-03-044`)",
       "fields": [
         {
           "name": "CUST-ID",
@@ -1236,7 +1236,7 @@
       "kind": "rec",
       "title": "R-DATEPARM — the date parameters the transaction report runs to",
       "source": "app/cbl/CBTRN03C.cbl",
-      "note": "Length: 80. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record**: the program declares one 80-byte field and 59 bytes of it stay undocumented ([[ref|OG||OG-13]]). `Needs SME` (evidence `EV-03-052`)",
+      "note": "Length: 80. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record**: the program declares one 80-byte field and 59 bytes of it stay undocumented (`OG-13`). `Needs SME` (evidence `EV-03-052`)",
       "fields": [
         {
           "name": "WS-START-DATE",
@@ -1401,7 +1401,7 @@
       "kind": "rec",
       "title": "R-DALYREJS — a rejected transaction with the reason it was rejected",
       "source": "app/cbl/CBTRN02C.cbl",
-      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer whose layout nothing declares ([[ref|OG||OG-16]]). `Needs SME` (evidence `EV-03-055`)",
+      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer whose layout nothing declares (`OG-16`). `Needs SME` (evidence `EV-03-055`)",
       "fields": [
         {
           "name": "FD-REJECT-RECORD",
@@ -1413,7 +1413,7 @@
           "name": "FD-VALIDATION-TRAILER",
           "picture": "X(80)",
           "key": false,
-          "note": "The reason, in 80 bytes. **No copybook, declaration or comment describes these bytes field by field**, so the reject reason cannot be read back ([[ref|OG||OG-16]])."
+          "note": "The reason, in 80 bytes. **No copybook, declaration or comment describes these bytes field by field**, so the reject reason cannot be read back (`OG-16`)."
         }
       ]
     },
@@ -1467,7 +1467,7 @@
       "kind": "rec",
       "title": "R-SECURITY-PS — the record of a data set nothing describes",
       "source": "app/catlg/LISTCAT.txt",
-      "note": "Length: not established. Used by: nothing. **No source describes the content**, so its fields and its owner stay open ([[ref|OG||OG-19]]). `Needs SME` (evidence `EV-03-059`)",
+      "note": "Length: not established. Used by: nothing. **No source describes the content**, so its fields and its owner stay open (`OG-19`). `Needs SME` (evidence `EV-03-059`)",
       "fields": []
     },
     "R-CUSTDATA-CLUSTER": {
@@ -1475,7 +1475,7 @@
       "kind": "rec",
       "title": "R-CUSTDATA-CLUSTER — the record of the stray customer cluster a definition job creates",
       "source": "app/jcl/DEFCUST.jcl",
-      "note": "Length: 500, key 10. Used by: `JOB-DEFCUST`. **No copybook describes the record**: the definition states a key length and a record length and nothing else, so only those two fields are listed ([[ref|OG||OG-18]]). `Needs SME` (evidence `EV-03-060`)",
+      "note": "Length: 500, key 10. Used by: `JOB-DEFCUST`. **No copybook describes the record**: the definition states a key length and a record length and nothing else, so only those two fields are listed (`OG-18`). `Needs SME` (evidence `EV-03-060`)",
       "fields": [
         {
           "name": "CUST-CLUSTER-KEY",
@@ -1514,7 +1514,7 @@
           "from": "CUSTOMER",
           "cardinality": "||--||",
           "to": "CUSTOMER-RECORD-COPY",
-          "label": "The same 500-byte `CUSTOMER-RECORD` declared twice, by `CVCUS01Y` and by `CUSTREC`, differing only in the date-of-birth field name ([[ref|OG||OG-10]])."
+          "label": "The same 500-byte `CUSTOMER-RECORD` declared twice, by `CVCUS01Y` and by `CUSTREC`, differing only in the date-of-birth field name (`OG-10`)."
         },
         {
           "from": "CUSTOMER",
@@ -1774,10 +1774,10 @@
       "list": [
         "**The transaction master holds one cycle only.** The five backup generations carry the rest, so a posted transaction leaves the estate after five cycles.",
         "**Seven stores are filled by an `IDCAMS` `REPRO` or a `DFSORT` step, not a program**, so a rewrite that ports the COBOL and drops the JCL loses them.",
-        "**One data set is described by no source.** `AWS.M2.CARDDEMO.SECURITY.PS` exists in the catalog and appears in no `DD`, copybook or inventory, so its content stays unknown ([[ref|OG||OG-19]]).",
-        "**Two copybooks declare the same customer record**, `CVCUS01Y` and `CUSTREC`, so a change made to one is invisible to the other ([[ref|OG||OG-10]]).",
-        "**Two records are shorter than their definitions**: `FIL-AWS.M2.CARDDEMO.CARDXREF.PS` is 36 characters against 50 bytes ([[ref|OG||OG-17]]) and `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ` defines 328 bytes of its 350 ([[ref|OG||OG-15]]), so a copy corrupts both.",
-        "**No store has a stated growth rate or retention period.** Every count here is one moment's population, and compliance periods and volumes stay open ([[ref|OG||OG-21]], [[ref|OG||OG-39]])."
+        "**One data set is described by no source.** `AWS.M2.CARDDEMO.SECURITY.PS` exists in the catalog and appears in no `DD`, copybook or inventory, so its content stays unknown (`OG-19`).",
+        "**Two copybooks declare the same customer record**, `CVCUS01Y` and `CUSTREC`, so a change made to one is invisible to the other (`OG-10`).",
+        "**Two records are shorter than their definitions**: `FIL-AWS.M2.CARDDEMO.CARDXREF.PS` is 36 characters against 50 bytes (`OG-17`) and `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ` defines 328 bytes of its 350 (`OG-15`), so a copy corrupts both.",
+        "**No store has a stated growth rate or retention period.** Every count here is one moment's population, and compliance periods and volumes stay open (`OG-21`, `OG-39`)."
       ]
     },
     "data_stores": {
@@ -1808,7 +1808,7 @@
         },
         {
           "representation": "Fixed-length records, `RECFM=FB` or `RECFM=F`",
-          "where_it_appears": "Every sequential data set and every VSAM cluster, at eleven established record lengths from 40 to 500 bytes, the security data set excepted ([[ref|OG||OG-19]]).",
+          "where_it_appears": "Every sequential data set and every VSAM cluster, at eleven established record lengths from 40 to 500 bytes, the security data set excepted (`OG-19`).",
           "what_conversion_must_preserve": "The record length. A `REPRO` copies records without reblocking and a short `DFSORT` record is padded, so a variable-length target changes what a load produces."
         },
         {
@@ -1829,7 +1829,7 @@
         {
           "representation": "No packed decimal, binary, nullable field, `REDEFINES` or `OCCURS` in any store record",
           "where_it_appears": "Every store record in the estate. `COMP` appears only in program working storage, never in a record written to a store.",
-          "what_conversion_must_preserve": "The absence itself: effort a mainframe conversion usually spends on packed decimal belongs here in the sign overpunch and the fixed lengths instead."
+          "what_conversion_must_preserve": "The absence itself. Conversion effort that would go to packed decimal goes to the sign overpunch and the fixed lengths instead."
         },
         {
           "representation": "Line-oriented output with no record type marker",
@@ -1910,11 +1910,11 @@
         {
           "store": "`FIL-AWS.M2.CARDDEMO.STATEMNT.PS`, `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML` and `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`",
           "rule": "One run's output: each is deleted at the start of the next run, so the estate holds the most recent statement run only.",
-          "where_the_rule_is_enforced": "`JOB-CREASTMT` `IEFBR14` step with `DISP=(MOD,DELETE,DELETE)` and `JOB-PRTCATBL` `DELDEF` (`app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`).",
+          "where_the_rule_is_enforced": "The `IEFBR14` delete step in `JOB-CREASTMT` and `JOB-PRTCATBL`'s `DELDEF` (`app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`; evidence `EV-04-018`).",
           "archive": "None, and none is possible from inside the application: whatever prints and mails the statement is outside the estate and unnamed."
         }
       ],
-      "text_2": "**Retention rests on job definitions rather than on a policy**: the transaction record lasts five cycles, the account balance has no prior copy, and the ten-record user file is rebuilt on every run, so no audit period is assured ([[ref|OG||OG-21]])."
+      "text_2": "**Retention rests on job definitions rather than on a policy**: the transaction record lasts five cycles, the account balance has no prior copy, and the ten-record user file is rebuilt on every run, so no audit period is assured (`OG-21`)."
     }
   }
 }
