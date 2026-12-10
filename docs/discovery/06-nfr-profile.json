@@ -1,8 +1,8 @@
 {
   "informs": "What a replacement for CardDemo must preserve beyond function: the nightly window the batch cycle has to fit, the concurrency the online side has to carry, the protection its data and credentials need, and the recovery a failed change now lacks (`README.md`).",
   "intro": [
-    "CardDemo has **23 requirements, 14 of them rated high**, each drawn from what the sources state rather than from a measurement, and each paired with what holds today and what the target must do instead.",
-    "Where a number would stand, the requirement states what the source does establish and names the question that only runtime evidence can close (`OG-38`, `OG-39`, `OG-40`); the gaps themselves sit in [[ref|OG||document 10]]."
+    "Each requirement pairs the statement the application makes today with what a replacement must do instead, and **no measured value exists** for any of them (`OG-38`, `OG-39`, `OG-40`).",
+    "Where a number would stand, the requirement states what the source does establish and names the question that only runtime evidence can close; the gaps themselves sit in [[ref|OG||document 10]]."
   ],
   "sections": {
     "summary": {
@@ -40,31 +40,31 @@
     },
     "performance": {
       "text": "**The cycle's shape is fixed and its speed is unmeasured.** Both the batch window and online response are sized from structure alone, so each requirement below pairs the source statement that fixes it with the measurement that would size it (`README.md`).",
-      "batch_performance_by_workflow_text": "**The batch estate runs as one queue with almost no dependency enforcement**: 29 job members, four `COND=` checks in two of them, and nine members that neither documented order schedules. A failed step stops its own job only, so the target must express the order as a dependency graph (`README.md`; evidence `EV-06-001`).",
-      "batch_performance_by_workflow_text_2": "**Only one duration is stated anywhere: two members allow a full day of processor time**, which leaves the window's length for the target to measure on the current cycle rather than deduce from its structure (`app/jcl/CREASTMT.JCL`, `app/jcl/CBADMCDJ.jcl`).",
-      "critical_stream_text": "**The cycle is a chain, so its elapsed time is the sum of its steps rather than the longest of them.** Nine steps sit between the file close and the file open, and the posting step is the only one whose work grows with the day's volume, so the target must shorten the chain, not one step (`README.md`; evidence `EV-06-002`).",
+      "batch_performance_by_workflow_text": "**The batch estate runs as one queue with almost no dependency enforcement**: 29 job members, four `COND=` checks in two of them, and nine members that neither documented order schedules. A failed step stops its own job only, so the target must express the order as a dependency graph (evidence `EV-06-001`; `README.md`).",
+      "batch_performance_by_workflow_text_2": "**No member states how long the cycle takes: the only processor-time setting in the batch is `TIME=1440` on two job cards**, which leaves the window's length for the target to measure on the current cycle rather than deduce from its structure (evidence `EV-06-027`; `app/jcl/CREASTMT.JCL`, `app/jcl/CBADMCDJ.jcl`).",
+      "critical_stream_text": "**The cycle is a chain, so its elapsed time is the sum of its steps rather than the longest of them.** Nine steps sit between the file close and the file open, and the posting step is the only one whose work grows with the day's volume, so the target must shorten the chain, not one step (evidence `EV-06-002`; `README.md`).",
       "critical_stream_text_2": "**Several steps could run side by side** — the nine load jobs write nine separate data sets, and the accrual and statement builds touch their own files — but no member runs anything in parallel and no source says whether they would contend, so the target must prove any parallelism it relies on (`README.md`).",
       "online_performance_by_screen_text": "**One request asks the region for one screen's work**, because every conversation is pseudo-conversational: a sign-on reads one security record and a paging screen reads ten records. Response time is therefore bounded by file concurrency rather than by request size, so a per-screen objective must be measured before the target is sized (`app/cbl/COSGN00C.cbl`).",
-      "online_performance_by_screen_text_2": "**Two screens walk a whole file and one builds a report job, so the target must size them first**: the paging transactions scan the user and transaction masters, the card lookups run through alternate indexes on the account key, and the report transaction assembles up to 1,000 lines before it returns (`app/cbl/CORPT00C.cbl`; evidence `EV-06-003`).",
+      "online_performance_by_screen_text_2": "**Two screens walk a whole file and one builds a report job, so the target must size them first**: the paging transactions scan the user and transaction masters, the card lookups run through alternate indexes on the account key, and the report transaction assembles up to 1,000 lines before it returns (evidence `EV-06-003`; `app/cbl/CORPT00C.cbl`).",
       "performance_requirements_table": [
         {
           "id": "NFR-01",
           "requirement": "**The nightly cycle finishes, and the files are back with CICS, before the business day starts.**",
-          "today": "**Five of eight files leave the region for the whole window, and no start time, deadline or elapsed time is recorded** (`app/jcl/CLOSEFIL.jcl`; `OG-38`; evidence `EV-06-004`).",
+          "today": "**Five of eight files leave the region for the whole window, and no start time, deadline or elapsed time is recorded** (evidence `EV-06-004`; `app/jcl/CLOSEFIL.jcl`; `OG-38`).",
           "the_new_system_must": "Run inside an agreed window with a measured duration and a stated margin, proven on a rehearsal that reproduces the current cycle's results.",
           "risk": "High"
         },
         {
           "id": "NFR-02",
           "requirement": "**Posting a day's transactions completes inside the window, however large the day is.**",
-          "today": "**Posting is one step over the whole daily file, and neither its size nor the step's time is recorded** (`app/jcl/POSTTRAN.jcl`; `OG-38`; evidence `EV-06-005`).",
+          "today": "**Posting is one step over the whole daily file, and neither its size nor the step's time is recorded** (evidence `EV-06-005`; `app/jcl/POSTTRAN.jcl`; `OG-38`).",
           "the_new_system_must": "Produce the same per-record result at a throughput measured on the current system, with the window sized from a real peak day, not a sample.",
           "risk": "High"
         },
         {
           "id": "NFR-03",
           "requirement": "**A report asked for from a screen does not hold the terminal while it runs.**",
-          "today": "**The report job is submitted and the screen returns at once**, but nothing reports whether the job ran, failed or produced anything (`app/cbl/CORPT00C.cbl`; evidence `EV-06-006`).",
+          "today": "**The report job is submitted and the screen returns at once**, but nothing reports whether the job ran, failed or produced anything (evidence `EV-06-006`; `app/cbl/CORPT00C.cbl`).",
           "the_new_system_must": "Keep the request asynchronous and add status — submitted, completed or failed — with the report retrievable by the person who asked for it.",
           "risk": "Medium"
         },
@@ -80,35 +80,35 @@
     "scalability": {
       "text": "**Almost nothing runs in parallel today**: one string per CICS file, locking updates with no record-level sharing, whole-file batch steps, and fixed allocations on one volume. Growing a store today means taking the system down to redefine it, so the target must add capacity without an outage (`app/csd/CARDDEMO.CSD`, `app/jcl/ACCTFILE.jcl`).",
       "growth_text": "**No growth rate can be stated**: the only figures are a point-in-time count of records and allocated space, registered store by store as corroboration in [[ref|3|data_stores|document 3]], so sizing starts from record ceilings and a measured production volume (`app/catlg/LISTCAT.txt`).",
-      "growth_text_2": "**Every cluster was created with the same small ceiling** — one cylinder of primary space and five of secondary — and 14 of the 16 sequential allocations are in the cylinder form; CICS itself imposes no record limit on any file (`app/jcl/ACCTFILE.jcl`, `app/jcl/POSTTRAN.jcl`; evidence `EV-06-007`).",
+      "growth_text_2": "**Sizing follows the allocation each data set was given**: 14 of the 16 sequential allocations are in the cylinder form, and CICS imposes no record limit on any file (evidence `EV-06-007`, `EV-06-011`; `app/jcl/ACCTFILE.jcl`, `app/jcl/POSTTRAN.jcl`, `app/csd/CARDDEMO.CSD`). `NFR-08` states the requirement that follows.",
       "processor_capacity_text": "**No processor figure is stated**: no MSU value, capacity report or capacity plan exists. The structural finding is what matters — one string per file and one job at a time mean added work becomes queueing before it becomes throughput (`app/csd/CARDDEMO.CSD`).",
-      "processor_capacity_text_2": "**The capacity statements the sources do make are about room, not rate**: every file is defined with the same fixed buffer settings, no definition limits records, and every transaction shares one class, so none is given priority (`app/csd/CARDDEMO.CSD`; evidence `EV-06-008`).",
+      "processor_capacity_text_2": "**The capacity statements the sources do make are about room, not rate**: every file is defined with the same fixed buffer settings, no definition limits records, and every transaction shares one class, so none is given priority (evidence `EV-06-008`, `EV-06-026`; `app/csd/CARDDEMO.CSD`).",
       "scalability_requirements_table": [
         {
           "id": "NFR-05",
           "requirement": "**Many users can work the same file at once without queueing behind each other.**",
-          "today": "**Each of the eight file definitions allows one request at a time**, and the account and transaction masters are among them (`app/csd/CARDDEMO.CSD`; evidence `EV-06-008`).",
+          "today": "**Each of the eight file definitions allows one request at a time**, and the account and transaction masters are among them (evidence `EV-06-008`; `app/csd/CARDDEMO.CSD`).",
           "the_new_system_must": "Serve concurrent readers and writers without a single-string serialisation per file, and be sized from a measured concurrent-user count rather than a licence count.",
           "risk": "High"
         },
         {
           "id": "NFR-06",
           "requirement": "**A reader and a writer of the same record see a defined picture of each other's work.**",
-          "today": "**A browse can return a record whose update is not yet committed**, and the isolation the application relies on is stated nowhere (`app/csd/CARDDEMO.CSD`; evidence `EV-06-009`).",
+          "today": "**A browse can return a record whose update is not yet committed**, and the isolation the application relies on is stated nowhere (evidence `EV-06-009`; `app/csd/CARDDEMO.CSD`).",
           "the_new_system_must": "State an isolation level per data store, meet it under concurrent online and batch access, and prove the account balance cannot be read half-updated.",
           "risk": "Medium"
         },
         {
           "id": "NFR-07",
           "requirement": "**Capacity can grow beyond one CICS region and one LPAR.**",
-          "today": "**No record-level sharing is configured and no cluster uses the cross-region share option**, leaving a second region with VSAM defaults alone (`app/csd/CARDDEMO.CSD`, `app/jcl/ACCTFILE.jcl`; evidence `EV-06-010`).",
+          "today": "**No record-level sharing is configured and no cluster uses the cross-region share option**, leaving a second region with VSAM defaults alone (evidence `EV-06-010`; `app/csd/CARDDEMO.CSD`, `app/jcl/ACCTFILE.jcl`).",
           "the_new_system_must": "Provide a scale-out path that does not depend on one region's locking, and a documented rule for two writers of one record.",
           "risk": "Medium"
         },
         {
           "id": "NFR-08",
           "requirement": "**Data volumes grow without a redefinition of every data set.**",
-          "today": "**Each cluster holds one cylinder of primary space and five of secondary**, so growth means redefining the cluster (`app/jcl/ACCTFILE.jcl`; evidence `EV-06-011`).",
+          "today": "**Each cluster holds one cylinder of primary space and five of secondary**, so growth means redefining the cluster (evidence `EV-06-011`; `app/jcl/ACCTFILE.jcl`).",
           "the_new_system_must": "Size every store from a measured volume with headroom for growth, and allocate so that growth does not need an outage.",
           "risk": "Medium"
         }
@@ -120,42 +120,42 @@
         {
           "id": "NFR-09",
           "requirement": "**A user's password cannot be recovered from what the application stores.**",
-          "today": "**The stored bytes are the password**: an eight-character field compared with a plain `=` at sign-on, with no hash, salt or encryption (`app/cpy/CSUSR01Y.cpy`; evidence `EV-06-012`).",
+          "today": "**The stored bytes are the password**: an eight-character field compared with a plain `=` at sign-on, with no hash, salt or encryption (evidence `EV-06-012`; `app/cpy/CSUSR01Y.cpy`).",
           "the_new_system_must": "Store a verifier that cannot be reversed into the password, and never carry the password itself through an interface, a queue or a log.",
           "risk": "High"
         },
         {
           "id": "NFR-10",
           "requirement": "**Guessing, stale credentials and weak passwords are limited by the system, not by the operator.**",
-          "today": "**Nothing limits a repeated guess**: a wrong password returns to the screen with no counter, delay or lock, and no credential expires (`app/cbl/COSGN00C.cbl`; evidence `EV-06-013`).",
+          "today": "**Nothing limits a repeated guess**: a wrong password returns to the screen with no counter, delay or lock, and no credential expires (evidence `EV-06-013`; `app/cbl/COSGN00C.cbl`).",
           "the_new_system_must": "Enforce a stated password policy, a failed-attempt lock-out and a credential lifetime, and record refusals so a pattern can be seen.",
           "risk": "High"
         },
         {
           "id": "NFR-11",
           "requirement": "**No environment starts life with credentials that are already known.**",
-          "today": "**Ten accounts share one eight-character password written into a job member**, which the documented batch order re-runs, restoring those credentials (`app/jcl/DUSRSECJ.jcl`; evidence `EV-06-014`).",
+          "today": "**Ten accounts share one eight-character password written into a job member**, which the documented batch order re-runs, restoring those credentials (evidence `EV-06-014`; `app/jcl/DUSRSECJ.jcl`).",
           "the_new_system_must": "Provision accounts without a password in source control or a job, force a first-use change, and make the reset path an audited administrative action.",
           "risk": "High"
         },
         {
           "id": "NFR-12",
           "requirement": "**Access to a transaction is authorised somewhere other than inside the transaction.**",
-          "today": "**CICS applies no resource or command security to any of the 18 transactions**; a one-character user type is the only authorisation in place (`app/csd/CARDDEMO.CSD`).",
+          "today": "**CICS applies no resource or command security to any of the 18 transactions**; a one-character user type is the only authorisation (evidence `EV-06-026`; `app/csd/CARDDEMO.CSD`).",
           "the_new_system_must": "Have an authorisation point outside the application covering function, data and commands, with a profile design that can be reviewed and tested.",
           "risk": "High"
         },
         {
           "id": "NFR-13",
           "requirement": "**Card data cannot be read out of the data the application stores.**",
-          "today": "**The card number and its verification value are stored as plain values**, with no encryption or token field in the record (`app/cpy/CVACT02Y.cpy`; evidence `EV-06-015`).",
+          "today": "**The card number and its verification value are stored as plain values**, with no encryption or token field in the record (evidence `EV-06-015`; `app/cpy/CVACT02Y.cpy`).",
           "the_new_system_must": "Keep card numbers and verification values out of the stores or in a vault reached by token; state the boundary the data may not cross.",
           "risk": "High"
         },
         {
           "id": "NFR-14",
           "requirement": "**A change to a balance, a card or a security record can be attributed afterwards.**",
-          "today": "**No file journals anything and no master record carries a user or change-time field**, so a change cannot be attributed afterwards (`app/csd/CARDDEMO.CSD`; evidence `EV-06-016`).",
+          "today": "**No file journals anything and no master record carries a user or change-time field**, so a change cannot be attributed afterwards (evidence `EV-06-016`; `app/csd/CARDDEMO.CSD`).",
           "the_new_system_must": "Record who changed what and when, retain it for the period the business requires, and make it readable without the transaction that wrote it.",
           "risk": "Medium"
         }
@@ -170,21 +170,21 @@
             {
               "id": "NFR-15",
               "requirement": "**A failed job restarts from where it stopped, not from where it started.**",
-              "today": "**Nine of the ten batch programs abort on the first error**, and no member carries a checkpoint or restart parameter (`app/cbl/CBACT01C.cbl`; `OG-42`; evidence `EV-06-017`).",
+              "today": "**Nine of the ten batch programs abort on the first error**, and no member carries a checkpoint or restart parameter (evidence `EV-06-017`; `app/cbl/CBACT01C.cbl`; `OG-42`).",
               "the_new_system_must": "Restart at a step or a checkpoint with the restart point recorded, and prove it by stopping the cycle mid-run and starting it again.",
               "risk": "High"
             },
             {
               "id": "NFR-16",
               "requirement": "**Running the posting twice does not apply a day's transactions twice.**",
-              "today": "**Nothing marks a transaction as applied**, so a second run on the same input re-applies every amount to the balances (`app/cbl/CBTRN02C.cbl`; evidence `EV-06-018`).",
+              "today": "**Nothing marks a transaction as applied**, so a second run on the same input re-applies every amount to the balances (evidence `EV-06-018`; `app/cbl/CBTRN02C.cbl`).",
               "the_new_system_must": "Make posting idempotent by a recorded key or a guard a second run sees; prove it by running the same day twice and comparing balances.",
               "risk": "High"
             },
             {
               "id": "NFR-17",
               "requirement": "**A failed statement build does not leave the business with no statement at all.**",
-              "today": "**The statement job deletes the previous statements before it builds the new ones**, so a failure leaves nothing in their place (`app/jcl/CREASTMT.JCL`; evidence `EV-06-019`).",
+              "today": "**The statement job deletes the previous statements before it builds the new ones**, so a failure leaves nothing in their place (evidence `EV-06-019`; `app/jcl/CREASTMT.JCL`).",
               "the_new_system_must": "Build beside the live output and publish on success, so the last good statement survives a failed run.",
               "risk": "Medium"
             }
@@ -196,14 +196,14 @@
             {
               "id": "NFR-18",
               "requirement": "**Taking the files away from CICS, and giving them back, is verified rather than assumed.**",
-              "today": "**The step's condition code comes from the console session, not the command**, so nothing confirms a file closed or reopened (`app/jcl/CLOSEFIL.jcl`; `OG-37`; evidence `EV-06-020`).",
+              "today": "**The step's condition code comes from the console session, not the command**, so nothing confirms a file closed or reopened (evidence `EV-06-020`; `app/jcl/CLOSEFIL.jcl`; `OG-37`).",
               "the_new_system_must": "Quiesce and restore with an operation whose result is observed, and fail the cycle visibly when the state it needs was not reached.",
               "risk": "High"
             },
             {
               "id": "NFR-19",
               "requirement": "**A user working while the files are gone is told what happened.**",
-              "today": "**A sign-on during the window fails with a generic message, and no source states how long the window lasts** (`app/cbl/COSGN00C.cbl`; `OG-41`; evidence `EV-06-021`).",
+              "today": "**A sign-on during the window fails with a generic message, and no source states how long the window lasts** (evidence `EV-06-021`; `app/cbl/COSGN00C.cbl`; `OG-41`).",
               "the_new_system_must": "Define and publish each function's behaviour during the window — refused with a stated message, queued or served — and hold it in the target.",
               "risk": "Medium"
             }
@@ -215,14 +215,14 @@
             {
               "id": "NFR-20",
               "requirement": "**A change that fails part way is backed out, leaving no half-written record.**",
-              "today": "**Every file the transactions use keeps no journal**, so a failed task cannot be backed out or restarted (`app/csd/CARDDEMO.CSD`; evidence `EV-06-022`).",
+              "today": "**Every file the transactions use keeps no journal**, so a failed task cannot be backed out or restarted (evidence `EV-06-022`; `app/csd/CARDDEMO.CSD`).",
               "the_new_system_must": "Make each business change an all-or-nothing unit with a recoverable log, and state what happens to a request interrupted in the middle of an update.",
               "risk": "High"
             },
             {
               "id": "NFR-21",
               "requirement": "**What failed can be diagnosed from what the system keeps.**",
-              "today": "**Failed transactions take a dump**, but its destination, retention and access route are stated nowhere, and batch diagnostics stop at SYSOUT (`app/csd/CARDDEMO.CSD`; evidence `EV-06-023`).",
+              "today": "**Failed transactions take a dump**, but its destination, retention and access route are stated nowhere, and batch diagnostics stop at SYSOUT (evidence `EV-06-023`; `app/csd/CARDDEMO.CSD`).",
               "the_new_system_must": "Keep an equivalent dump and status diagnostic for every failed request, with a stated destination, retention and access route.",
               "risk": "Low"
             }
@@ -234,14 +234,14 @@
             {
               "id": "NFR-22",
               "requirement": "**The order the run book describes is enforced by the system, not by the person reading it.**",
-              "today": "**No scheduler definition, calendar, dependency or run book is documented**; only the two job-order tables state the order (`README.md`; `OG-01`; evidence `EV-06-024`).",
+              "today": "**No scheduler definition, calendar, dependency or run book is documented**; only the two job-order tables state the order (evidence `EV-06-024`; `README.md`; `OG-01`).",
               "the_new_system_must": "Express the cycle as an explicit dependency graph with a calendar, failure propagation and a restart entry point, and treat the order as code.",
               "risk": "High"
             },
             {
               "id": "NFR-23",
               "requirement": "**The interest accrual runs for the date the operator chooses.**",
-              "today": "**The accrual date is a literal inside the member**, so another date means editing the job (`app/jcl/INTCALC.jcl`; evidence `EV-06-025`).",
+              "today": "**The accrual date is a literal inside the member**, so another date means editing the job (evidence `EV-06-025`; `app/jcl/INTCALC.jcl`).",
               "the_new_system_must": "Take the accrual date from the run rather than the member, reject a date it cannot use, and record which date each run accrued for.",
               "risk": "High"
             }

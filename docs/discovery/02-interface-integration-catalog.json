@@ -1,7 +1,7 @@
 {
-  "informs": "Informs every decision about what crosses the application boundary: which files, generations, queues, screens and shared data sets a re-host or a rewrite must keep feeding, in which direction, and what the receiving side does with data it cannot use.",
+  "informs": "Which files, generations, queues, screens and shared data sets a re-host or a rewrite must keep feeding, in which direction, and what the receiving side does with data it cannot use.",
   "intro": [
-    "**Thirty crossings carry data, commands or screens between CardDemo and everything outside it**: twelve inbound, ten outbound and eight two-way. Each carries an `IFC-` identifier defined only in this catalog, so a re-host that keeps these rows keeps the boundary.",
+    "**Every crossing between CardDemo and the outside world appears here once**, each with an `IFC-` number defined only in this catalog, so a re-host that keeps these rows keeps the boundary.",
     "**Two questions face a team that replaces the application.** Which crossings must keep their exact artifact and timing, and who receives the rejects, the reports and the statements? The register fixes the first; each contract states what a receiver relies on and does with bad data. No recipient is named in any source (`OG-33`, `OG-34`)."
   ],
   "sections": {
@@ -38,7 +38,7 @@
       "list": [
         "**The load stream judges nothing.** `IDCAMS REPRO` copies into a cluster deleted and redefined a step earlier, so no field is validated and only the key is checked (`app/jcl/ACCTFILE.jcl`).",
         "**Posting is the only crossing that rejects a transaction**, and four conditions are the whole of its validation: card, account, credit limit and account expiry (`app/cbl/CBTRN02C.cbl`).",
-        "**Nothing reads the reject file.** The posting step alone writes it and no report is built from it, so a rejected transaction is invisible once written (`app/jcl/POSTTRAN.jcl`, `app/jcl/DALYREJS.jcl`).",
+        "**Nothing in the documented estate reads the reject file**, so a rejected transaction is invisible once written (`app/jcl/POSTTRAN.jcl`, `app/jcl/DALYREJS.jcl`).",
         "**The report's date window is stated three ways**: two sort literals, a parameter file no member creates, and inline cards from a screen (`app/proc/TRANREPT.prc`).",
         "**Three of the eight CICS files sit outside the batch cycle's close and open steps**, so a window that skips the card or customer load leaves them open (`app/jcl/CARDFILE.jcl`, `app/jcl/CUSTFILE.jcl`)."
       ]
@@ -132,7 +132,7 @@
       ]
     },
     "interface_register": {
-      "text": "The register fixes each interface in the order it was established. Direction states what the crossing does to the application; coupling whether either side can be replaced without the other's code changing; each layout cell names the record layout whose fields sit in [[ref|3|data_layouts|the data layouts]]. Every estate reference reads (new): no estate dependency map exists (`OG-33`).",
+      "text": "**Thirty crossings carry data, commands or screens: twelve inbound, and each carries one `IFC-` number.** Posting alone rejects a record, and operator `CEMT` commands alone keep the eight shared files apart. Direction, coupling and layout are per row, and every estate reference reads (new), because no estate dependency map exists (`OG-33`).",
       "table": [
         {
           "id": "`IFC-01`",
@@ -407,7 +407,7 @@
       ]
     },
     "data_contracts": {
-      "text": "Each contract states what the receiving side checks, what it does with data it cannot use and whether a record can be processed twice. Positions, pictures and lengths are in [[ref|3|data_layouts|the data layouts]]. The unnamed recipients and the absent estate map are gaps in [[ref|OG||document 10]] (`OG-33`, `OG-34`, `OG-01`).",
+      "text": "**A load checks that its input opens and that each record fits; posting alone rejects a business error.** No source names a recipient (`OG-34`). Each contract gives the checks, the handling of bad data and duplicate protection; positions, pictures and lengths are in [[ref|3|data_layouts|the data layouts]], and the absent estate map is a gap in [[ref|OG||document 10]] (`OG-33`, `OG-01`).",
       "contracts": [
         {
           "title": "`IFC-01` to `IFC-10` — loading a fixed-width extract into a cluster",
@@ -511,7 +511,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "**A reject record is the whole rejected transaction followed by a trailer: a four-digit reason and 76 characters of text** (evidence `EV-02-011`). The four codes are the only vocabulary the file carries, and nothing reads the file, so a rejected transaction becomes invisible once written."
+              "text": "**A reject record is the whole rejected transaction followed by a trailer: a four-digit reason and 76 characters of text**, a shape only the writing program declares (evidence `EV-02-011`). The four codes are the only vocabulary the file carries."
             },
             {
               "type": "h4",
@@ -673,7 +673,7 @@
               "items": [
                 "`IFC-20` prints category balances after a sort reformats them; a non-numeric balance becomes a partly blank field rather than an error.",
                 "`IFC-21` abends when a card number is missing from the cross reference, and the failed step deletes the partial report it was writing.",
-                "`IFC-22` abends on any file status but success or end-of-file; as committed, a corrupted continuation line in the statement allocation fails the step first."
+                "`IFC-22` abends on any file status but success or end-of-file; as the member stands today, a corrupted continuation line in the statement allocation fails the step first."
               ]
             },
             {

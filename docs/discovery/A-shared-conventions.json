@@ -1,8 +1,8 @@
 {
   "informs": "Explains how to read the other twelve documents: what each identifier prefix means and where its definition sits, what each evidence badge and disposition term commits a reader to, what the mainframe vocabulary means, which sources the set covers, and how the documents depend on each other.",
   "intro": [
-    "This file is the key to the other twelve documents. It states each identifier, evidence and disposition convention once, explains every mainframe term, records what the sources cover, and indexes where each identifier type is defined and which documents cite it.",
-    "**No identifier is defined here and no unit fact is stated here.** A count quoted here is the count its owning document establishes; where the two disagree, the owner is right. A fact that could not be established becomes a gap: the 47 entries of [[ref|OG||the gap register]] are part of the deliverable, not a caveat on it."
+    "This file is the key to the other twelve documents and to the evidence register their `EV-` citations point to. It states each identifier, evidence and disposition convention once, explains every mainframe term, records what the sources cover, and indexes where each identifier type is defined and which documents cite it.",
+    "**Identifiers and unit facts are referenced here, never defined.** A count quoted here is its owning document's count, which holds where the two disagree. A fact that cannot be established becomes a gap: the 47 entries of [[ref|OG||the gap register]] are part of the deliverable."
   ],
   "sections": {
     "summary": {
@@ -10,7 +10,7 @@
       "kpis": [
         {
           "value": "13",
-          "label": "files: twelve documents and the application record"
+          "label": "files: twelve documents and the application record, plus the evidence register outside them"
         },
         {
           "value": "131",
@@ -826,7 +826,7 @@
         {
           "tier": "Foundation",
           "documents": "[[ref|0||0]] business overview, [[ref|1||1]] technology and platform inventory, [[ref|2||2]] interface and integration catalog, [[ref|3||3]] data architecture",
-          "can_start_when": "None: these four are the base. Document 2 depends on 3, 4 and 5 for the stores and workflows its interfaces carry."
+          "can_start_when": "Nothing upstream: these four are the base; document 2 depends on 3, 4 and 5 for the stores and workflows its interfaces carry."
         },
         {
           "tier": "Behaviour",

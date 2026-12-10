@@ -1,12 +1,12 @@
 {
-  "informs": "What a target environment must reproduce: one COBOL compiler level, CICS over VSAM for the online half, JCL and the IBM utilities for the batch half, and the shared members and in-house routines a rewrite has to replace.",
+  "informs": "What a target environment must reproduce: the COBOL compiler level, CICS over VSAM for the online half, JCL and the IBM utilities for the batch half, and the shared members and in-house routines a rewrite has to replace.",
   "intro": [
-    "The estate is uniform, and that uniformity is what makes the modernization tractable: **one language at one compiler level**, one online technology and one batch technology. Each unit's reach and size is stated here so a reader can judge what a rewrite displaces.",
+    "This document sets out the estate's technology — the compiler dialects, the runtime and vendor products, and the library units a rewrite must replace or carry — and gives each unit's reach and size, so a reader can judge what a rewrite displaces.",
     "Programs, jobs, transactions and data stores are defined by the documents that own them — [[ref|4|workflows|document 4]] for the batch side, [[ref|5|workflows|document 5]] for the online side and [[ref|3|data_stores|document 3]] for the stores — and this document holds the technology facts those units share (`app/cbl`, `app/csd/CARDDEMO.CSD`)."
   ],
   "sections": {
     "summary": {
-      "text": "**Modernization is a platform exercise, not a language conversion.** Every program is COBOL at one compiler level, the online half is CICS over VSAM and the batch half is JCL; no database, message broker or scheduler is in use. The data definitions and the file control live in IBM utilities outside the code, and a small set of COBOL dialect features must be absorbed (`app/jcl`, `samples/proc/BUILDONL.prc`).",
+      "text": "**Modernization is a platform exercise, not a language conversion.** Every program is COBOL, the online half is CICS over VSAM and the batch half is JCL; no database, message broker or scheduler is in use. The data definitions and the file control live in IBM utilities outside the code, and a small set of COBOL dialect features must be absorbed (`app/jcl`, `samples/proc/BUILDONL.prc`).",
       "kpis": [
         {
           "value": "28",
@@ -34,7 +34,7 @@
         }
       ],
       "list": [
-        "**One language, one compiler level.** Every program is COBOL compiled by `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63`, so one compiler upgrade covers the estate (`samples/proc/BUILDBAT.prc`).",
+        "**One compiler level across the estate.** `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63` compiles every program, so a single compiler upgrade covers the whole estate (`samples/proc/BUILDBAT.prc`).",
         "**Navigation is data.** Most `EXEC CICS XCTL` commands take the next program from working storage, so a target needs a dispatcher rather than a table of hard-wired links (`app/cbl/COMEN01C.cbl`).",
         "**`CBSTM03B` has no entry point.** `CBSTM03A` calls it and no job runs it, so its place in the estate is a call, not a schedule (`app/cbl/CBSTM03A.CBL`).",
         "**`UNUSED1Y` is the only member no program copies.** It repeats the eighty-byte security record; `CSSTRPFY` and `CSUTLDWY` are copied by five programs and one (`app/cpy/UNUSED1Y.cpy`).",
@@ -43,7 +43,7 @@
       ]
     },
     "languages_and_dialects": {
-      "text": "COBOL is the only language, and all 28 programs compile at one level: a CICS dialect for the 17 online programs and a batch dialect for the rest. The counts below cover programs only; source that no compiler sees is counted in the second table (`app/cbl`).",
+      "text": "COBOL is the only language, and all 28 programs fall into two dialects: a CICS dialect for the 17 online programs and a batch dialect for the rest. The counts below cover programs only; source that no compiler sees is counted in the second table (`app/cbl`).",
       "table": [
         {
           "_group": "COBOL is the only language in the estate, split by the compiler dialect each kind is built with"
@@ -66,7 +66,7 @@
         },
         {
           "language": "COBOL",
-          "compiler_or_dialect": "Enterprise COBOL, callable subprogram: `PROCEDURE DIVISION USING` three `PIC X` parameters, no CICS command and no file of its own; build procedure unestablished (`OG-08`)",
+          "compiler_or_dialect": "Enterprise COBOL, callable subprogram: `PROCEDURE DIVISION USING` three character parameters, no CICS command and no file of its own; build procedure unestablished (`OG-08`)",
           "programs": "1",
           "lines_of_code": "157",
           "share": "0.8%",
@@ -221,7 +221,7 @@
         },
         {
           "feature": "Two fixed-format copybooks beside free-format source",
-          "programs": "3 members, 2 fixed and 1 in part",
+          "programs": "3 members: 2 fixed and 1 in part. The other 25 copybooks and all 28 programs are free-format.",
           "why_it_matters": "Fixed-format members carry sequence numbers and code from column 8, so reformatting must be a deliberate step (`app/cpy/CVCRD01Y.cpy`) (evidence `EV-01-014`)",
           "evidence": "Observed"
         }
@@ -237,7 +237,7 @@
         },
         {
           "component": "CICS transaction server",
-          "used_for": "The online half: 18 transactions, 17 mapsets, 18 programs, 8 files, 2 libraries and 1 queue in one group",
+          "used_for": "The online half: the online estate's transactions, mapsets, programs, files, libraries and queue; the sources table of the languages section gives the counts",
           "features_actually_used": "`CONCURRENCY(QUASIRENT)`, `EXECKEY(USER)` and `API(CICSAPI)` on the programs; no record-level sharing, journaling or forward recovery; the installed release is unconfirmed (`OG-07`) (`app/csd/CARDDEMO.CSD`) (evidence `EV-01-016`)",
           "evidence": "Inferred"
         },
@@ -339,14 +339,14 @@
         {
           "product": "IBM Enterprise COBOL compiler (`IGYCRCTL`)",
           "vendor": "IBM",
-          "role": "Compile all 28 programs at one compiler level, in a CICS dialect for the online half and a batch dialect for the rest",
+          "role": "Compile every program, in a CICS dialect for the online half and a batch dialect for the rest",
           "depends_on_it": "Every build, at `COBLIB=IGY.SIGYCOMP.V63` (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
           "replace_or_retain": "Replaced by the target compiler or translated code; the dialect features above are what it must absorb"
         }
       ]
     },
     "third_party_and_in_house_libraries": {
-      "text": "The table holds 35 estate units — one callable utility, sixteen copybooks that are not record layouts and seventeen generated screen maps — plus the two CICS-supplied members absent from the estate. **Each row gives the unit's size and reach.** The twelve store-record copybooks belong to [[ref|3|data_layouts|document 3]] (`app/cpy`).",
+      "text": "**A rewrite retires the copybooks with the programs that copy them and carries `PGM-CSUTLDTC` forward.** The table's 35 rows hold 34 estate units — one callable utility, sixteen copybooks that are not record layouts and seventeen generated screen maps — beside one row for the two CICS-supplied members. Store-record copybooks are in [[ref|3|data_layouts|document 3]] (`app/cpy`).",
       "table": [
         {
           "name": "`PGM-CSUTLDTC` — `CSUTLDTC`",

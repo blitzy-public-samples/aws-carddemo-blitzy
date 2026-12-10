@@ -1,7 +1,7 @@
 {
   "informs": "Whether CardDemo's data can move as it stands, and what a target schema, a conversion and a retention design must preserve: every data store, the record it holds, the programs that change it, how values are encoded and what removes data.",
   "intro": [
-    "**CardDemo holds no relational database.** The estate's records are fixed-length — 15 VSAM data sets, 7 generation data group bases and 17 sequential files — and every store's shape and length comes from a COBOL copybook, a program's file declaration or a job's sort or file-management control statement, except one: `AWS.M2.CARDDEMO.SECURITY.PS`, whose shape and length no source describes (`OG-19`).",
+    "**Every store, record layout and record model in the estate is defined here once**, so a target data model can be checked against it store by store. Each store's shape and length traces to the COBOL copybook, the program declaration or the job control card it comes from, except `AWS.M2.CARDDEMO.SECURITY.PS`, which no source describes (`OG-19`).",
     "Two inventories disagree and both readings stand: the catalog holds 10 clusters, 3 alternate-index paths and 7 generation data group bases, while CICS exposes 8 files, so four clusters are reachable from batch alone (`OG-09`)."
   ],
   "areas": [
@@ -1401,7 +1401,7 @@
       "kind": "rec",
       "title": "R-DALYREJS — a rejected transaction with the reason it was rejected",
       "source": "app/cbl/CBTRN02C.cbl",
-      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer whose layout nothing declares (`OG-16`). `Needs SME` (evidence `EV-03-055`)",
+      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer that only the writing program declares (`OG-16`). `Needs SME` (evidence `EV-03-055`)",
       "fields": [
         {
           "name": "FD-REJECT-RECORD",
@@ -1413,7 +1413,7 @@
           "name": "FD-VALIDATION-TRAILER",
           "picture": "X(80)",
           "key": false,
-          "note": "The reason, in 80 bytes. **No copybook, declaration or comment describes these bytes field by field**, so the reject reason cannot be read back (`OG-16`)."
+          "note": "The reason, in 80 bytes: a four-digit code and 76 characters of description, which only the writing program declares (`OG-16`)."
         }
       ]
     },
@@ -1910,7 +1910,7 @@
         {
           "store": "`FIL-AWS.M2.CARDDEMO.STATEMNT.PS`, `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML` and `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`",
           "rule": "One run's output: each is deleted at the start of the next run, so the estate holds the most recent statement run only.",
-          "where_the_rule_is_enforced": "The `IEFBR14` delete step in `JOB-CREASTMT` and `JOB-PRTCATBL`'s `DELDEF` (`app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`; evidence `EV-04-018`).",
+          "where_the_rule_is_enforced": "The `IEFBR14` delete step in `JOB-CREASTMT` and `JOB-PRTCATBL`'s `DELDEF` (evidence `EV-04-018`; `app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`).",
           "archive": "None, and none is possible from inside the application: whatever prints and mails the statement is outside the estate and unnamed."
         }
       ],

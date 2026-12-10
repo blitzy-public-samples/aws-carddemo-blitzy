@@ -60,10 +60,10 @@
     {
       "id": "EV-01-008",
       "source": "app/jcl/CARDFILE.jcl",
-      "location": "the `DEFINE CLUSTER`, `DEFINE ALTERNATEINDEX` and `DEFINE PATH` statements, examples of the types the census counts",
+      "location": "the `DEFINE CLUSTER`, `DEFINE ALTERNATEINDEX` and `DEFINE PATH` statements",
       "detail": [
         "The 52 IDCAMS steps carry `DEFINE CLUSTER` 13 statements, two of them written `DEFINE    CLUSTER` with several spaces between the words, `DEFINE ALTERNATEINDEX` 4, `DEFINE PATH` 4, `DEFINE GENERATIONDATAGROUP` 8, `BLDINDEX` 4, `REPRO` 12 and `DELETE` 18, with the generation data groups defined by the three members that carry them (`app/jcl/DEFGDGB.jcl`, `app/jcl/DALYREJS.jcl`, `app/jcl/REPTFILE.jcl`).",
-        "They are the only definition of the VSAM and GDG estate outside the catalog snapshot, so the data architecture of document 3 is read as much from IDCAMS as from the CSD."
+        "They are the only definition of the VSAM and GDG estate outside the catalog snapshot, so they and the CSD together fix the stores of document 3."
       ]
     },
     {
@@ -1277,11 +1277,11 @@
     {
       "id": "EV-03-055",
       "source": "app/cbl/CBTRN02C.cbl",
-      "location": "`FD DALYREJS-FILE` and its 01-level, lines 81-84",
+      "location": "`FD DALYREJS-FILE` and its 01-level at lines 81-84, and `WS-VALIDATION-TRAILER` at lines 176-182",
       "detail": [
         "`01 FD-REJS-RECORD` holds `FD-REJECT-RECORD PIC X(350)` and `FD-VALIDATION-TRAILER PIC X(80)`.",
         "The job allocates it `DCB=(RECFM=F,LRECL=430)` (app/jcl/POSTTRAN.jcl).",
-        "The 350 bytes are the daily transaction record in the shape of `R-CVTRA06Y`; the 80-byte trailer's internal layout is not declared by any copybook or working-storage item (`OG-16`)."
+        "The 350 bytes are the daily transaction record in the shape of `R-CVTRA06Y`; the 80-byte trailer's internal layout is declared only by the writing program's own `01 WS-VALIDATION-TRAILER`, at lines 176-182, and by no copybook (`OG-16`)."
       ]
     },
     {
@@ -2800,6 +2800,18 @@
       "detail": "JOB-INTCALC is the only batch job whose own COBOL program is given a parameter, and the parameter is a date literal: PARM='2022071800', passed to PGM-CBACT04C in the job's only step. The one other PARM= in app/jcl configures the CICS data set utility DFHCSDUP in JOB-CBADMCDJ and carries no application data. The accrual is therefore tied to one date in the source, and running it for any other date means editing the member."
     },
     {
+      "id": "EV-06-026",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "the eighteen `DEFINE TRANSACTION` records",
+      "detail": "Every one of the eighteen `DEFINE TRANSACTION` records sets `RESSEC(NO)` and `CMDSEC(NO)`, so CICS applies no resource or command security to any transaction. Each takes the one transaction class `DFHTCL00`, and no transaction has a class of its own, so none is given priority over another. The only authorisation is the application's own one-character user type, read from the security record and checked by the menu. `README.md` lists RACF among the technologies, but no RACF class, profile, rule or exit is defined for these transactions, so access control outside the application cannot be assessed (`OG-04`)."
+    },
+    {
+      "id": "EV-06-027",
+      "source": "app/jcl/CREASTMT.JCL",
+      "location": "the `TIME=1440` operand on its `JOB` card, line 2",
+      "detail": "`TIME=1440` is set on the `JOB` card of `app/jcl/CREASTMT.JCL` and of `app/jcl/CBADMCDJ.jcl`, the only two members of `app/jcl` that set `TIME=`; on a job card that value permits unlimited processor time, so neither member states a duration. No step records an elapsed time, so the window's length cannot be stated and must be measured on the current cycle (`OG-38`)."
+    },
+    {
       "id": "EV-07-001",
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "paragraphs 2700-B-UPDATE-TCATBAL-REC (line 528) and 2800-UPDATE-ACCOUNT-REC (line 554)",
@@ -2858,7 +2870,7 @@
         "The `EDIT-DATE-LE` paragraph of `CSUTLDPY` carries a fifth call site: `PGM-COACTUPC` carries the paragraph by copying the member and reaches it through `PERFORM EDIT-DATE-CCYYMMDD THRU EDIT-DATE-CCYYMMDD-EXIT`.",
         "The date routine takes three `PIC X` parameters, has no file and issues no `EXEC CICS`.",
         "The copybook units of the same cluster are compile-time only: 16 members of `app/cpy` and 17 map layouts of `app/cpy-bms`, of which `CPY-COCOM01Y` is copied by every online program.",
-        "The seam's `strength` of 2 counts only the crossing `CALL` links from `CLU-09` to `CLU-03` and to `CLU-08`. A third reach, `PGM-COACTUPC` in `CLU-01` through the `EDIT-DATE-LE` paragraph of `CSUTLDPY`, is not counted in the 227 links, because the `CALL` sits inside the copied paragraph rather than in the caller's own source."
+        "The seam's `strength` of 2 counts only the crossing `CALL` links from `CLU-09` to `CLU-03` and to `CLU-08`. A third reach, `PGM-COACTUPC` in `CLU-01` through the `EDIT-DATE-LE` paragraph of `CSUTLDPY`, is not one of the 227 links: the `CALL` sits inside the copied paragraph rather than in the caller's own source."
       ]
     },
     {
@@ -3353,9 +3365,10 @@
     {
       "id": "EV-10-016",
       "source": "app/cbl/CBTRN02C.cbl",
-      "location": "`FD-REJS-RECORD` at lines 81-84",
+      "location": "`FD-REJS-RECORD` at lines 81-84 and `WS-VALIDATION-TRAILER` at lines 176-182",
       "detail": [
-        "The posting program writes a 350-byte rejected transaction followed by an 80-byte validation trailer, and no copybook, working-storage declaration or comment in the estate describes those 80 bytes field by field. The posting step allocates the file with `DCB=(RECFM=F,LRECL=430)` (`app/jcl/POSTTRAN.jcl`)."
+        "The posting program writes a 350-byte rejected transaction followed by an 80-byte validation trailer. No copybook declares those 80 bytes. The shape exists only in the writing program's own `01 WS-VALIDATION-TRAILER`: a four-digit reason and 76 characters of description, which `2500-WRITE-REJECT-REC` moves whole into the output record.",
+        "The posting step allocates the file with `DCB=(RECFM=F,LRECL=430)` (`app/jcl/POSTTRAN.jcl`)."
       ]
     },
     {
@@ -3466,7 +3479,7 @@
       "source": "README.md",
       "location": "the setup order at lines 82-98 and the full-batch order at lines 163-183, neither of which names the ten members",
       "detail": [
-        "Ten members appear in neither `README.md` order and are started by nothing in the estate, and the only evidence of their use is that they are committed. Each of the ten has a row of its own in document 4.",
+        "Ten members appear in neither `README.md` order and are started by nothing in the estate, and the only evidence of their use is that they exist in the source. Each of the ten has a row of its own in document 4.",
         "What each of the ten does is recorded step by step in document 4. Two are load-bearing: the reject-definition job defines a base the posting step writes to, and the category-balance print is the only report of the category balances."
       ]
     },
@@ -3600,7 +3613,7 @@
       "location": "the `EXEC PGM=CBTRN02C` step and its `DD` allocations",
       "detail": [
         "The posting job carries one step, `EXEC PGM=CBTRN02C`, with the daily file, the card cross-reference, the account master and the transaction master allocated to it, and its reject file written as the next generation with `RECFM=F`, `LRECL=430` and one cylinder primary and one secondary.",
-        "All 29 job rows and the 10 program rows exist, each banded by its unit identifier, which is how the coverage check reads them."
+        "All 29 job rows and the 10 program rows exist, each banded by its unit identifier."
       ]
     },
     {
@@ -3609,7 +3622,7 @@
       "location": "the `DFHMDF` field definitions of the map",
       "detail": [
         "The map source declares each field in its own `DFHMDF` macro.",
-        "Every field of all seventeen maps is recorded with its length, its input-or-protected attribute and the line of the map source that declares it, inside the transaction item that sends the map."
+        "Every named field of all seventeen maps has a length and an input-or-protected attribute."
       ]
     },
     {

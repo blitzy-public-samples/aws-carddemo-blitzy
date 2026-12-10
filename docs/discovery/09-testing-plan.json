@@ -1,7 +1,7 @@
 {
   "informs": "Which waves can be signed off, and what evidence each conversion, rehosting or rewrite decision must carry: the regression, reconciliation and rehearsal a wave must pass, and the test data each suite needs.",
   "intro": [
-    "**The current system is the specification.** Where another document is silent or contradicted, the behaviour of today's system on the same input is the expected result, and a suite fails when the target disagrees with it.",
+    "**Where another document is silent or contradicted, the behaviour of today's system settles the point at issue, and a suite fails when the target differs from it.**",
     "Every suite exercises units other documents own — the jobs of [[ref|4|workflows|document 4]], the transactions of [[ref|5|workflows|document 5]], the stores of [[ref|3|data_stores|document 3]] and the boundaries of [[ref|2|interface_register|document 2]] — and gates a wave of [[ref|7|recommended_wave_sequence|document 7]]. No response time, throughput, production volume or test window is measured (`OG-38`, `OG-39`)."
   ],
   "sections": {
@@ -201,13 +201,13 @@
           "mode": "Manual: a person injects each failure at a chosen step and records the state the job stream leaves"
         }
       ],
-      "text": "Level and mode are `Inferred`; every `JOB-`, `TXN-` and `IFC-` unit a suite names is `Observed`."
+      "text": "**The suites gate every wave**: none reaches sign-off without at least one behind it, and their combined scope covers every job and transaction the plan tests. Level and mode are `Inferred`; every `JOB-`, `TXN-` and `IFC-` unit a suite names is `Observed`."
     },
     "test_data": {
       "text": "Each fixture below is a small sample of its data set, not a production extract.",
       "table": [
         {
-          "_group": "Fixtures in `app/data/ASCII`"
+          "_group": "The fixed-width fixtures"
         },
         {
           "data_set": "`acctdata.txt`",

@@ -84,7 +84,7 @@
         {
           "stream": "**Master and reference data load** — `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`",
           "business_function": "Load and refresh the data the business runs on",
-          "what_it_does_for_the_business": "Replaces the master files, rebuilds the transaction master and refreshes three reference files, so every cycle starts from known data (`README.md`)."
+          "what_it_does_for_the_business": "Replaces the master files, rebuilds the transaction master and refreshes the reference files, so every cycle starts from known data (`README.md`)."
         },
         {
           "stream": "**Daily transaction posting** — `JOB-POSTTRAN`",
@@ -296,7 +296,7 @@
         {
           "neighbor": "Whatever loads the master-file fixtures",
           "relationship": "Upstream, at installation and on a refresh",
-          "what_bil_gives_or_gets": "Nine load images: eight fill the masters and reference files, four read only by batch, and the ninth is the day's transaction file.",
+          "what_bil_gives_or_gets": "Nine load images: four fill the masters, four fill reference files that only batch reads, and the ninth is the day's transaction file.",
           "connection": "The account fixture, copied into its VSAM store by the load job's step and registered as an interface in [[ref|2|interface_register|document 2]] (`app/jcl/ACCTFILE.jcl`, `app/data/ASCII/acctdata.txt`)."
         },
         {

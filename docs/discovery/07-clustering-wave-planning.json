@@ -1,7 +1,7 @@
 {
   "informs": "How CardDemo's units group, which seams must be broken or wrapped before a group can move apart, and the order in which the estate moves.",
   "intro": [
-    "CardDemo's 131 units form nine clusters, each with exactly one home: the grouping follows the links the estate already states rather than any target design.",
+    "The grouping follows the links the estate already states rather than any target design.",
     "Five waves follow from that grouping, and the three clusters that write the account balance move last, together: a record with four writers cannot be cut apart safely."
   ],
   "sections": {
@@ -53,7 +53,7 @@
       ]
     },
     "cluster_catalog": {
-      "text": "Cohesion indicates how self-contained a cluster is: the higher the figure, the fewer links leave it. Complexity counts decision points per program, and `CLU-01` carries the highest average at 361.5. Every unit is placed once, so the nine rows account for the whole estate.",
+      "text": "**Every unit is placed once, so the nine rows account for the whole estate; `CLU-01` carries the highest average complexity at 361.5.** Higher cohesion means fewer links leave a cluster; complexity counts decision points per program.",
       "table": [
         {
           "_group": "**Online business clusters** — each is reached through CICS transactions and holds the stores it works on"
@@ -182,7 +182,7 @@
         "caption": "The nine clusters and the 28 cluster pairs that share at least one link, edge weight being the number of documented links both directions summed. Pairs with no link are not drawn.",
         "source": "flowchart LR\n  C01[\"CLU-01 account and customer\"]:::core\n  C02[\"CLU-02 card\"]:::core\n  C03[\"CLU-03 capture and posting\"]:::crit\n  C04[\"CLU-04 interest and statements\"]:::crit\n  C05[\"CLU-05 sign-on and users\"]:::good\n  C06[\"CLU-06 backup and window\"]:::warn\n  C07[\"CLU-07 reference data and loads\"]:::store\n  C08[\"CLU-08 reporting and reads\"]:::gray\n  C09[\"CLU-09 shared services\"]:::ext\n  C01 ---|2| C02\n  C01 ---|4| C03\n  C01 ---|3| C04\n  C01 ---|4| C05\n  C01 ---|2| C06\n  C01 ---|2| C07\n  C01 ---|6| C08\n  C02 ---|5| C03\n  C02 ---|3| C04\n  C02 ---|6| C05\n  C02 ---|4| C06\n  C02 ---|2| C07\n  C02 ---|7| C08\n  C03 ---|3| C04\n  C03 ---|10| C05\n  C03 ---|5| C06\n  C03 ---|3| C07\n  C03 ---|3| C08\n  C03 ---|1| C09\n  C04 ---|1| C06\n  C04 ---|4| C07\n  C04 ---|2| C08\n  C05 ---|2| C06\n  C05 ---|3| C08\n  C06 ---|2| C07\n  C06 ---|1| C08\n  C07 ---|4| C08\n  C08 ---|1| C09\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n  classDef ext fill:#ede9fe,stroke:#6d28d9,color:#0f172a"
       },
-      "weighted_dependencies_between_clusters_text": "Weights count documented links between two clusters, both directions summed: 132 links stay inside a cluster and 95 cross. The heaviest pair is `CLU-03` and `CLU-05` at 10; four pairs share a single link.",
+      "weighted_dependencies_between_clusters_text": "**The heaviest pair is `CLU-03` and `CLU-05` at 10, and four pairs share a single link**; 132 of the 227 links stay inside a cluster and 95 cross. That pair sits inside `SEAM-08`, whose treatment reproduces the dispatcher and the commarea contract rather than the links. A weight counts documented links between two clusters, both directions summed.",
       "weighted_dependencies_between_clusters_table": {
         "clusters": [
           "CLU-01",
@@ -340,7 +340,7 @@
       },
       "seams_and_what_must_be_broken_or_wrapped_table": [
         {
-          "_group": "**Write coupling** — two clusters writing the same store: the seams that must be owned or bridged, never cut"
+          "_group": "**Write coupling** — two clusters write the same store, so the store needs one owner or a bridge"
         },
         {
           "seam": "`SEAM-01`",
@@ -359,7 +359,7 @@
           "difficulty": "High"
         },
         {
-          "_group": "**Read coupling** — a cluster reading a store another cluster owns: cheap to wrap, expensive to forget"
+          "_group": "**Read coupling** — a cluster reads a store another cluster owns, so the link wraps without a data change"
         },
         {
           "seam": "`SEAM-03`",
@@ -535,7 +535,7 @@
           ]
         }
       ],
-      "text": "The `open_gaps` column lists the clusters in each wave, not the gaps: each cluster's gaps are recorded in [[ref|OG||document 10]]. No estate plan or calendar exists to time the waves against, so this order is a dependency order only (`OG-01`, `OG-33`).",
+      "text": "**This order is a dependency order only; no estate plan or calendar exists to time the waves against** (`OG-01`, `OG-33`). The `open_gaps` column lists the clusters in each wave, not the gaps: each cluster's gaps are recorded in [[ref|OG||document 10]].",
       "text_2": "The last wave carries 52 per cent of the COBOL and every store money is written to, which is why the sequence is back-loaded: nothing is proven until the reporting wave runs its reports against a store the business trusts."
     }
   }

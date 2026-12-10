@@ -1,12 +1,11 @@
 {
   "informs": "Which CardDemo functions move to a modern platform first and what each screen must keep doing: the eighteen transactions, the seventeen screens behind them, the eight CICS file definitions and the one queue they touch, and the conversations that must survive the move.",
   "intro": [
-    "CardDemo runs its back-office work through eighteen CICS transactions over seventeen screens. Each screen keeps doing what it does today, and the conversations that carry a user from one screen to the next must survive the move.",
-    "Seventeen of the eighteen transactions run COBOL programs held here; the eighteenth, `TXN-CDV1`, is bound to a program whose source is missing and is recorded as a gap (`OG-32`)."
+    "CardDemo's back-office work runs through the CICS screens this document covers. Each screen keeps doing what it does today, and the conversations that carry a user from one screen to the next must survive the move."
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions**, served by seventeen COBOL programs: two menus carry every function, one transaction moves money, one reaches into batch and one has no source.",
+      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions**, served by seventeen COBOL programs: two menus carry every function, one transaction moves money and one reaches into batch.",
       "kpis": [
         {
           "value": "18",
@@ -44,8 +43,8 @@
       ]
     },
     "workflows": {
-      "text": "**The seventeen documented transactions follow the path a back-office user walks**: sign-on first, then the menu the security record type opens, then the screens behind it. `TXN-CDV1` sits last because its program has no source member (`OG-32`). The disposition each one carries comes from the transition plan ([[ref|8|transition_strategy|document 8]]).",
-      "navigation_and_scenarios_text": "A session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with their own screen. The security record's type chooses the menu, each option transfers with the session carried forward, and `PF3` returns a user to the screen they came from (`app/cbl/COMEN01C.cbl`, `app/cbl/COADM01C.cbl`, evidence `EV-05-048`).",
+      "text": "**The seventeen documented transactions follow the path a back-office user walks**: sign-on first, then the menu the security record type opens, then the screens behind it. The disposition each one carries comes from the transition plan ([[ref|8|transition_strategy|document 8]]). Observed facts come from the cited sources; a purpose the code states no header for is Inferred from its vocabulary.",
+      "navigation_and_scenarios_text": "A session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with their own screen. The security record's type chooses the menu, each option transfers with the session carried forward, and `PF3` returns a user to the screen they came from (evidence `EV-05-048`; `app/cbl/COMEN01C.cbl`, `app/cbl/COADM01C.cbl`).",
       "navigation_and_scenarios_diagram": {
         "caption": "How a user reaches a CardDemo function: one sign-on, two menus, and a return path through the program the user came from",
         "source": "flowchart TD\n    SGN[\"transaction `TXN-CC00` sign on — `PGM-COSGN00C` — mapset `MAP-COSGN00`\"] -->|security record type A| ADM[\"transaction `TXN-CA00` administration menu — `PGM-COADM01C` — mapset `MAP-COADM01`\"]\n    SGN -->|security record type U| MEN[\"transaction `TXN-CM00` main menu — `PGM-COMEN01C` — mapset `MAP-COMEN01`\"]\n    MEN --> ACC[\"Accounts: `TXN-CAVW`, `TXN-CAUP`\"]\n    MEN --> CRD[\"Cards: `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`\"]\n    MEN --> TRN[\"Transactions: `TXN-CT00`, `TXN-CT01`, `TXN-CT02`\"]\n    MEN --> RPY[\"Reports and payment: `TXN-CR00`, `TXN-CB00`\"]\n    ADM --> USR[\"Users: `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`\"]\n    ACC --> BACK[\"PF3 returns to the program named in `CDEMO-FROM-PROGRAM`, defaulted to `PGM-COMEN01C`\"]\n    CRD --> BACK\n    TRN --> BACK\n    RPY --> BACK\n    USR --> ADMB[\"PF3 returns to `PGM-COADM01C`, whose PF3 returns to `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,ADM,MEN core\n    class ACC,CRD,TRN,RPY,USR good\n    class BACK,ADMB gray"
@@ -60,20 +59,20 @@
           "title": "`CC00` sign on — `TXN-CC00`, program `PGM-COSGN00C`, mapset `MAP-COSGN00`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online; the only transaction that serves the sign-on screen to a task with no `COMMAREA`, restoring every later entry from it (`app/cbl/COSGN00C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Admit a user**: check the user id and password against the security file, then transfer to the menu their security record type allows (`app/cbl/COSGN00C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online; the only transaction that serves the sign-on screen to a task with no `COMMAREA`, restoring every later entry from it (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "`USERID` (8 characters, upper-cased) and `PASSWD` (8 characters, non-display) on map `COSGN0A`; `ENTER` submits, `PF3` leaves the application (`app/bms/COSGN00.bms`)."
+              "detail": "Two input fields on map `COSGN0A`, the user id upper-cased and the password non-display; `ENTER` submits, `PF3` leaves the application (`app/bms/COSGN00.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "Either the screen again with a message in `ERRMSG`, or control transferred to the menu program the security record type selects (`app/cbl/COSGN00C.cbl`, evidence `EV-05-047`)."
+              "detail": "Either the screen again with a message in `ERRMSG`, or control transferred to the menu program the security record type selects (evidence `EV-05-047`; `app/cbl/COSGN00C.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -97,7 +96,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COSGN00C`'s verbs, the fields of `COSGN0A` and the copybooks; [[ev|Inferred]] for the sign-on purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
             },
             {
               "_group": "`MAP-COSGN00` — map `COSGN0A` in mapset `COSGN00`"
@@ -120,7 +119,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, mapset, sending program and 11 named fields; [[ev|Inferred]] for the unnamed `DFHMDF` fields read as static text (`app/bms/COSGN00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 11 named fields (`app/bms/COSGN00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
             }
           ],
           "diagram": {
@@ -132,16 +131,16 @@
           "title": "`CM00` main menu — `TXN-CM00`, program `PGM-COMEN01C`, mapset `MAP-COMEN01`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online and pseudo-conversational: each screen ends the task with `RETURN TRANSID('CM00')` and is rebuilt from the `COMMAREA` on the next entry (`app/cbl/COMEN01C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Present the ten back-office functions** to a non-administrative user as numbered options, then transfer to the program bound to the option typed (`app/cbl/COMEN01C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online and pseudo-conversational: each screen ends the task with `RETURN TRANSID('CM00')` and is rebuilt from the `COMMAREA` on the next entry (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "A number from 1 to 10 in `OPTION`, or `PF3` to leave; the ten options (name, program, user type) sit in `CPY-COMEN02Y` (`app/cpy/COMEN02Y.cpy`)."
+              "detail": "One input field on map `COMEN1A`, an option number; `ENTER` transfers to the option's program, `PF3` leaves, and `CPY-COMEN02Y` holds the ten options (`app/bms/COMEN01.bms`, `app/cpy/COMEN02Y.cpy`)."
             },
             {
               "element": "Outputs",
@@ -169,7 +168,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COMEN01C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COMEN01C`'s verbs, the fields of `COMEN1A` and the copybooks; [[ev|Inferred]] for the main-menu purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COMEN01C.cbl`)."
             },
             {
               "_group": "`MAP-COMEN01` — map `COMEN1A` in mapset `COMEN01`"
@@ -188,7 +187,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CM00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CM00`."
             },
             {
               "element": "Evidence",
@@ -204,16 +203,16 @@
           "title": "`CA00` administration menu — `TXN-CA00`, program `PGM-COADM01C`, mapset `MAP-COADM01`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, pseudo-conversational and laid out like the main menu, with user administration as its only subject (`app/cbl/COADM01C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Present the four user-administration functions** to an administrator and transfer to the program bound to the option typed (`app/cbl/COADM01C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, pseudo-conversational and laid out like the main menu, with user administration as its only subject (`app/cbl/COADM01C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "A number from 1 to 4 in `OPTION`, or `PF3` to leave; the four options come from `CPY-COADM02Y` (`app/cpy/COADM02Y.cpy`)."
+              "detail": "One input field on map `COADM1A`, an option number; `ENTER` transfers to the option's program, `PF3` leaves and `CPY-COADM02Y` holds the four options (`app/bms/COADM01.bms`, `app/cpy/COADM02Y.cpy`)."
             },
             {
               "element": "Outputs",
@@ -241,7 +240,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COADM01C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COADM01C`'s verbs, the fields of `COADM1A` and the copybooks; [[ev|Inferred]] for the administration-menu purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COADM01C.cbl`)."
             },
             {
               "_group": "`MAP-COADM01` — map `COADM1A` in mapset `COADM01`"
@@ -260,7 +259,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CA00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CA00`."
             },
             {
               "element": "Evidence",
@@ -276,16 +275,16 @@
           "title": "`CAVW` account view — `TXN-CAVW`, program `PGM-COACTVWC`, mapset `MAP-COACTVW`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, inquiry only: the program issues reads and no update verb, so nothing it displays can be changed from this screen (`app/cbl/COACTVWC.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Show one account and the customer who holds it** on one screen: balances, limits and dates beside the holder's address and identifiers (`app/cbl/COACTVWC.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, inquiry only: the program issues reads and no update verb, so nothing it displays can be changed from this screen (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An account id in `ACCTSID`, or the account carried in `CDEMO-ACCT-ID`; it is validated as a non-zero 11-digit number before any read (`app/bms/COACTVW.bms`, `app/cbl/COACTVWC.cbl`)."
+              "detail": "One input field on map `CACTVWA`, an account id, typed or carried in `CDEMO-ACCT-ID` and validated as non-zero before any read (`app/bms/COACTVW.bms`, `app/cbl/COACTVWC.cbl`)."
             },
             {
               "element": "Outputs",
@@ -313,7 +312,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COACTVWC.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COACTVWC`'s verbs, the fields of `CACTVWA` and the copybooks; [[ev|Inferred]] for the account-view purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COACTVWC.cbl`)."
             },
             {
               "_group": "`MAP-COACTVW` — map `CACTVWA` in mapset `COACTVW`"
@@ -332,7 +331,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAVW`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAVW`."
             },
             {
               "element": "Evidence",
@@ -348,20 +347,20 @@
           "title": "`CAUP` account update — `TXN-CAUP`, program `PGM-COACTUPC`, mapset `MAP-COACTUP`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, and the largest program in the set at 4,236 lines: a display, edit, confirm and write cycle over two master files (`app/cbl/COACTUPC.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Change one account and its cardholder**, validate every accepted field, then rewrite the account and the cardholder in one update step (`app/cbl/COACTUPC.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, and the largest program in the estate at 4,236 lines: a display, edit, confirm and write cycle over two master files (`app/cbl/COACTUPC.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An account id in `ACCTSID`, then the status, dates, limits, balances, score and contact fields, and a confirmation; `F5` saves, `PF12` abandons (`app/bms/COACTUP.bms`)."
+              "detail": "43 input fields on map `CACTUPA`, the account id plus status, dates, limits, balances, score and contact; `F5` saves, `PF12` abandons (`app/bms/COACTUP.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "Both records on 54 named screen fields with a status line per step, and the amended rows written back to both masters (`app/cbl/COACTUPC.cbl`, evidence `EV-05-005`)."
+              "detail": "Both records on 54 named screen fields with a status line per step, and the amended rows written back to both masters (evidence `EV-05-005`; `app/cbl/COACTUPC.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -385,7 +384,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COACTUPC.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COACTUPC`'s verbs, the fields of `CACTUPA` and the copybooks; [[ev|Inferred]] for the account-update purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COACTUPC.cbl`)."
             },
             {
               "_group": "`MAP-COACTUP` — map `CACTUPA` in mapset `COACTUP`"
@@ -404,7 +403,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAUP`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAUP`."
             },
             {
               "element": "Evidence",
@@ -420,20 +419,20 @@
           "title": "`CCLI` credit card list — `TXN-CCLI`, program `PGM-COCRDLIC`, mapset `MAP-COCRDLI`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, browse-based: the card file is browsed, paged forward and backward, and seven rows are shown at a time (`app/cbl/COCRDLIC.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**List the credit cards that belong to an account**, seven to a page, and mark one row for viewing or update (`app/cbl/COCRDLIC.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, browse-based: the card file is browsed, paged forward and backward, and seven rows are shown at a time (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An account id in `ACCTSID` or a card number in `CARDSID`; `PF7` and `PF8` page, and `S` or `U` beside a row selects it (`app/bms/COCRDLI.bms`)."
+              "detail": "Two input fields on map `CCRDLIA`, an account id and a card number; `PF7`/`PF8` page and a row action selects a card (`app/bms/COCRDLI.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "Up to seven rows of account, card and status, a page number, and information and error lines in `ERRMSG` (`app/cbl/COCRDLIC.cbl`, evidence `EV-05-006`)."
+              "detail": "Up to seven rows of account, card and status, a page number, and information and error lines in `ERRMSG` (evidence `EV-05-006`; `app/cbl/COCRDLIC.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -457,7 +456,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDLIC.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COCRDLIC`'s verbs, the fields of `CCRDLIA` and the copybooks; [[ev|Inferred]] for the card-list purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDLIC.cbl`)."
             },
             {
               "_group": "`MAP-COCRDLI` — map `CCRDLIA` in mapset `COCRDLI`"
@@ -476,7 +475,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCLI`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCLI`."
             },
             {
               "element": "Evidence",
@@ -492,16 +491,16 @@
           "title": "`CCDL` credit card view — `TXN-CCDL`, program `PGM-COCRDSLC`, mapset `MAP-COCRDSL`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, inquiry only: two reads and no update verb, so the card screen cannot change a card (`app/cbl/COCRDSLC.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Show one credit card**: number, account, CVV, embossed name, expiry and active status, reached from the card list or by typing the keys (`app/cbl/COCRDSLC.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, inquiry only: two reads and no update verb, so the card screen cannot change a card (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An account id in `ACCTSID` and an optional card number in `CARDSID`; without the card number the first card of the account is shown (`app/bms/COCRDSL.bms`)."
+              "detail": "Two input fields on map `CCRDSLA`, an account id and an optional card number; without the card number the first card is shown (`app/bms/COCRDSL.bms`)."
             },
             {
               "element": "Outputs",
@@ -529,7 +528,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDSLC.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COCRDSLC`'s verbs, the fields of `CCRDSLA` and the copybooks; [[ev|Inferred]] for the card-view purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDSLC.cbl`)."
             },
             {
               "_group": "`MAP-COCRDSL` — map `CCRDSLA` in mapset `COCRDSL`"
@@ -548,7 +547,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCDL`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCDL`."
             },
             {
               "element": "Evidence",
@@ -564,20 +563,20 @@
           "title": "`CCUP` credit card update — `TXN-CCUP`, program `PGM-COCRDUPC`, mapset `MAP-COCRDUP`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online: display, edit, confirm, update and rewrite; the header calls it a card detail request, which the code contradicts (`app/cbl/COCRDUPC.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Change one card's mutable fields** (embossed name, status, expiry) and write the record back, which is how a lost or stolen card is blocked (`app/cbl/COCRDUPC.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online: display, edit, confirm, update and rewrite; the header calls it a card detail request, which the code contradicts (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An account id in `ACCTSID` and a card number in `CARDSID`, then the changeable fields and a confirmation; `F5` saves, `PF3` leaves (`app/bms/COCRDUP.bms`)."
+              "detail": "Five input fields on map `CCRDUPA`, an account id, a card number and the changeable fields; `F5` saves, `PF3` leaves (`app/bms/COCRDUP.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "The card on 17 named screen fields with a status line, and the amended record written back; the owning account stays read-only (`app/cbl/COCRDUPC.cbl`, evidence `EV-05-008`)."
+              "detail": "The card on 17 named screen fields with a status line, and the amended record written back; the owning account stays read-only (evidence `EV-05-008`; `app/cbl/COCRDUPC.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -601,7 +600,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDUPC.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COCRDUPC`'s verbs, the fields of `CCRDUPA` and the copybooks; [[ev|Inferred]] for the card-update purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDUPC.cbl`)."
             },
             {
               "_group": "`MAP-COCRDUP` — map `CCRDUPA` in mapset `COCRDUP`"
@@ -620,7 +619,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCUP`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCUP`."
             },
             {
               "element": "Evidence",
@@ -636,16 +635,16 @@
           "title": "`CT00` transaction list — `TXN-CT00`, program `PGM-COTRN00C`, mapset `MAP-COTRN00`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, browse-based: the transaction master is browsed by card number and processed date, ten rows to a page (`app/cbl/COTRN00C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**List the transactions held in the transaction master**, ten to a page from the id the user types, and mark one row for viewing (`app/cbl/COTRN00C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, browse-based: the transaction master is browsed by card number and processed date, ten rows to a page (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "A transaction id in `TRNIDIN` that positions the browse; `ENTER` searches, `PF7` and `PF8` page, `S` beside a row selects it (`app/bms/COTRN00.bms`)."
+              "detail": "Eleven input fields on map `COTRN0A`, the transaction id that positions the browse; `ENTER` searches and a row action selects a transaction (`app/bms/COTRN00.bms`)."
             },
             {
               "element": "Outputs",
@@ -673,7 +672,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN00C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COTRN00C`'s verbs, the fields of `COTRN0A` and the copybooks; [[ev|Inferred]] for the transaction-list purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN00C.cbl`)."
             },
             {
               "_group": "`MAP-COTRN00` — map `COTRN0A` in mapset `COTRN00`"
@@ -692,7 +691,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT00`."
             },
             {
               "element": "Evidence",
@@ -708,16 +707,16 @@
           "title": "`CT01` transaction view — `TXN-CT01`, program `PGM-COTRN01C`, mapset `MAP-COTRN01`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, single-record read: one read and no write, so the screen cannot change history (`app/cbl/COTRN01C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Show one transaction in full**, so a query about a charge is answered from the original record rather than from a summary (`app/cbl/COTRN01C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, single-record read: one read and no write, so the screen cannot change history (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "A transaction id in `TRNIDIN` (16 characters), typed or carried from the list screen; `ENTER` reads, `PF3` leaves (`app/bms/COTRN01.bms`)."
+              "detail": "One input field on map `COTRN1A`, the transaction id, typed or carried from the list screen; `ENTER` reads, `PF3` leaves (`app/bms/COTRN01.bms`)."
             },
             {
               "element": "Outputs",
@@ -745,7 +744,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN01C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COTRN01C`'s verbs, the fields of `COTRN1A` and the copybooks; [[ev|Inferred]] for the transaction-view purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN01C.cbl`)."
             },
             {
               "_group": "`MAP-COTRN01` — map `COTRN1A` in mapset `COTRN01`"
@@ -764,7 +763,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT01`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT01`."
             },
             {
               "element": "Evidence",
@@ -780,12 +779,12 @@
           "title": "`CT02` transaction add — `TXN-CT02`, program `PGM-COTRN02C`, mapset `MAP-COTRN02`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online capture: two cross-reference reads, a browse for the highest key already used, and one write to the transaction master (`app/cbl/COTRN02C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Capture a transaction by hand** when one arrives outside the daily feed, validating the card and the merchant details before writing the record (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online capture: two cross-reference reads, a browse for the highest key already used, and one write to the transaction master (`app/cbl/COTRN02C.cbl`)."
             },
             {
               "element": "Inputs",
@@ -817,7 +816,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN02C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COTRN02C`'s verbs, the fields of `COTRN2A` and the copybooks; [[ev|Inferred]] for the transaction-add purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN02C.cbl`)."
             },
             {
               "_group": "`MAP-COTRN02` — map `COTRN2A` in mapset `COTRN02`"
@@ -836,7 +835,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT02`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT02`."
             },
             {
               "element": "Evidence",
@@ -852,16 +851,16 @@
           "title": "`CR00` transaction reports — `TXN-CR00`, program `PGM-CORPT00C`, mapset `MAP-CORPT00`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online; the only transaction that reaches into batch, building the job and writing it to a queue instead of running a report (`app/cbl/CORPT00C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Ask for the transaction report over a date range** and submit the job to batch, so the output comes from the scheduled program itself (`app/cbl/CORPT00C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online; the only transaction that reaches into batch, building the job and writing it to a queue instead of running a report (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "One of the three report types, the start and end dates, and a confirmation; `ENTER` submits, `PF3` returns to the menu (`app/bms/CORPT00.bms`)."
+              "detail": "Ten input fields on map `CORPT0A`, one of the three report types, the start and end dates and a confirmation; `ENTER` submits, `PF3` returns (`app/bms/CORPT00.bms`)."
             },
             {
               "element": "Outputs",
@@ -889,7 +888,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-CORPT00C`'s verbs, the fields of `CORPT0A` and the copybooks; [[ev|Inferred]] for the report-request purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl`)."
             },
             {
               "_group": "`MAP-CORPT00` — map `CORPT0A` in mapset `CORPT00`"
@@ -908,7 +907,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B2`, with its transaction `TXN-CR00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B2`, with its transaction `TXN-CR00`."
             },
             {
               "element": "Evidence",
@@ -924,20 +923,20 @@
           "title": "`CB00` bill payment — `TXN-CB00`, program `PGM-COBIL00C`, mapset `MAP-COBIL00`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online; the only transaction that moves money, updating the account master and writing a payment transaction in one conversation (`app/cbl/COBIL00C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Pay the account balance in full** and record a matching transaction, so the money taken and the spending it settles share one history (`app/cbl/COBIL00C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online; the only transaction that moves money, updating the account master and writing a payment transaction in one conversation (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An account id (11 characters) and a confirmation in `CONFIRM`; `ENTER` reads the account and takes the payment, `PF4` clears the screen (`app/bms/COBIL00.bms`)."
+              "detail": "Two input fields on map `COBIL0A`, the account id and a confirmation; `ENTER` reads the account, a confirmation posts, `PF4` clears the screen (`app/bms/COBIL00.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "The balance in `CURBAL`, an information line, and the new transaction record with the balance reduced, all in one task (`app/cbl/COBIL00C.cbl`, evidence `EV-05-046`)."
+              "detail": "The balance in `CURBAL`, an information line, and the new transaction record with the balance reduced, all in one task (evidence `EV-05-046`; `app/cbl/COBIL00C.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -961,7 +960,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COBIL00C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COBIL00C`'s verbs, the fields of `COBIL0A` and the copybooks; [[ev|Inferred]] for the payment purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COBIL00C.cbl`)."
             },
             {
               "_group": "`MAP-COBIL00` — map `COBIL0A` in mapset `COBIL00`"
@@ -980,7 +979,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CB00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CB00`."
             },
             {
               "element": "Evidence",
@@ -996,16 +995,16 @@
           "title": "`CU00` list users — `TXN-CU00`, program `PGM-COUSR00C`, mapset `MAP-COUSR00`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, browse-based over the security file, ten records to a page (`app/cbl/COUSR00C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**List the security records**, so an administrator sees who may sign on and marks one row to update or delete (`app/cbl/COUSR00C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online, browse-based over the security file, ten records to a page (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "An optional user id filter in `USRIDIN` (8 characters); `ENTER` searches, `PF7` and `PF8` page, and `U` or `D` beside a row selects it (`app/bms/COUSR00.bms`)."
+              "detail": "Eleven input fields on map `COUSR0A`, an optional user id filter; `ENTER` searches, `PF7`/`PF8` page and a row action selects a record (`app/bms/COUSR00.bms`)."
             },
             {
               "element": "Outputs",
@@ -1033,7 +1032,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR00C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR00C`'s verbs, the fields of `COUSR0A` and the copybooks; [[ev|Inferred]] for the user-list purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR00C.cbl`)."
             },
             {
               "_group": "`MAP-COUSR00` — map `COUSR0A` in mapset `COUSR00`"
@@ -1052,7 +1051,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU00`."
             },
             {
               "element": "Evidence",
@@ -1068,12 +1067,12 @@
           "title": "`CU01` add user — `TXN-CU01`, program `PGM-COUSR01C`, mapset `MAP-COUSR01`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online capture into the security file: one write and no read, so a duplicate key is the only file-level refusal (`app/cbl/COUSR01C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Add a security record** so a new clerk or administrator can sign on: id, name, password and user type (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online capture into the security file: one write and no read, so a duplicate key is the only file-level refusal (`app/cbl/COUSR01C.cbl`)."
             },
             {
               "element": "Inputs",
@@ -1105,7 +1104,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR01C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR01C`'s verbs, the fields of `COUSR1A` and the copybooks; [[ev|Inferred]] for the user-add purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR01C.cbl`)."
             },
             {
               "_group": "`MAP-COUSR01` — map `COUSR1A` in mapset `COUSR01`"
@@ -1124,7 +1123,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU01`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU01`."
             },
             {
               "element": "Evidence",
@@ -1140,20 +1139,20 @@
           "title": "`CU02` update user — `TXN-CU02`, program `PGM-COUSR02C`, mapset `MAP-COUSR02`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online: read, edit, confirm and rewrite over the security file (`app/cbl/COUSR02C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Change a user's record**: name, password or user type, which is how a password is reset and a user promoted or demoted (`app/cbl/COUSR02C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online: read, edit, confirm and rewrite over the security file (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "A user id in `USRIDIN` to fetch the record, then name, password and type; `ENTER` validates, `F5` saves (`app/bms/COUSR02.bms`)."
+              "detail": "Five input fields on map `COUSR2A`, a user id to fetch the record plus name, password and user type; `ENTER` validates, `F5` saves (`app/bms/COUSR02.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "The record on 12 screen fields with a save prompt, and the amended record written back; paging keys travel in the `COMMAREA` (`app/cbl/COUSR02C.cbl`, evidence `EV-05-016`)."
+              "detail": "The record on 12 screen fields with a save prompt, and the amended record written back; paging keys travel in the `COMMAREA` (evidence `EV-05-016`; `app/cbl/COUSR02C.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -1177,7 +1176,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR02C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR02C`'s verbs, the fields of `COUSR2A` and the copybooks; [[ev|Inferred]] for the user-update purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR02C.cbl`)."
             },
             {
               "_group": "`MAP-COUSR02` — map `COUSR2A` in mapset `COUSR02`"
@@ -1196,7 +1195,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU02`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU02`."
             },
             {
               "element": "Evidence",
@@ -1212,20 +1211,20 @@
           "title": "`CU03` delete user — `TXN-CU03`, program `PGM-COUSR03C`, mapset `MAP-COUSR03`",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online: read for update and delete over the security file (`app/cbl/COUSR03C.cbl`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Remove a security record** so a leaver cannot sign on: read the user, show who it is, confirm and delete (`app/cbl/COUSR03C.cbl`)."
             },
             {
+              "element": "Kind",
+              "detail": "CICS online: read for update and delete over the security file (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
               "element": "Inputs",
-              "detail": "A user id in `USRIDIN` (8 characters) to fetch the record, then a confirmation; `ENTER` reads, `F5` deletes, `PF3` leaves (`app/bms/COUSR03.bms`)."
+              "detail": "One input field on map `COUSR3A`, the user id to fetch the record, then a confirmation; `ENTER` reads, `F5` deletes, `PF3` leaves (`app/bms/COUSR03.bms`)."
             },
             {
               "element": "Outputs",
-              "detail": "The name and user type in read-only fields with a delete prompt, or an error line; on success the record is gone (`app/cbl/COUSR03C.cbl`, evidence `EV-05-017`)."
+              "detail": "The name and user type in read-only fields with a delete prompt, or an error line; on success the record is gone (evidence `EV-05-017`; `app/cbl/COUSR03C.cbl`)."
             },
             {
               "element": "Files accessed",
@@ -1249,7 +1248,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the CICS definitions, verbs, fields and copybooks above; [[ev|Inferred]] where a purpose is framed from the code's own paragraph names (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR03C.cbl`)."
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR03C`'s verbs, the fields of `COUSR3A` and the copybooks; [[ev|Inferred]] for the user-delete purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR03C.cbl`)."
             },
             {
               "_group": "`MAP-COUSR03` — map `COUSR3A` in mapset `COUSR03`"
@@ -1268,7 +1267,7 @@
             },
             {
               "element": "Disposition",
-              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU03`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU03`."
             },
             {
               "element": "Evidence",
@@ -1284,12 +1283,12 @@
           "title": "`CDV1` developer transaction 1 — `TXN-CDV1`, program `COCRDSEC`, with no source member",
           "table": [
             {
-              "element": "Kind",
-              "detail": "CICS online, installed and enabled, with no program source: the CICS definition binds `CDV1` to `COCRDSEC`, a program with no member beside its siblings (`app/csd/CARDDEMO.CSD`)."
-            },
-            {
               "element": "Purpose",
               "detail": "**Not established.** The only descriptions are `DEVELOPER TRANSACTION - 1` and `CREDIT CARD SEARCH`, so what it does is open (`OG-32`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, installed and enabled, with no program source: the CICS definition binds `CDV1` to `COCRDSEC`, a program with no member beside its siblings (`app/csd/CARDDEMO.CSD`)."
             },
             {
               "element": "Inputs",
@@ -1305,7 +1304,7 @@
             },
             {
               "element": "Copybooks",
-              "detail": "**None can be attributed** (`OG-32`, evidence `EV-05-018`)."
+              "detail": "**None can be attributed** (`OG-32`) (evidence `EV-05-018`)."
             },
             {
               "element": "Calls",
@@ -1326,7 +1325,7 @@
           ],
           "diagram": {
             "caption": "How a user moves through `CDV1` (developer transaction 1) and where the conversation breaks",
-            "source": "flowchart LR\n    T[\"CSD statement `DEFINE TRANSACTION(CDV1)` — DEVELOPER TRANSACTION - 1\"] --> P[\"CSD statement `DEFINE PROGRAM(COCRDSEC)` — CREDIT CARD SEARCH\"]\n    P --> X[\"No member `COCRDSEC` exists in `app/cbl`\"]\n    X --> Y[\"Inputs, outputs, files and error paths cannot be established\"]\n    Z[\"The card-search program that does exist is `COCRDSLC`, bound to `TXN-CCDL`\"] --> X\n    classDef crit fill:#fee2e2,stroke:#dc2626,color:#0f172a\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class T,P core\n    class X,Y crit\n    class Z gray"
+            "source": "flowchart LR\n    T[\"CSD statement `DEFINE TRANSACTION(CDV1)` — DEVELOPER TRANSACTION - 1\"] --> P[\"CSD statement `DEFINE PROGRAM(COCRDSEC)` — CREDIT CARD SEARCH\"]\n    P --> X[\"No source member exists for program `COCRDSEC`\"]\n    X --> Y[\"Inputs, outputs, files and error paths cannot be established\"]\n    Z[\"The card-search program that does exist is `COCRDSLC`, bound to `TXN-CCDL`\"] --> X\n    classDef crit fill:#fee2e2,stroke:#dc2626,color:#0f172a\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class T,P core\n    class X,Y crit\n    class Z gray"
           }
         }
       ]
@@ -1344,7 +1343,7 @@
         {
           "state_carrier": "`CDEMO-CT00-INFO`, appended to the copied commarea in `PGM-COTRN00C`",
           "used_by": "`TXN-CT00`",
-          "size_and_life": "58 bytes: two 16-byte ids, a page number, two flags and a selected id, living as long as the conversation (`app/cbl/COTRN00C.cbl`, evidence `EV-05-038`).",
+          "size_and_life": "58 bytes: two 16-byte ids, a page number, two flags and a selected id, living as long as the conversation (evidence `EV-05-038`; `app/cbl/COTRN00C.cbl`).",
           "what_it_holds": "The first and last transaction id on the page, the page number, whether a next page exists, and the row selected.",
           "hidden_state": "Yes: losing it puts the user back at the top of the file with no message."
         },
@@ -1388,12 +1387,12 @@
           "used_by": "`TXN-CU03`",
           "size_and_life": "34 bytes of the same shape, living as long as the conversation (`app/cbl/COUSR03C.cbl`).",
           "what_it_holds": "First and last user id, page number, two flags and the id of the record about to be deleted.",
-          "hidden_state": "**Yes, and the most consequential in the set:** the record to delete comes from the commarea, not from the field the administrator read."
+          "hidden_state": "**Yes, and the most consequential of them:** the record to delete comes from the commarea, not from the field the administrator read."
         },
         {
           "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDLIC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
           "used_by": "`TXN-CCLI`",
-          "size_and_life": "58 bytes in a 2,000-byte buffer, restored on each entry, living as long as the conversation (`app/cbl/COCRDLIC.cbl`, evidence `EV-05-039`).",
+          "size_and_life": "58 bytes in a 2,000-byte buffer, restored on each entry, living as long as the conversation (evidence `EV-05-039`; `app/cbl/COCRDLIC.cbl`).",
           "what_it_holds": "The last and first card key on the page, the screen number shown as `PAGENO`, the last-page and next-page flags, and a return flag.",
           "hidden_state": "**Yes, carried like every other screen's state**: the buffer follows the 160-byte base and the next entry restores it, so paging resumes where it stopped."
         },
