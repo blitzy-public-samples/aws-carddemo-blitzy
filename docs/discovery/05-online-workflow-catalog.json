@@ -5,7 +5,7 @@
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions**, served by seventeen COBOL programs: two menus carry every function, one transaction moves money and one reaches into batch.",
+      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions**, served by seventeen COBOL programs: two menus carry every function, one transaction moves money and one reaches into batch. Sign-on, both menus and user administration — seven of the eighteen — lift onto the target unchanged, which proves the online move before the balance moves ([[ref|8|transition_strategy|the transition plan]]).",
       "kpis": [
         {
           "value": "18",
@@ -43,7 +43,7 @@
       ]
     },
     "workflows": {
-      "text": "**The seventeen documented transactions follow the path a back-office user walks**: sign-on first, then the menu the security record type opens, then the screens behind it. The disposition each one carries comes from the transition plan ([[ref|8|transition_strategy|document 8]]). Observed facts come from the cited sources; a purpose the code states no header for is Inferred from its vocabulary.",
+      "text": "**The seventeen documented transactions follow the path a back-office user walks**: sign-on first, then the menu the security record type opens, then the screens behind it. The disposition each one carries comes from the transition plan ([[ref|8|transition_strategy|document 8]]).",
       "navigation_and_scenarios_text": "A session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with their own screen. The security record's type chooses the menu, each option transfers with the session carried forward, and `PF3` returns a user to the screen they came from (evidence `EV-05-048`; `app/cbl/COMEN01C.cbl`, `app/cbl/COADM01C.cbl`).",
       "navigation_and_scenarios_diagram": {
         "caption": "How a user reaches a CardDemo function: one sign-on, two menus, and a return path through the program the user came from",

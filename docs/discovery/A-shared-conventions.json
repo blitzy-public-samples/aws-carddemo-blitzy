@@ -6,7 +6,7 @@
   ],
   "sections": {
     "summary": {
-      "text": "CardDemo is documented across thirteen files that support a modernization decision. They hold 131 units — 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps — with 45 copybook units, 30 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 47 recorded gaps. **Coverage is complete for every source the estate provides, and ten sources the set needs are absent**: each absence is recorded with the decision it blocks and the item that would close it.",
+      "text": "CardDemo is documented across thirteen files that support a modernization decision. They hold 131 units, which the tile below sets out by kind, with 45 copybook units, 30 interfaces, 23 requirements, nine clusters, five waves, ten test suites and 47 recorded gaps. **Coverage is complete for every source the estate provides, and ten sources the set needs are absent**: each absence is recorded with the decision it blocks and the item that would close it.",
       "kpis": [
         {
           "value": "13",

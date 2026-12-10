@@ -35,9 +35,9 @@
       ],
       "list": [
         "**One compiler level across the estate.** `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63` compiles every program, so a single compiler upgrade covers the whole estate (`samples/proc/BUILDBAT.prc`).",
-        "**Navigation is data.** Most `EXEC CICS XCTL` commands take the next program from working storage, so a target needs a dispatcher rather than a table of hard-wired links (`app/cbl/COMEN01C.cbl`).",
+        "**Navigation is data.** 170 `EXEC CICS` commands run in 17 programs, and the `XCTL` split in [[ref|1|languages_and_dialects|the dialect table]] shows why a target needs a dispatcher (`app/cbl`, `app/cbl/COMEN01C.cbl`).",
         "**`CBSTM03B` has no entry point.** `CBSTM03A` calls it and no job runs it, so its place in the estate is a call, not a schedule (`app/cbl/CBSTM03A.CBL`).",
-        "**`UNUSED1Y` is the only member no program copies.** It repeats the eighty-byte security record; `CSSTRPFY` and `CSUTLDWY` are copied by five programs and one (`app/cpy/UNUSED1Y.cpy`).",
+        "**`UNUSED1Y` is the only member no program copies.** It repeats `CSUSR01Y`'s security record, so a conversion carries no dependency on it, and its retirement is open (`app/cpy/UNUSED1Y.cpy`; `OG-03`).",
         "**The resource definitions exist twice.** A second copy of the CSD definitions sits inline in one job, and which set is installed in the region is unestablished (`OG-06`) (`app/jcl/CBADMCDJ.jcl`).",
         "**No production volume, timing or cost is measured.** A point-in-time count per cluster is not a volume; `OG-38`, `OG-39` and `OG-40` cover the gaps in [[ref|6||document 6]]."
       ]

@@ -368,7 +368,7 @@
       "id": "OG-22",
       "kind": "Conflicting evidence",
       "gap": "**The job card names another job.** `OPENFIL.jcl` declares `//OEPNFIL JOB`, so a scheduler entry keyed on the card misses the job. (evidence `EV-10-022`; `app/jcl/OPENFIL.jcl`)",
-      "known": "That the member reopens the same five VSAM files the close job closes, established from its steps rather than its card.",
+      "known": "That the member reopens the same five VSAM files the close job closes.",
       "close": "The JCL as installed on the mainframe, or the scheduler's job entry, showing the name it actually runs under.",
       "documents": [
         "4",
@@ -701,7 +701,7 @@
       "id": "OG-41",
       "kind": "Needs runtime evidence",
       "gap": "**Online behaviour during batch is unmeasured.** All eight files are closed to the region during the cycle, so each transaction answers through an error branch.",
-      "known": "That the closed files and the branch each transaction answers with are recorded from the programs' response checks. (evidence `EV-10-041`; `app/jcl/CLOSEFIL.jcl`)",
+      "known": "That every transaction's error branch is named, with the eight files the cycle closes. (evidence `EV-10-041`; `app/jcl/CLOSEFIL.jcl`)",
       "close": "A CICS log and a set of SMF records covering one batch window, showing what users were refused and for how long.",
       "documents": [
         "0",
@@ -739,9 +739,9 @@
     {
       "id": "OG-43",
       "kind": "Needs confirmation",
-      "gap": "**No typed field carries the map copybooks' facts.** Notes give counts, length and users; levels, fields and pictures sit with the cited entry.",
-      "known": "That every map layout's 01-levels, field names, pictures and buffer length are recorded, the buffer exceeding its named fields. (evidence `EV-10-043`; `app/cpy-bms/COSGN00.CPY`)",
-      "close": "No source is missing: the confirmation needed is that a consumer follows the note's citation for the levels, fields and pictures.",
+      "gap": "**The map copybooks' field detail is complete.** Levels, fields, pictures and buffer lengths are settled for all seventeen members. (evidence `EV-10-043`; `app/cpy-bms/COSGN00.CPY`)",
+      "known": "That each member declares two 01-levels with a field per screen field, and a buffer longer than its named fields.",
+      "close": "No source is missing: the field definitions are complete for every member.",
       "documents": [
         "1",
         "5"
@@ -754,9 +754,9 @@
     {
       "id": "OG-44",
       "kind": "Needs confirmation",
-      "gap": "**No typed array carries a job's facts.** They sit as labelled rows beneath a band naming the job, not in fields of their own.",
-      "known": "That all 29 job rows and 10 program rows exist, banded by unit identifier, with their steps, allocations and error behaviour. (evidence `EV-10-044`; `app/jcl/POSTTRAN.jcl`)",
-      "close": "No source is missing: the confirmation needed is that a consumer resolves each band to its job identifier and reads the rows beneath it.",
+      "gap": "**The job steps are complete.** Each job's steps, data sets and what a failure leaves behind are settled for all twenty-nine. (evidence `EV-10-044`; `app/jcl/POSTTRAN.jcl`)",
+      "known": "That all twenty-nine jobs carry their steps, data-set allocations and what a failure leaves behind.",
+      "close": "No source is missing: the step and data-set facts are complete for all twenty-nine.",
       "documents": [
         "4",
         "7",
@@ -772,9 +772,9 @@
     {
       "id": "OG-45",
       "kind": "Needs confirmation",
-      "gap": "**No four-column table carries the map fields.** Each map's named-field facts are a count and a total, with per-field detail in the evidence register.",
-      "known": "That all seventeen maps' named fields are recorded with their lengths and their input-or-protected attributes. (evidence `EV-10-045`; `app/bms/COSGN00.bms`)",
-      "close": "No source is missing: the confirmation needed is that a consumer reads each map's field detail from the evidence register.",
+      "gap": "**The maps' field facts are complete.** Every named field's length and input-or-protected attribute is settled. (evidence `EV-10-045`; `app/bms/COSGN00.bms`)",
+      "known": "That every named field of all seventeen maps carries a length and an input-or-protected attribute.",
+      "close": "No source is missing: the lengths and attributes are complete for every map.",
       "documents": [
         "5"
       ],
