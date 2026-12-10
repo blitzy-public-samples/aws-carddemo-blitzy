@@ -17,8 +17,8 @@
     },
     {
       "id": "EV-01-003",
-      "source": "samples/proc",
-      "location": "the three build procedures BUILDBAT.prc, BUILDBMS.prc and BUILDONL.prc",
+      "source": "samples/proc/BUILDBAT.prc",
+      "location": "the `//BLDBAT PROC` statement and its symbolic parameters",
       "detail": [
         "297 lines. `BUILDBAT.prc` declares `//BLDBAT PROC`, `BUILDONL.prc` declares `//BLDONL PROC` and `BUILDBMS.prc` declares `//BUILDBMS PROC`, so the member name and the procedure name differ for the first two and neither can be derived from the other. The member that exists is `BUILDBMS.prc`; a member named `BUILDMS.prc` does not.",
         "`BUILDBAT.prc` declares five symbolic parameters with their defaults: `COBLIB=IGY.SIGYCOMP.V63`, `CPYBKS=&HLQ..CARDDEMO.CPY`, `SOURCE=&HLQ..CARDDEMO.CBL`, `LOADLIB=&HLQ..CARDDEMO.LOADLIB` and `LISTING=&HLQ..CARDDEMO.LST`. They are the compile parameters because the `IGYCRCTL` step reads `&SOURCE(&MEM)` as its `SYSIN` and `&CPYBKS` as its `SYSLIB`.",
@@ -28,22 +28,22 @@
     },
     {
       "id": "EV-01-004",
-      "source": "app/jcl",
-      "location": "the 29 members, counted across their EXEC statements",
-      "detail": "The 79 `EXEC` statements break down as 3 that invoke the procedure `REPROC` and 76 that run a program: 51 `IDCAMS`, 8 `SDSF`, 4 `SORT`, 3 `IEFBR14`, 1 `IEBGENER`, 1 `DFHCSDUP` and 8 application programs. With the procedure members' single `IDCAMS` step the estate holds 52 `IDCAMS` steps of 83 `EXEC` statements in total."
+      "source": "app/jcl/TRANFILE.jcl",
+      "location": "the `EXEC` statements, `CLCIFIL` through `OPCIFIL`",
+      "detail": "The 79 `EXEC` statements across the 29 JCL members break down as 3 that invoke the procedure `REPROC` and 76 that run a program: 51 `IDCAMS`, 8 `SDSF`, 4 `SORT`, 3 `IEFBR14`, 1 `IEBGENER`, 1 `DFHCSDUP` and 8 application programs. With the procedure members' single `IDCAMS` step the estate holds 52 `IDCAMS` steps of 83 `EXEC` statements in total."
     },
     {
       "id": "EV-01-005",
-      "source": "samples/jcl",
-      "location": "the three build members BATCMP.jcl, BMSCMP.jcl and CICCMP.jcl",
+      "source": "samples/jcl/BATCMP.jcl",
+      "location": "the `JOB` card and its `EXEC BUILDBAT` step",
       "detail": "`BATCMP.jcl` carries `JOB CNJBATMP` with `EXEC BUILDBAT`; `BMSCMP.jcl` carries `JOB CBLDBMS` with `EXEC BUILDBMS,MAPNAME=CICSMAP`; `CICCMP.jcl` carries `JOB CICCMP` with `EXEC BUILDONL`. The `JOB` names differ from the member names. `README.md` calls these samples to be adapted to the local environment rather than the production build."
     },
     {
       "id": "EV-01-006",
-      "source": "app/bms",
-      "location": "the 17 map sources, each holding DFHMSD, DFHMDI and DFHMDF statements",
+      "source": "app/bms/COSGN00.bms",
+      "location": "the `DFHMSD`, `DFHMDI` and `DFHMDF` statements",
       "detail": [
-        "Each source holds a `DFHMSD` control statement, a `DFHMDI` map and 24 to 128 `DFHMDF` fields, of which 10 to 59 are named.",
+        "Each of the 17 map sources holds a `DFHMSD` control statement, a `DFHMDI` map and 24 to 128 `DFHMDF` fields, of which 10 to 59 are named.",
         "`samples/proc/BUILDBMS.prc` assembles each source twice: with `ASMA90 PARM='SYSPARM(MAP),DECK,NOLOAD'` for the physical map and with `SYSPARM(DSECT)` for the symbolic map copybook."
       ]
     },
@@ -59,10 +59,10 @@
     },
     {
       "id": "EV-01-008",
-      "source": "app/jcl",
-      "location": "the IDCAMS control statements, inline across 52 steps",
+      "source": "app/jcl/CARDFILE.jcl",
+      "location": "the `DEFINE CLUSTER`, `DEFINE ALTERNATEINDEX` and `DEFINE PATH` statements, examples of the types the census counts",
       "detail": [
-        "Counted across the 52 steps: `DEFINE CLUSTER` 13 statements, two of them written `DEFINE    CLUSTER` with several spaces between the words, `DEFINE ALTERNATEINDEX` 4, `DEFINE PATH` 4, `DEFINE GENERATIONDATAGROUP` 1, `BLDINDEX` 4, `REPRO` 12 and `DELETE` 18.",
+        "The 52 IDCAMS steps carry `DEFINE CLUSTER` 13 statements, two of them written `DEFINE    CLUSTER` with several spaces between the words, `DEFINE ALTERNATEINDEX` 4, `DEFINE PATH` 4, `DEFINE GENERATIONDATAGROUP` 8, `BLDINDEX` 4, `REPRO` 12 and `DELETE` 18, with the generation data groups defined by the three members that carry them (`app/jcl/DEFGDGB.jcl`, `app/jcl/DALYREJS.jcl`, `app/jcl/REPTFILE.jcl`).",
         "They are the only definition of the VSAM and GDG estate outside the catalog snapshot, so the data architecture of document 3 is read as much from IDCAMS as from the CSD."
       ]
     },
@@ -83,14 +83,14 @@
     },
     {
       "id": "EV-01-011",
-      "source": "app/data/ASCII",
-      "location": "the nine fixed-width load files",
-      "detail": "626 records in total with no header record: 300-byte account records, 150-byte card records, 36-byte card cross-references, 500-byte customer records, 350-byte daily transactions and four reference files of 50 to 60 bytes. They are the load input for the master-file jobs, and the shape of each record is the record copybook's."
+      "source": "app/data/ASCII/acctdata.txt",
+      "location": "the fixed-width records of this fixture, each 300 bytes",
+      "detail": "Across the nine load files, 626 records in total with no header record: 300-byte account records, 150-byte card records, 36-byte card cross-references, 500-byte customer records, 350-byte daily transactions and four reference files of 50 to 60 bytes. They are the load input for the master-file jobs, and the shape of each record is the record copybook's."
     },
     {
       "id": "EV-01-012",
-      "source": "app/data/EBCDIC",
-      "location": "the twelve binary members and the .gitkeep placeholder",
+      "source": "app/data/EBCDIC/AWS.M2.CARDDEMO.DALYTRAN.PS.INIT",
+      "location": "the single record of this `.INIT` skeleton",
       "detail": "Twelve binary members including one `.INIT` skeleton (`AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`) and a `.gitkeep` placeholder. Their contents are EBCDIC rather than fixed-width ASCII, so what they hold is gap `OG-12` in document 10."
     },
     {
@@ -373,7 +373,7 @@
       "id": "EV-01-055",
       "source": "samples/proc/BUILDONL.prc",
       "location": "the SYSLIB DD of the IGYCRCTL compile step, which points at the CICS copy library",
-      "detail": "Neither member is in the repository, and the online programs cannot be compiled without them: they supply the `EIBAID`/`DFHENTER`/`DFHPF*` constants and the `DFHRED`/`DFHGREEN`/`DFHNEUTRAL`-style attributes the code moves into screen fields. Their absence is also the proof that the online programs must be compiled with the CICS compiler dialect, because `SYSLIB` has to point at the CICS copy library (`samples/proc/BUILDONL.prc`). No `CPY-` identifier is given to them here: they are not units of this estate and do not enter the copybook count."
+      "detail": "Neither member is among the application's own copybooks, and the online programs cannot be compiled without them: they supply the `EIBAID`/`DFHENTER`/`DFHPF*` constants and the `DFHRED`/`DFHGREEN`/`DFHNEUTRAL`-style attributes the code moves into screen fields. Their absence is also the proof that the online programs must be compiled with the CICS compiler dialect, because `SYSLIB` has to point at the CICS copy library (`samples/proc/BUILDONL.prc`). No `CPY-` identifier is given to them here: they are not units of this estate and do not enter the copybook count."
     },
     {
       "id": "EV-02-001",
@@ -614,7 +614,7 @@
       "detail": [
         "`STEP05 EXEC PGM=CBACT01C` reads `ACCTFILE` over the account master with `DISP=SHR` and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*`.",
         "The program displays the record it read and then every field of it, once per record read.",
-        "The member appears in neither documented run order, so nothing in the set says when it runs."
+        "The member appears in neither documented run order, so no source states when it runs."
       ]
     },
     {
@@ -624,7 +624,7 @@
       "detail": [
         "`STEP05 EXEC PGM=CBACT02C` reads `CARDFILE` over the card master with `DISP=SHR` and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*`.",
         "The program displays the record it read, and the second display its read paragraph carries is commented out.",
-        "The member appears in neither documented run order, so nothing in the set says when it runs."
+        "The member appears in neither documented run order, so no source states when it runs."
       ]
     },
     {
@@ -634,7 +634,7 @@
       "detail": [
         "`STEP05 EXEC PGM=CBCUS01C` reads `CUSTFILE` over the customer master with `DISP=SHR` and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*`.",
         "The program displays the record it read and again in its read paragraph, so each record appears twice.",
-        "The member appears in neither documented run order, so nothing in the set says when it runs."
+        "The member appears in neither documented run order, so no source states when it runs."
       ]
     },
     {
@@ -644,7 +644,7 @@
       "detail": [
         "`STEP05 EXEC PGM=CBACT03C` reads `XREFFILE` over the cross-reference master with `DISP=SHR` and sends its only output to `SYSOUT DD SYSOUT=*` and `SYSPRINT DD SYSOUT=*`.",
         "The program displays the record it read and again in its read paragraph, so each record appears twice.",
-        "The member appears in neither documented run order, so nothing in the set says when it runs."
+        "The member appears in neither documented run order, so no source states when it runs."
       ]
     },
     {
@@ -701,10 +701,10 @@
       "location": "ACCOUNT-UPDATE, the `EXEC CICS REWRITE FILE(LIT-CUSTFILENAME)` at line 4086; the name resolves to `CUSTDAT` at line 576",
       "detail": [
         "`PGM-COACTUPC` is the only program that changes the customer master.",
-        "`PGM-COACTVWC` reads it online through the CICS file `CUSTDAT` (app/csd/CARDDEMO.CSD lines 50-52); `PGM-CBTRN01C` and `PGM-CBSTM03B` read it in batch.",
-        "`JOB-CUSTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.CUSTDATA.PS` with `REPRO INFILE(CUSTDATA) OUTFILE(CUSTVSAM)` (app/jcl/CUSTFILE.jcl line 71).",
-        "Catalog snapshot: `AVGLRECL` 500, `CISIZE` 18432, `KEYLEN` 9 and `REC-TOTAL` 50 (app/catlg/LISTCAT.txt line 637); the load image carries the same 50 records.",
-        "Allocation: 1 cylinder primary and 5 secondary (app/jcl/CUSTFILE.jcl lines 46-59)."
+        "`PGM-COACTVWC` reads it online through the CICS file `CUSTDAT` (`app/csd/CARDDEMO.CSD`); `PGM-CBTRN01C` and `PGM-CBSTM03B` read it in batch.",
+        "`JOB-CUSTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.CUSTDATA.PS` with `REPRO INFILE(CUSTDATA) OUTFILE(CUSTVSAM)` (`app/jcl/CUSTFILE.jcl`).",
+        "Catalog snapshot: `AVGLRECL` 500, `CISIZE` 18432, `KEYLEN` 9 and `REC-TOTAL` 50 (`app/catlg/LISTCAT.txt`); the load image carries the same 50 records.",
+        "Allocation: 1 cylinder primary and 5 secondary (`app/jcl/CUSTFILE.jcl`)."
       ]
     },
     {
@@ -715,7 +715,7 @@
         "The load image is the fixed-width file an operator transfers to the mainframe in binary transfer mode.",
         "No program opens it and no job allocates it as output, so it changes only when a fresh transfer replaces it.",
         "A migration that begins from the VSAM cluster can ignore it; one that begins from the flat files needs it.",
-        "Record layout: `FB` with `LRECL` 500 (README.md line 72)."
+        "Record layout: `FB` with `LRECL` 500 (README.md)."
       ]
     },
     {
@@ -735,9 +735,9 @@
       "location": "`OPEN I-O ACCOUNT-FILE` at line 291 and `REWRITE` at line 356",
       "detail": [
         "`PGM-CBACT04C` rewrites the account when interest is posted and `PGM-CBTRN02C` rewrites it when the day's transactions post.",
-        "`PGM-COBIL00C` reads it with `UPDATE` and rewrites it to settle a bill (lines 345-379); `PGM-COACTUPC` rewrites it from the account-update screen (line 4066).",
+        "`PGM-COBIL00C` reads it with `UPDATE` and rewrites it to settle a bill; `PGM-COACTUPC` rewrites it from the account-update screen.",
         "`PGM-CBTRN01C` and `PGM-COACTVWC` read it only; `JOB-ACCTFILE` loads it once from `FIL-AWS.M2.CARDDEMO.ACCTDATA.PS`.",
-        "Catalog snapshot: `AVGLRECL` 300, `CISIZE` 18432, `REC-TOTAL` 50 (app/catlg/LISTCAT.txt line 64); allocation 1 cylinder primary and 5 secondary (app/jcl/ACCTFILE.jcl lines 36-49)."
+        "Catalog snapshot: `AVGLRECL` 300, `CISIZE` 18432, `REC-TOTAL` 50 (app/catlg/LISTCAT.txt); allocation 1 cylinder primary and 5 secondary (app/jcl/ACCTFILE.jcl)."
       ]
     },
     {
@@ -747,7 +747,7 @@
       "detail": [
         "The upload image is the input to the first load of the estate.",
         "No program and no job writes it: it changes only when a fresh transfer replaces it.",
-        "`FB` with `LRECL` 300 (README.md line 70)."
+        "`FB` with `LRECL` 300 (README.md)."
       ]
     },
     {
@@ -758,7 +758,7 @@
         "`PGM-COCRDUPC` is the only program that changes the card master, which is how a lost or stolen card is blocked and reissued.",
         "`PGM-COACTUPC`, `PGM-COCRDLIC`, `PGM-COCRDSLC` and `PGM-CBTRN01C` read it.",
         "`JOB-CARDFILE` loads it from `FIL-AWS.M2.CARDDEMO.CARDDATA.PS` and then builds the alternate index over it.",
-        "The record holds card number, account, CVV, embossed name, expiry and status. Catalog: `KEYLEN` 16, `AVGLRECL` 150, `CISIZE` 18432, `REC-TOTAL` 50 (app/catlg/LISTCAT.txt line 207)."
+        "The record holds card number, account, CVV, embossed name, expiry and status. Catalog: `KEYLEN` 16, `AVGLRECL` 150, `CISIZE` 18432, `REC-TOTAL` 50 (app/catlg/LISTCAT.txt)."
       ]
     },
     {
@@ -766,10 +766,10 @@
       "source": "app/jcl/CARDFILE.jcl",
       "location": "`DEFINE ALTERNATEINDEX` and `DEFINE PATH`, lines 83-92",
       "detail": [
-        "The index is `KEYS(11 16) NONUNIQUEKEY UPGRADE`; the path's data component carries `REC-TOTAL` 50 (app/catlg/LISTCAT.txt line 287).",
-        "CICS file `CARDAIX` exposes it (`DEFINE FILE(CARDAIX)`, app/csd/CARDDEMO.CSD lines 13-14).",
-        "`PGM-COCRDSLC` is the only program that issues a command on the path: `EXEC CICS READ FILE(LIT-CARDFILENAME-ACCT-PATH)` at lines 783-784, the `VALUE` clause at line 190.",
-        "`PGM-COACTUPC` uses the cross-reference's own index `CXACAIX` instead (line 3655, name at 581-582); `PGM-COCRDLIC` browses the base cluster and filters each record itself (`STARTBR` and `READNEXT` at lines 1129-1147, `9500-FILTER-RECORDS` at 1382).",
+        "The index is `KEYS(11 16) NONUNIQUEKEY UPGRADE`; the path's data component carries `REC-TOTAL` 50 (app/catlg/LISTCAT.txt).",
+        "CICS file `CARDAIX` exposes it (`DEFINE FILE(CARDAIX)`, app/csd/CARDDEMO.CSD).",
+        "`PGM-COCRDSLC` is the only program that issues a command on the path: `EXEC CICS READ FILE(LIT-CARDFILENAME-ACCT-PATH)`, the `VALUE` clause.",
+        "`PGM-COACTUPC` uses the cross-reference's own index `CXACAIX` instead; `PGM-COCRDLIC` browses the base cluster and filters each record itself (`STARTBR` and `READNEXT`, `9500-FILTER-RECORDS`); `PGM-COCRDUPC` uses only `CARDDAT`.",
         "`UPGRADE` keeps the index in step with the base cluster, so its writer count is the base cluster's effect and not a write of its own."
       ]
     },
@@ -778,9 +778,9 @@
       "source": "app/jcl/CARDFILE.jcl",
       "location": "`REPRO INFILE(CARDDATA) OUTFILE(CARDVSAM)`, lines 68-75",
       "detail": [
-        "50 records of 150 characters, 7,550 bytes in the repository copy of the data set.",
+        "50 records of 150 characters, 7,550 bytes in the sample copy of the data set.",
         "The content is real-looking card numbers, CVVs and embossed names, so this is the data set whose sample content is the most production-shaped.",
-        "`FB` with `LRECL` 150 (README.md line 71)."
+        "`FB` with `LRECL` 150 (README.md)."
       ]
     },
     {
@@ -789,9 +789,9 @@
       "location": "the header statement at line 19 and the load of the extract that feeds the statement",
       "detail": [
         "`PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-CBACT04C` and `PGM-CBSTM03B` all open the cross-reference.",
-        "The statement job creates one statement for each card in the file (line 19).",
+        "The statement job creates one statement for each card in the file.",
         "`JOB-XREFFILE` loads it and no program writes it, so a target that replicates it needs another source of truth for the card-to-account link.",
-        "Catalog snapshot: `KEYLEN` 16, `AVGLRECL` 50, `CISIZE` 18432, `REC-TOTAL` 50 (app/catlg/LISTCAT.txt line 408)."
+        "Catalog snapshot: `KEYLEN` 16, `AVGLRECL` 50, `CISIZE` 18432, `REC-TOTAL` 50 (app/catlg/LISTCAT.txt)."
       ]
     },
     {
@@ -799,9 +799,9 @@
       "source": "app/jcl/XREFFILE.jcl",
       "location": "`DEFINE ALTERNATEINDEX`, lines 72-83",
       "detail": [
-        "`KEYS(11,25) NONUNIQUEKEY UPGRADE`; the index's data component carries `REC-TOTAL` 50 (app/catlg/LISTCAT.txt line 490).",
+        "`KEYS(11,25) NONUNIQUEKEY UPGRADE`; the index's data component carries `REC-TOTAL` 50 (app/catlg/LISTCAT.txt).",
         "`PGM-COACTUPC`, `PGM-COBIL00C` and `PGM-COTRN02C` browse it when given an account number rather than a card number.",
-        "`JOB-CLOSEFIL` and `JOB-OPENFIL` address it as `CXACAIX` (app/jcl/CLOSEFIL.jcl line 29).",
+        "`JOB-CLOSEFIL` and `JOB-OPENFIL` address it as `CXACAIX` (app/jcl/CLOSEFIL.jcl).",
         "No program writes it; `UPGRADE` keeps it in step with the base cluster, which no program writes either."
       ]
     },
@@ -811,9 +811,9 @@
       "location": "the whole fixture, 50 records of 36 characters",
       "detail": [
         "Each line is 36 characters wide, exactly the three named fields, where the copybook declares 50 because of a 14-byte `FILLER`.",
-        "The 14 bytes are absent rather than wrong, and the copybook and the `README.md` length agree with each other (README.md line 73).",
+        "The 14 bytes are absent rather than wrong, and the copybook and the `README.md` length agree with each other (README.md).",
         "A load that reads a 50-byte record from this file takes 14 characters of the next record (`OG-17`).",
-        "Copied into the cluster by `JOB-XREFFILE` with `REPRO INFILE(XREFDATA) OUTFILE(XREFVSAM)` (app/jcl/XREFFILE.jcl lines 57-64)."
+        "Copied into the cluster by `JOB-XREFFILE` with `REPRO INFILE(XREFDATA) OUTFILE(XREFVSAM)` (app/jcl/XREFFILE.jcl)."
       ]
     },
     {
@@ -821,10 +821,10 @@
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "`OPEN OUTPUT TRANSACT-FILE` at line 256 and `WRITE` at line 564",
       "detail": [
-        "`PGM-COTRN02C` adds a hand-captured transaction with `EXEC CICS WRITE` (app/cbl/COTRN02C.cbl line 713).",
-        "`PGM-COBIL00C` writes the transaction that records a bill payment (app/cbl/COBIL00C.cbl line 512).",
-        "`JOB-TRANBKP` copies the master to `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` and deletes and redefines the cluster (app/jcl/TRANBKP.jcl lines 37-70), so the master holds one cycle's transactions and the history lives in the backup generations.",
-        "Catalog snapshot: `AVGLRECL` 350, `CISIZE` 18432, `REC-TOTAL` 311 (app/catlg/LISTCAT.txt line 3598) against the 300 records of the load image."
+        "`PGM-COTRN02C` adds a hand-captured transaction with `EXEC CICS WRITE` (app/cbl/COTRN02C.cbl).",
+        "`PGM-COBIL00C` writes the transaction that records a bill payment (app/cbl/COBIL00C.cbl).",
+        "`JOB-TRANBKP` copies the master to `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` and deletes and redefines the cluster (app/jcl/TRANBKP.jcl), so the master holds one cycle's transactions and the history lives in the backup generations.",
+        "Catalog snapshot: `AVGLRECL` 350, `CISIZE` 18432, `REC-TOTAL` 311 (app/catlg/LISTCAT.txt) against the 300 records of the load image."
       ]
     },
     {
@@ -832,9 +832,9 @@
       "source": "app/jcl/TRANFILE.jcl",
       "location": "`DEFINE ALTERNATEINDEX`, lines 82-91",
       "detail": [
-        "`KEYS(26 304) NONUNIQUEKEY UPGRADE`; the index's data component carries `REC-TOTAL` 39 (app/catlg/LISTCAT.txt line 3680).",
-        "Built by `JOB-TRANFILE` and by `JOB-TRANIDX` (app/jcl/TRANIDX.jcl lines 25-34).",
-        "The eight `DEFINE FILE` statements expose `ACCTDAT`, `CARDAIX`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `CXACAIX`, `TRANSACT` and `USRSEC` (app/csd/CARDDEMO.CSD lines 1-99) and the path is not among them.",
+        "`KEYS(26 304) NONUNIQUEKEY UPGRADE`; the index's data component carries `REC-TOTAL` 39 (app/catlg/LISTCAT.txt).",
+        "Built by `JOB-TRANFILE` and by `JOB-TRANIDX` (app/jcl/TRANIDX.jcl).",
+        "The eight `DEFINE FILE` statements expose `ACCTDAT`, `CARDAIX`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `CXACAIX`, `TRANSACT` and `USRSEC` (app/csd/CARDDEMO.CSD) and the path is not among them.",
         "No `DD` statement in `app/jcl` allocates it, and whether anything ever used it cannot be established (`OG-09`, `OG-28`)."
       ]
     },
@@ -843,9 +843,9 @@
       "source": "app/jcl/TRANBKP.jcl",
       "location": "`REPRO` from the live cluster, lines 23-33",
       "detail": [
-        "Written by `REPRO` and again by `JOB-TRANREPT` from the same source before reporting (app/proc/TRANREPT.prc lines 21-29).",
+        "Written by `REPRO` and again by `JOB-TRANREPT` from the same source before reporting (app/proc/TRANREPT.prc).",
         "`JOB-COMBTRAN` and `JOB-TRANREPT` read generation `(0)` and `(+1)`.",
-        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 24-29); the catalog holds 76 generations, `G0001V00` to `G0076V00`, a disagreement the definition does not explain (app/catlg/LISTCAT.txt).",
+        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl); the catalog holds 76 generations, `G0001V00` to `G0076V00`, a disagreement the definition does not explain (app/catlg/LISTCAT.txt).",
         "No program writes it: the whole write is an `IDCAMS` `REPRO`."
       ]
     },
@@ -856,8 +856,8 @@
       "detail": [
         "The merge of the day's own transactions with the interest and fee transactions the batch invented.",
         "Loaded straight back into the transaction master by the `REPRO` step after the sort.",
-        "The output is allocated `DCB=(*.SORTIN)` so it inherits the input's `LRECL` 350 (lines 33-37).",
-        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 54-58); 5 generations catalogued (app/catlg/LISTCAT.txt). No program writes it."
+        "The output is allocated `DCB=(*.SORTIN)` so it inherits the input's `LRECL` 350.",
+        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl); 5 generations catalogued (app/catlg/LISTCAT.txt). No program writes it."
       ]
     },
     {
@@ -867,7 +867,7 @@
       "detail": [
         "The sort selects `TRAN-PROC-DT` between the two parameter dates and sorts on `TRAN-CARD-NUM`.",
         "`PGM-CBTRN03C` reads generation `(+1)` of it as its `TRANFILE`.",
-        "Written `DCB=(*.SORTIN)` (lines 49-53); `LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 30-34); 30 generations catalogued, `G0001V00` to `G0030V00` (app/catlg/LISTCAT.txt).",
+        "Written `DCB=(*.SORTIN)`; `LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl); 30 generations catalogued, `G0001V00` to `G0030V00` (app/catlg/LISTCAT.txt).",
         "It is the report's own working file rather than a business record, but it is catalogued and holds a full copy of the reported transactions."
       ]
     },
@@ -877,7 +877,7 @@
       "location": "`OPEN OUTPUT TRANSACT-FILE` at line 309 and `WRITE FD-TRANFILE-REC FROM TRAN-RECORD` at line 500",
       "detail": [
         "`PGM-CBACT04C` computes the interest and fees each account owes and writes them here as system-generated transactions.",
-        "The `TRANSACT` `DD` is bound to `SYSTRAN(+1)` and written `DCB=(RECFM=F,LRECL=350)` (app/jcl/INTCALC.jcl lines 37-41).",
+        "The `TRANSACT` `DD` is bound to `SYSTRAN(+1)` and written `DCB=(RECFM=F,LRECL=350)` (app/jcl/INTCALC.jcl).",
         "`JOB-COMBTRAN` then merges it with the day's own transactions.",
         "A migration that retires `PGM-CBACT04C` has to reproduce an amount this application invented, and this data set is where the invented amounts can be seen."
       ]
@@ -887,8 +887,8 @@
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "the reject writes at lines 384-420, 451 and 554-558; the file is opened at line 293",
       "detail": [
-        "Five reason codes: 100, the card is not in the cross-reference (lines 384-387); 101, the account is not found (396-399); 102, the amount would take the account over its credit limit (407-413); 103, the transaction is dated after the account's expiration date (414-420); and 109, the account rewrite fails with `INVALID KEY` (554-558).",
-        "The record is the 350-byte transaction followed by an 80-byte validation trailer, written `DCB=(RECFM=F,LRECL=430)` (app/jcl/POSTTRAN.jcl lines 34-38).",
+        "Five reason codes: 100, the card is not in the cross-reference; 101, the account is not found; 102, the amount would take the account over its credit limit; 103, the transaction is dated after the account's expiration date; and 109, the account rewrite fails with `INVALID KEY`.",
+        "The record is the 350-byte transaction followed by an 80-byte validation trailer, written `DCB=(RECFM=F,LRECL=430)` (app/jcl/POSTTRAN.jcl).",
         "Nothing reads the rejects back and no job reports them, so a refused transaction leaves the account correct and the transaction invisible (`OG-16`)."
       ]
     },
@@ -897,9 +897,9 @@
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "`OPEN INPUT` of the daily transaction file at line 238",
       "detail": [
-        "The `DALYTRAN` `DD` binds it to the posting program (app/jcl/POSTTRAN.jcl lines 30-31).",
+        "The `DALYTRAN` `DD` binds it to the posting program (app/jcl/POSTTRAN.jcl).",
         "No member of `app/jcl` writes it, so whatever produces it lies outside the application.",
-        "At 300 sample records it is the largest fixture; `FB` with `LRECL` 350 (README.md line 75)."
+        "At 300 sample records it is the largest fixture; `FB` with `LRECL` 350 (README.md)."
       ]
     },
     {
@@ -909,8 +909,8 @@
       "detail": [
         "A one-record skeleton that makes the transaction master's key space start somewhere before the alternate index is built over it.",
         "Nothing writes it: it is copied out rather than into, and it carries no business data.",
-        "`README.md` line 74 describes it as low-values ending with `00000100`.",
-        "The only copy in the repository is a binary member under `app/data/EBCDIC` that was not read (`OG-12`)."
+        "`README.md` describes it as low-values ending with `00000100`.",
+        "A binary member under `app/data/EBCDIC` is the only copy, so what it holds is stated only by the description above (`OG-12`)."
       ]
     },
     {
@@ -919,7 +919,7 @@
       "location": "`DEFINE CLUSTER`, lines 29-41",
       "detail": [
         "`KEYS(32 0)`, the card number then the transaction id, `RECORDSIZE(350 350)` and `CYL(1 5)`.",
-        "`JOB-CREASTMT` deletes and redefines it, loads it from the sorted extract, and `PGM-CBSTM03B` reads it card by card (lines 22-40, 56-62, 83).",
+        "`JOB-CREASTMT` deletes and redefines it, loads it from the sorted extract, and `PGM-CBSTM03B` reads it card by card.",
         "It is not in the catalog snapshot because the statement job creates it on every run, and it exists only for the duration of a statement run."
       ]
     },
@@ -938,9 +938,9 @@
       "source": "app/cbl/CBACT04C.cbl",
       "location": "`OPEN INPUT DISCGRP-FILE` at line 272",
       "detail": [
-        "`PGM-CBACT04C` reads the file to price every interest transaction it writes; the `DISCGRP` `DD` is at app/jcl/INTCALC.jcl lines 35-36.",
+        "`PGM-CBACT04C` reads the file to price every interest transaction it writes; the `DISCGRP` `DD` belongs to the interest calculation job (`app/jcl/INTCALC.jcl`).",
         "No program writes it and no CICS file definition exposes it, so it is batch-only reference data maintained by loading a fresh file: `JOB-DISCGRP` copies the plain file into it with `REPRO`.",
-        "Catalog snapshot: `KEYLEN` 16, `AVGLRECL` 50, `CISIZE` 18432, `REC-TOTAL` 51 (app/catlg/LISTCAT.txt line 901)."
+        "Catalog snapshot: `KEYLEN` 16, `AVGLRECL` 50, `CISIZE` 18432, `REC-TOTAL` 51 (`app/catlg/LISTCAT.txt`)."
       ]
     },
     {
@@ -949,8 +949,8 @@
       "location": "the whole fixture, 51 records of 50 characters",
       "detail": [
         "51 records against 50 in every account, card, customer and cross-reference file, with no duplicate 16-byte key among them, so the 51st is a real disclosure group rather than a repeated row.",
-        "No source states how many groups the application should hold, so the count is reported as measured.",
-        "The interest rates end in the same overpunch byte the amount fields do. `FB` with `LRECL` 50 (README.md line 77)."
+        "No source states how many groups the application should hold, so the count stands as 51.",
+        "The interest rates end in the same overpunch byte the amount fields do. `FB` with `LRECL` 50 (README.md)."
       ]
     },
     {
@@ -961,7 +961,7 @@
         "`PGM-CBTRN03C` opens the file to print a category description beside each transaction.",
         "No program writes it, no CICS file definition exposes it, and `JOB-TRANCATG` loads it from `FIL-AWS.M2.CARDDEMO.TRANCATG.PS`.",
         "A transaction whose type and category are not in this file is one the report cannot describe.",
-        "Catalog snapshot: `KEYLEN` 6, `AVGLRECL` 60, `CISIZE` 18432, `REC-TOTAL` 18 (app/catlg/LISTCAT.txt line 1482)."
+        "Catalog snapshot: `KEYLEN` 6, `AVGLRECL` 60, `CISIZE` 18432, `REC-TOTAL` 18 (app/catlg/LISTCAT.txt)."
       ]
     },
     {
@@ -970,8 +970,8 @@
       "location": "the whole fixture, 18 records of 60 characters",
       "detail": [
         "Eighteen records is the whole vocabulary: every transaction the network sends and every interest transaction the batch invents must carry one of these type-and-category pairs for the report to describe it.",
-        "Copied into the cluster by `JOB-TRANCATG` with `REPRO INFILE(TRANCATG) OUTFILE(TCATVSAM)` (app/jcl/TRANCATG.jcl lines 54-61).",
-        "`FB` with `LRECL` 60 (README.md line 78)."
+        "Copied into the cluster by `JOB-TRANCATG` with `REPRO INFILE(TRANCATG) OUTFILE(TCATVSAM)` (app/jcl/TRANCATG.jcl).",
+        "`FB` with `LRECL` 60 (README.md)."
       ]
     },
     {
@@ -981,7 +981,7 @@
       "detail": [
         "`PGM-CBTRN03C` alone reads the file. No program writes it and no CICS file definition exposes it.",
         "`JOB-TRANTYPE` loads it from `FIL-AWS.M2.CARDDEMO.TRANTYPE.PS`, so the seven types the application recognises are fixed by whichever file was last loaded rather than by any rule in the code.",
-        "`KEYS(2 0) RECORDSIZE(60 60)` (app/jcl/TRANTYPE.jcl lines 36-49); `REC-TOTAL` 7 (app/catlg/LISTCAT.txt line 3784)."
+        "`KEYS(2 0) RECORDSIZE(60 60)` (app/jcl/TRANTYPE.jcl); `REC-TOTAL` 7 (app/catlg/LISTCAT.txt)."
       ]
     },
     {
@@ -991,7 +991,7 @@
       "detail": [
         "Seven records is the entire type vocabulary.",
         "Posting does not consult this file, so a transaction whose type code is not one of them is posted and then printed with no description.",
-        "Copied into the cluster by `JOB-TRANTYPE` with `REPRO INFILE(TRANTYPE) OUTFILE(TTYPVSAM)` (app/jcl/TRANTYPE.jcl lines 54-61). `FB` with `LRECL` 60 (README.md line 79)."
+        "Copied into the cluster by `JOB-TRANTYPE` with `REPRO INFILE(TRANTYPE) OUTFILE(TTYPVSAM)` (app/jcl/TRANTYPE.jcl). `FB` with `LRECL` 60 (README.md)."
       ]
     },
     {
@@ -1001,7 +1001,7 @@
       "detail": [
         "Posting adds the transaction amount to the matching balance and creates the balance record the first time the account meets a type-and-category pair.",
         "`PGM-CBACT04C` reads the file to price interest; `JOB-TCATBALF` loads it once from `FIL-AWS.M2.CARDDEMO.TCATBALF.PS`.",
-        "The catalogue holds 100 records against the load image's 50 (app/catlg/LISTCAT.txt line 1376), which the posting branch explains: the cluster holds the pairs posting has met, not the pairs the image carried."
+        "The catalogue holds 100 records against the load image's 50 (app/catlg/LISTCAT.txt), which the posting branch explains: the cluster holds the pairs posting has met, not the pairs the image carried."
       ]
     },
     {
@@ -1011,7 +1011,7 @@
       "detail": [
         "Every one of its 50 records is the sum of transactions the application itself posted.",
         "A migration that starts from this file inherits a balance it cannot recompute unless it also takes the transactions behind it.",
-        "Copied into the cluster by `JOB-TCATBALF` with `REPRO INFILE(TCATBAL) OUTFILE(TCATBALV)` (app/jcl/TCATBALF.jcl lines 54-61). `FB` with `LRECL` 50 (README.md line 80)."
+        "Copied into the cluster by `JOB-TCATBALF` with `REPRO INFILE(TCATBAL) OUTFILE(TCATBALV)` (app/jcl/TCATBALF.jcl). `FB` with `LRECL` 50 (README.md)."
       ]
     },
     {
@@ -1020,7 +1020,7 @@
       "location": "the `REPROC` step, lines 29-39",
       "detail": [
         "Taken immediately before the category balances are printed, so the printed report can be reproduced from a known copy rather than from a file posting may change while the report runs.",
-        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl lines 42-46); 5 generations catalogued (app/catlg/LISTCAT.txt). No program writes it: the write is an `IDCAMS` `REPRO`."
+        "`LIMIT(5) SCRATCH` (app/jcl/DEFGDGB.jcl); 5 generations catalogued (app/catlg/LISTCAT.txt). No program writes it: the write is an `IDCAMS` `REPRO`."
       ]
     },
     {
@@ -1028,10 +1028,10 @@
       "source": "app/cbl/COUSR01C.cbl",
       "location": "`EXEC CICS WRITE` at line 240; `PGM-COUSR02C` rewrites at lines 322 and 360; `PGM-COUSR03C` deletes at line 307",
       "detail": [
-        "`PGM-COSGN00C` reads the file to authenticate (app/cbl/COSGN00C.cbl line 211) and every menu and administration screen reads it too.",
+        "`PGM-COSGN00C` reads the file to authenticate (app/cbl/COSGN00C.cbl) and every menu and administration screen reads it too.",
         "`PGM-COUSR01C` adds a user, `PGM-COUSR02C` rewrites a password or a type, and `PGM-COUSR03C` deletes a user.",
-        "The password is held in clear text in the record (`SEC-USR-PWD PIC X(08)`, app/cpy/CSUSR01Y.cpy line 21), which no source comments on and which a target must not carry forward.",
-        "Ten records written from the job's in-stream list; `KEYLEN` 8, `AVGLRECL` 80, `CISIZE` 8192, `REC-TOTAL` 10 (app/catlg/LISTCAT.txt line 3888)."
+        "The password is held in clear text in the record (`SEC-USR-PWD PIC X(08)`, app/cpy/CSUSR01Y.cpy), which no source comments on and which a target must not carry forward.",
+        "Ten records written from the job's in-stream list; `KEYLEN` 8, `AVGLRECL` 80, `CISIZE` 8192, `REC-TOTAL` 10 (app/catlg/LISTCAT.txt)."
       ]
     },
     {
@@ -1040,9 +1040,9 @@
       "location": "the `IEBGENER` step writing from inline data, lines 23-49",
       "detail": [
         "Ten records written from data held inline in the job: five `ADMIN` users and five `USER` users, each with a password the job prints in clear.",
-        "Each line is 57 characters, exactly the five named fields of the record with the 23-byte `FILLER` absent, so the file depends on `IEBGENER` padding it to 80 (lines 32-88).",
+        "Each line is 57 characters, exactly the five named fields of the record with the 23-byte `FILLER` absent, so the file depends on `IEBGENER` padding it to 80.",
         "The job deletes and rebuilds it every run, so any user an administrator added online is lost the next time the job runs.",
-        "`README.md` line 69 documents its file as coming from `DEFUSR01.jcl`, a member that does not exist; the member that holds the data is `DUSRSECJ.jcl`."
+        "`README.md` documents its file as coming from `DEFUSR01.jcl`, a member that does not exist; the member that holds the data is `DUSRSECJ.jcl`."
       ]
     },
     {
@@ -1051,7 +1051,7 @@
       "location": "the `NONVSAM` entry beginning at line 1083, the only mention of the data set",
       "detail": [
         "No `DD` statement in `app/jcl` or `app/proc` allocates it, no program opens it, `README.md` does not list it in its data set table, and it has no copybook.",
-        "The catalog entry carries no record length, its classification is left empty rather than guessed, and what it holds, who writes it and whether it is still used are all open (`OG-19`)."
+        "The catalog entry carries no record length, and what it holds, who writes it and whether it is still used are all open (`OG-19`)."
       ]
     },
     {
@@ -1059,9 +1059,9 @@
       "source": "app/cbl/CBTRN03C.cbl",
       "location": "`FD DATE-PARMS-FILE` with `01 FD-DATEPARM-REC PIC X(80)` at lines 87-88; the working-storage view at 122-125",
       "detail": [
-        "`0500-DATEPARM-OPEN` at line 466 and `0550-DATEPARM-READ` at line 221 read one record; `MOVE WS-START-DATE TO REPT-START-DATE` at line 277 puts the dates in the report header.",
+        "`0500-DATEPARM-OPEN` and `0550-DATEPARM-READ` read one record; `MOVE WS-START-DATE TO REPT-START-DATE` puts the dates in the report header.",
         "The record is `WS-START-DATE X(10)`, a one-byte gap and `WS-END-DATE X(10)` inside 80 bytes, so 59 bytes are described by no source.",
-        "No program and no job writes it, so its content is set by hand before a run, and the sort in `JOB-TRANREPT` filters on date literals of its own (app/proc/TRANREPT.prc lines 41-42).",
+        "No program and no job writes it, so its content is set by hand before a run, and the sort in `JOB-TRANREPT` filters on date literals of its own (app/proc/TRANREPT.prc).",
         "The catalog snapshot holds it as a single catalogued data set with no generations (`OG-13`)."
       ]
     },
@@ -1072,7 +1072,7 @@
       "detail": [
         "The `SYMNAMES` declare `TRANCAT-ACCT-ID,1,11,ZD`, `TRANCAT-TYPE-CD,12,2,CH`, `TRANCAT-CD,14,4,ZD` and `TRAN-CAT-BAL,18,11,ZD`; the `OUTREC` reorders them and edits the balance with `EDIT=(TTTTTTTTT.TT)`.",
         "The `OUTREC` defines 38 bytes and the `DCB` says 40, so the last field is padding rather than data.",
-        "The job deletes the data set before writing it (lines 21-25), so it holds one run's output.",
+        "The job deletes the data set before writing it, so it holds one run's output.",
         "The report's format is a fact about the job rather than about any COBOL in the estate."
       ]
     },
@@ -1082,7 +1082,7 @@
       "location": "`OPEN OUTPUT REPORT-FILE` at line 396, `WRITE FD-REPTFILE-REC` at line 345 and `FD FD-REPTFILE-REC PIC X(133)` at 84-85",
       "detail": [
         "The program writes one 133-byte line per detail row, total line and page break; the lines are shaped by the `CVTRA07Y` report copybook.",
-        "`LIMIT(5) SCRATCH` in app/jcl/DEFGDGB.jcl lines 36-40 against `LIMIT(10)` in app/jcl/REPTFILE.jcl lines 25-29; the catalog holds five generations, so it matches neither member.",
+        "`LIMIT(5) SCRATCH` in app/jcl/DEFGDGB.jcl against `LIMIT(10)` in app/jcl/REPTFILE.jcl; the catalog holds five generations, so it matches neither member.",
         "Produced by `JOB-TRANREPT` and by the same program when a user asks for a report from the transaction-report screen, which submits the job itself."
       ]
     },
@@ -1093,8 +1093,8 @@
       "detail": [
         "`PGM-CBSTM03A` writes one statement for every card in the cross-reference file.",
         "`JOB-CREASTMT` writes the file and no step prints, mails or transmits it, so whatever collects it is outside the application and unnamed.",
-        "`STEP030` runs `IEFBR14` and allocates it `STMTFILE DD DISP=(MOD,DELETE,DELETE)` (app/jcl/CREASTMT.JCL lines 66-75), so it holds one run's statements and no history.",
-        "`DCB=(LRECL=80,BLKSIZE=8000,RECFM=FB)` (lines 87-91); `FD FD-STMTFILE-REC PIC X(80)` at lines 44-45."
+        "`STEP030` runs `IEFBR14` and allocates it `STMTFILE DD DISP=(MOD,DELETE,DELETE)` (app/jcl/CREASTMT.JCL), so it holds one run's statements and no history.",
+        "`DCB=(LRECL=80,BLKSIZE=8000,RECFM=FB)`; `FD FD-STMTFILE-REC PIC X(80)`."
       ]
     },
     {
@@ -1104,7 +1104,7 @@
       "detail": [
         "The same program keeps both files open and writes each line twice, once as text and once as markup.",
         "Nothing in the code derives one from the other: they are written side by side from the same in-memory lines, so a channel that takes only one output and a channel that takes only the other must not disagree.",
-        "`DCB=(LRECL=100,BLKSIZE=800,RECFM=FB)` (app/jcl/CREASTMT.JCL lines 92-96)."
+        "`DCB=(LRECL=100,BLKSIZE=800,RECFM=FB)` (app/jcl/CREASTMT.JCL)."
       ]
     },
     {
@@ -1112,9 +1112,9 @@
       "source": "app/cpy/CVACT01Y.cpy",
       "location": "01 ACCOUNT-RECORD, the whole record and every field's picture",
       "detail": [
-        "The 300 bytes are the sum of the pictures; the catalog snapshot's `AVGLRECL` of 300 and the length in `README.md` line 70 agree with it.",
+        "The 300 bytes are the sum of the pictures; the catalog snapshot's `AVGLRECL` of 300 and the length in `README.md` agree with it.",
         "`PGM-CBACT01C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C` and `PGM-COTRN02C` copy the member; it is the record of `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `FIL-AWS.M2.CARDDEMO.ACCTDATA.PS` as loaded by `JOB-ACCTFILE`, posted by `JOB-POSTTRAN`, priced by `JOB-INTCALC`, printed by `JOB-READACCT` and read by `JOB-CREASTMT`.",
-        "`ACCT-ID` is the primary key, `KEYS(11 0)` on the cluster (app/jcl/ACCTFILE.jcl line 40).",
+        "`ACCT-ID` is the primary key, `KEYS(11 0)` on the cluster (app/jcl/ACCTFILE.jcl).",
         "`ACCT-CURR-BAL` is 12 bytes with the sign overpunched into the last digit and two implied decimals; the account screens show `ACCT-ACTIVE-STATUS` and no program derives it from a date.",
         "`FILLER` is 178 bytes of unused space to the 300-byte record length, which every read and rewrite carries."
       ]
@@ -1124,7 +1124,7 @@
       "source": "app/cpy/CVACT02Y.cpy",
       "location": "01 CARD-RECORD, the whole record and every field's picture",
       "detail": [
-        "150 bytes equals the catalog snapshot's `AVGLRECL` of 150 and the length in `README.md` line 71.",
+        "150 bytes equals the catalog snapshot's `AVGLRECL` of 150 and the length in `README.md`.",
         "The card number is `PIC X(16)` so leading zeros survive; the non-unique alternate index over `CARD-ACCT-ID` is `KEYS(11 16)` and starts immediately after the card number.",
         "`CARD-CVV-CD` holds the verification value in clear, and no source describes it as masked or encrypted.",
         "`CARD-EXPIRAION-DATE` carries the same misspelling as the account record's expiry field, so a rename has to cover both members.",
@@ -1136,7 +1136,7 @@
       "source": "app/cpy/CVACT03Y.cpy",
       "location": "01 CARD-XREF-RECORD, the whole record and every field's picture",
       "detail": [
-        "50 bytes equals the catalog snapshot's `AVGLRECL` of 50 and the length in `README.md` line 73; the trailing 14-byte `FILLER` is the space the 36-character load file omits.",
+        "50 bytes equals the catalog snapshot's `AVGLRECL` of 50 and the length in `README.md`; the trailing 14-byte `FILLER` is the space the 36-character load file omits.",
         "`XREF-ACCT-ID` begins at offset 25, the offset the non-unique alternate index `KEYS(11,25)` is built on.",
         "The record carries the only join between a card and the customer and account it belongs to; neither master holds the other's key."
       ]
@@ -1146,7 +1146,7 @@
       "source": "app/cpy/CVCUS01Y.cpy",
       "location": "01 CUSTOMER-RECORD, the whole record and every field's picture",
       "detail": [
-        "500 bytes equals the catalog snapshot's `AVGLRECL` of 500 and the length in `README.md` line 72.",
+        "500 bytes equals the catalog snapshot's `AVGLRECL` of 500 and the length in `README.md`.",
         "The state code is checked against the 56 state and territory codes held in `CSLKPCDY`; the ZIP against a state-plus-ZIP combination list; the area code against a 490-entry list compiled into the code.",
         "No list of accepted countries exists, so the country code is unvalidated. The SSN is nine digits with no formatting and is not masked anywhere in the application.",
         "`CUSTREC` declares the same `CUSTOMER-RECORD` name with the same 500 bytes and differs only in the date-of-birth field name (`OG-10`).",
@@ -1158,7 +1158,7 @@
       "source": "app/cpy/CUSTREC.cpy",
       "location": "01 CUSTOMER-RECORD, the second declaration of the record",
       "detail": [
-        "`PGM-CBSTM03A` copies the member at app/cbl/CBSTM03A.CBL line 55, and no store points at the layout.",
+        "`PGM-CBSTM03A` copies the member at app/cbl/CBSTM03A.CBL, and no store points at the layout.",
         "It declares the same field names and the same 500 bytes as `CPY-CVCUS01Y`, differing only in `CUST-DOB-YYYYMMDD` against `CUST-DOB-YYYY-MM-DD`, at the same length.",
         "The statement program reads the SSN although the statement never prints it.",
         "Two copybooks for one record mean a change to the customer master can be made to one member and not the other; deleting either would be a code change (`OG-10`)."
@@ -1169,9 +1169,9 @@
       "source": "app/cpy/CSUSR01Y.cpy",
       "location": "01 SEC-USER-DATA and every field's picture",
       "detail": [
-        "80 bytes equals the catalog snapshot's `AVGLRECL` of 80 and the length in `README.md` line 69.",
+        "80 bytes equals the catalog snapshot's `AVGLRECL` of 80 and the length in `README.md`.",
         "`SEC-USR-PWD` is `PIC X(08)`, held in clear text with no salt and no hash anywhere; the sign-on program compares it character by character and no source acknowledges it.",
-        "Allocation: `KEYS(8,0)`, `RECORDSIZE(80,80)`, `TRACKS(45,15)`, `FREESPACE(10,15)` and `CISZ(8192)` (app/jcl/DUSRSECJ.jcl lines 64-73).",
+        "Allocation: `KEYS(8,0)`, `RECORDSIZE(80,80)`, `TRACKS(45,15)`, `FREESPACE(10,15)` and `CISZ(8192)` (app/jcl/DUSRSECJ.jcl).",
         "`SEC-USR-TYPE` is the estate's only authorisation mechanism: `A` sends the user to the administration menu and any other value to the main menu (app/cpy/COCOM01Y.cpy `CDEMO-USRTYP-ADMIN`, app/cbl/COSGN00C.cbl `READ-USER-SEC-FILE`).",
         "`UNUSED1Y` declares the same eighty bytes under different names and no program copies it."
       ]
@@ -1181,7 +1181,7 @@
       "source": "app/cpy/CVTRA01Y.cpy",
       "location": "01 TRAN-CAT-BAL-RECORD and every field's picture",
       "detail": [
-        "50 bytes equals the catalog snapshot's `AVGLRECL` of 50 and the length in `README.md` line 80; the 17-byte key is the first three fields together.",
+        "50 bytes equals the catalog snapshot's `AVGLRECL` of 50 and the length in `README.md`; the 17-byte key is the first three fields together.",
         "`TRAN-CAT-BAL` is 11 bytes with the sign overpunched into the last digit, and the same field name is used for the report's edited version of it in `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`.",
         "The record holds a total and nothing about how it was reached: no count, no date and no last-transaction reference, so the balance cannot be rebuilt from itself.",
         "`FILLER` is 22 bytes of unused space to the 50-byte record length."
@@ -1192,7 +1192,7 @@
       "source": "app/cpy/CVTRA02Y.cpy",
       "location": "01 DIS-GROUP-RECORD and every field's picture",
       "detail": [
-        "50 bytes equals the catalog snapshot's `AVGLRECL` of 50 and the length in `README.md` line 77; the 16-byte key is the three key fields together.",
+        "50 bytes equals the catalog snapshot's `AVGLRECL` of 50 and the length in `README.md`; the 16-byte key is the three key fields together.",
         "`DIS-INT-RATE` is six bytes, four integer digits and two implied decimals with the sign overpunched, so `00150{` in the fixture is 001.50.",
         "The interest rate for an account is looked up by account group, transaction type and category, so a group missing from this file is a category charged nothing.",
         "`FILLER` is 28 bytes of unused space to the 50-byte record length."
@@ -1203,7 +1203,7 @@
       "source": "app/cpy/CVTRA03Y.cpy",
       "location": "01 TRAN-TYPE-RECORD and every field's picture",
       "detail": [
-        "60 bytes equals the catalog snapshot's `AVGLRECL` of 60 and the length in `README.md` line 79; `KEYS(2 0)` at app/jcl/TRANTYPE.jcl lines 36-49.",
+        "60 bytes equals the catalog snapshot's `AVGLRECL` of 60 and the length in `README.md`; `KEYS(2 0)` at app/jcl/TRANTYPE.jcl.",
         "A transaction with an unknown type posts and is only described wrongly at report time.",
         "`FILLER` is 8 bytes of unused space to the 60-byte record length."
       ]
@@ -1213,7 +1213,7 @@
       "source": "app/cpy/CVTRA04Y.cpy",
       "location": "01 TRAN-CAT-RECORD and every field's picture",
       "detail": [
-        "60 bytes equals the catalog snapshot's `AVGLRECL` of 60 and the length in `README.md` line 78; the six-byte key is the two key fields together.",
+        "60 bytes equals the catalog snapshot's `AVGLRECL` of 60 and the length in `README.md`; the six-byte key is the two key fields together.",
         "The category descriptions live here rather than in the type record, so the two files together form the vocabulary the report prints and neither is complete alone.",
         "`FILLER` is 4 bytes of unused space to the 60-byte record length."
       ]
@@ -1223,9 +1223,9 @@
       "source": "app/cpy/CVTRA05Y.cpy",
       "location": "01 TRAN-RECORD and every field's picture",
       "detail": [
-        "350 bytes equals the catalog snapshot's `AVGLRECL` of 350 and the length in `README.md` line 76; `KEYS(16 0)` at app/jcl/TRANFILE.jcl line 53.",
+        "350 bytes equals the catalog snapshot's `AVGLRECL` of 350 and the length in `README.md`; `KEYS(16 0)` at app/jcl/TRANFILE.jcl.",
         "It is the record of `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, of the alternate path `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, and of the four generation data group bases that carry copies of it, through `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT` and `JOB-CREASTMT`.",
-        "`TRAN-PROC-TS` begins at byte 305, which is the alternate index's offset of 304; `KEYS(26 304)` at app/jcl/TRANFILE.jcl line 84.",
+        "`TRAN-PROC-TS` begins at byte 305, which is the alternate index's offset of 304; `KEYS(26 304)` at app/jcl/TRANFILE.jcl.",
         "The transaction id is generated by the poster rather than by the application in a single place, so the estate holds no statement of how an id is formed.",
         "Posting adds `TRAN-AMT` to the account balance and to the category balance, and no other field records a currency. The statement's sort takes the 16 card-number bytes at offset 263 and puts them first in `R-TRXFL`.",
         "`FILLER` is 20 bytes of unused space; the statement sort drops them with two bytes of the processed timestamp, which is why `R-TRXFL` is 328 defined bytes in a 350-byte record."
@@ -1236,10 +1236,10 @@
       "source": "app/cpy/CVTRA06Y.cpy",
       "location": "01 DALYTRAN-RECORD and every field's picture",
       "detail": [
-        "350 bytes equals the catalog snapshot's `AVGLRECL` of 350 and the length in `README.md` line 75.",
+        "350 bytes equals the catalog snapshot's `AVGLRECL` of 350 and the length in `README.md`.",
         "It is the record of `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS` and `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT` as read by `JOB-POSTTRAN` and initialised by `JOB-TRANFILE`.",
         "Same fields, same pictures and same order as `CPY-CVTRA05Y`, so a migration can load the daily file straight into the transaction master, and the posting program does exactly that.",
-        "Posting tests the card and account lookups, the credit limit (app/cbl/CBTRN02C.cbl lines 407-413) and the account's expiration date (414-420), none of which inspects the amount; a negative amount is added to the cycle debit total rather than refused (548-551).",
+        "Posting tests the card and account lookups, the credit limit (app/cbl/CBTRN02C.cbl) and the account's expiration date, none of which inspects the amount; a negative amount is added to the cycle debit total rather than refused.",
         "A card number that is not in `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` is what sends a transaction to the rejects."
       ]
     },
@@ -1248,7 +1248,7 @@
       "source": "app/cbl/CBTRN03C.cbl",
       "location": "the date-parameter file description and the working-storage view of it",
       "detail": [
-        "The file description declares one 80-byte record (`FD DATE-PARMS-FILE`, `01 FD-DATEPARM-REC PIC X(80)`, lines 87-88); the working-storage view is `WS-START-DATE` of ten characters, one filler byte and `WS-END-DATE` of ten characters (122-125), the first and third moved into the report header at 277-278.",
+        "The file description declares one 80-byte record (`FD DATE-PARMS-FILE`, `01 FD-DATEPARM-REC PIC X(80)`); the working-storage view is `WS-START-DATE` of ten characters, one filler byte and `WS-END-DATE` of ten characters, the first and third moved into the report header.",
         "The remaining 59 bytes of the 80 are described by no source.",
         "No copybook in `app/cpy` describes the date-parameter record (`OG-13`)."
       ]
@@ -1258,8 +1258,8 @@
       "source": "app/jcl/PRTCATBL.jcl",
       "location": "the sort's control cards for the printed line",
       "detail": [
-        "`TRANCAT-ACCT-ID,1,11,ZD`, `TRANCAT-TYPE-CD,12,2,CH`, `TRANCAT-CD,14,4,ZD` and `TRAN-CAT-BAL,18,11,ZD` at lines 47-50.",
-        "`OUTREC FIELDS=(TRANCAT-ACCT-ID,X,TRANCAT-TYPE-CD,X,TRANCAT-CD,X,TRAN-CAT-BAL,EDIT=(TTTTTTTTT.TT),9X)` at 53-56 against `DCB=(LRECL=40,RECFM=FB)` at 59-63.",
+        "`TRANCAT-ACCT-ID,1,11,ZD`, `TRANCAT-TYPE-CD,12,2,CH`, `TRANCAT-CD,14,4,ZD` and `TRAN-CAT-BAL,18,11,ZD`.",
+        "`OUTREC FIELDS=(TRANCAT-ACCT-ID,X,TRANCAT-TYPE-CD,X,TRANCAT-CD,X,TRAN-CAT-BAL,EDIT=(TTTTTTTTT.TT),9X)` against `DCB=(LRECL=40,RECFM=FB)`.",
         "The `OUTREC` defines 38 bytes and the `DCB` says 40, the difference being the two bytes the sort pads the record out with.",
         "The source fields at offsets 1 to 28 match `R-CVTRA01Y` exactly, which is what makes this a projection of that record."
       ]
@@ -1269,8 +1269,8 @@
       "source": "app/jcl/CREASTMT.JCL",
       "location": "the `OUTREC` and the cluster definition that receive the record",
       "detail": [
-        "`OUTREC FIELDS=(1:263,16,17:1,262,279:279,50)` at line 54 takes the 16 card-number bytes from offset 263, follows them with the first 262 bytes and copies 50 bytes from offset 279.",
-        "The result is 328 defined bytes in a 350-byte record (`DCB=(LRECL=350,...)`, line 50); the cluster is keyed `KEYS(32 0)` (lines 30-41).",
+        "`OUTREC FIELDS=(1:263,16,17:1,262,279:279,50)` takes the 16 card-number bytes from offset 263, follows them with the first 262 bytes and copies 50 bytes from offset 279.",
+        "The result is 328 defined bytes in a 350-byte record (`DCB=(LRECL=350,...)`); the cluster is keyed `KEYS(32 0)`.",
         "The 50-byte tail stops two bytes short of the 52-byte pair of timestamps, so `TRAN-PROC-TS` holds 24 of its 26 characters."
       ]
     },
@@ -1280,7 +1280,7 @@
       "location": "`FD DALYREJS-FILE` and its 01-level, lines 81-84",
       "detail": [
         "`01 FD-REJS-RECORD` holds `FD-REJECT-RECORD PIC X(350)` and `FD-VALIDATION-TRAILER PIC X(80)`.",
-        "The job allocates it `DCB=(RECFM=F,LRECL=430)` (app/jcl/POSTTRAN.jcl lines 34-38).",
+        "The job allocates it `DCB=(RECFM=F,LRECL=430)` (app/jcl/POSTTRAN.jcl).",
         "The 350 bytes are the daily transaction record in the shape of `R-CVTRA06Y`; the 80-byte trailer's internal layout is not declared by any copybook or working-storage item (`OG-16`)."
       ]
     },
@@ -1298,7 +1298,7 @@
       "source": "app/cbl/CBSTM03A.CBL",
       "location": "`FD STMT-FILE` and `01 FD-STMTFILE-REC PIC X(80)`, lines 44-45",
       "detail": [
-        "The job allocates it `DCB=(LRECL=80,RECFM=FB)` (app/jcl/CREASTMT.JCL lines 87-91).",
+        "The job allocates it `DCB=(LRECL=80,RECFM=FB)` (app/jcl/CREASTMT.JCL).",
         "The line contents are assembled in working storage from the transaction, cross-reference, account and customer layouts the program copies, and the `COSTM01` member defines the statement's transaction record shape."
       ]
     },
@@ -1307,7 +1307,7 @@
       "source": "app/cbl/CBSTM03A.CBL",
       "location": "`FD HTML-FILE` and `01 FD-HTMLFILE-REC PIC X(100)`, lines 46-47",
       "detail": [
-        "The job allocates it `DCB=(LRECL=100,RECFM=FB)` (app/jcl/CREASTMT.JCL lines 92-96).",
+        "The job allocates it `DCB=(LRECL=100,RECFM=FB)` (app/jcl/CREASTMT.JCL).",
         "It is written from the same in-memory lines as the text statement, so the two documents are the same content in two mark-ups rather than one derived from the other."
       ]
     },
@@ -1316,7 +1316,7 @@
       "source": "app/catlg/LISTCAT.txt",
       "location": "the `NONVSAM` entry beginning at line 1083",
       "detail": [
-        "`AWS.M2.CARDDEMO.SECURITY.PS` appears once in the source tree, as a `NONVSAM` entry at line 1083.",
+        "`AWS.M2.CARDDEMO.SECURITY.PS` appears once in the source tree, as a `NONVSAM` entry.",
         "No `DD` statement in `app/jcl` or `app/proc` names it, no `READ`, `WRITE` or `REPRO` refers to it, and it has no row in the `README.md` data set table.",
         "The catalog entry carries no record length, and no picture sum can be taken over an empty field list (`OG-19`)."
       ]
@@ -1328,7 +1328,7 @@
       "detail": [
         "`KEYS(10 0) RECORDSIZE(500 500)`.",
         "The key length does not match the customer master's nine-byte `CUST-ID`, so this is not the customer master under another name; what its key and its 500 bytes contain is not established.",
-        "The cluster is named `AWS.CUSTDATA.CLUSTER` while the delete statement before it names `AWS.CCDA.CUSTDATA.CLUSTER` (line 25), and no job or program reads the result (`OG-18`)."
+        "The cluster is named `AWS.CUSTDATA.CLUSTER` while the delete statement before it names `AWS.CCDA.CUSTDATA.CLUSTER`, and no job or program reads the result (`OG-18`)."
       ]
     },
     {
@@ -1470,7 +1470,6 @@
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "program header, SELECT clauses and OPEN statements",
       "detail": [
-        "Compiled by the sample batch procedure with `PARM=(APOST,LIST,MAP,NUMBER,NOSEQ)`.",
         "The program issues no `EXEC CICS`, no `EXEC SQL` and no `EXEC DLI`.",
         "The two batch programs that write the transaction master through a `DD` are this one and `PGM-CBACT04C`; `COTRN02C` and `COBIL00C` reach the same cluster through CICS file control with `EXEC CICS WRITE`.",
         "Each record copybook is copied in the working-storage section next to its own file status."
@@ -1510,7 +1509,7 @@
         "Cross-reference open failure: `ERROR OPENING CROSS REF FILE` with the status appended.",
         "Disclosure-group record missing: the program prints `DISCLOSURE GROUP RECORD MISSING` and retries with the default group, then abends with `ERROR READING DEFAULT DISCLOSURE GROUP` if that also fails.",
         "Account rewrite failure: `ERROR RE-WRITING ACCOUNT FILE`. Transaction write failure: `ERROR WRITING TRANSACTION RECORD`.",
-        "The disclosure-group open message is mislabelled `ERROR OPENING DALY REJECTS FILE`, a copy-paste from another program that costs whoever reads the job log time.",
+        "The disclosure-group open message is mislabelled `ERROR OPENING DALY REJECTS FILE`, copied from another program.",
         "Every failure path ends in `CEE3ABD`, which cancels the task with a user abend."
       ]
     },
@@ -1704,7 +1703,7 @@
       "detail": [
         "`SET HLQ=AWS.M2.CARDDEMO` at the top of the member, with `SYMBOLS=JCLONLY` on the `SYSIN` statement, expands `DSNAME01(&HLQ..LOADLIB)` to `AWS.M2.CARDDEMO.LOADLIB`.",
         "The member adds group `CARDDEMO` holding a library, twenty mapset definitions covering fifteen distinct mapsets, nineteen program definitions covering fifteen distinct programs, and five transactions `CCDM` and `CCT1` to `CCT4`.",
-        "The mapsets carry the old `M` and `S` suffixes and the programs include `COTSTP1C` to `COTSTP4C`, which exist in no compile library in the repository.",
+        "The mapsets carry the old `M` and `S` suffixes and the programs include `COTSTP1C` to `COTSTP4C`, which exist in none of the application's programs.",
         "The `DELETE GROUP(CARDDEMO)` line is left commented, so a second run fails on every duplicate definition.",
         "The CSD installs seventeen mapsets, eight `FILE` definitions and eighteen transactions, so the two descriptions cover different applications."
       ]
@@ -1718,6 +1717,16 @@
         "Card number not in the cross reference: `INVALID CARD NUMBER FOR XREF` printed and processing continues. Account not found: `INVALID ACCOUNT NUMBER FOUND` printed and processing continues.",
         "Open or close failure on any of the six files: an `ERROR OPENING ...` or `ERROR CLOSING ...` message naming the file, for example `ERROR OPENING CROSS REF FILE`, then the status display and the abend.",
         "The unresolvable records are reported with `DISPLAY 'ACCOUNT ' ACCT-ID ' NOT FOUND'` and `DISPLAY 'CARD NUMBER ' DALYTRAN-CARD-NUM`."
+      ]
+    },
+    {
+      "id": "EV-04-037",
+      "source": "app/cbl/CBACT04C.cbl",
+      "location": "1050-UPDATE-ACCOUNT, 1300-COMPUTE-INTEREST and 1300-B-WRITE-TX",
+      "detail": [
+        "The interest a category balance earns is `( TRAN-CAT-BAL * DIS-INT-RATE) / 1200`, computed in `1300-COMPUTE-INTEREST` and added to the account's running total.",
+        "When the account changes, `1050-UPDATE-ACCOUNT` adds the total to `ACCT-CURR-BAL`, zeroes `ACCT-CURR-CYC-CREDIT` and `ACCT-CURR-CYC-DEBIT`, and rewrites the account record.",
+        "Each interest amount is written as a transaction of type `01`, category `05`, source `System` and description `Int. for a/c ` followed by the account id, with the transaction id built from the `PARM` date and a sequence suffix."
       ]
     },
     {
@@ -1769,26 +1778,28 @@
     {
       "id": "EV-05-005",
       "source": "app/cbl/COACTUPC.cbl",
-      "location": "paragraphs 9200-GETCARDXREF-BYACCT, 9300-GETACCTDATA-BYACCT, 9400-GETCUSTDATA-BYCUST, 2000-DECIDE-ACTION, 9600-WRITE-PROCESSING and ABEND-ROUTINE",
+      "location": "paragraphs 9200-GETCARDXREF-BYACCT, 9300-GETACCTDATA-BYACCT, 9400-GETCUSTDATA-BYCUST, 2000-DECIDE-ACTION, 9600-WRITE-PROCESSING and ABEND-ROUTINE; the information-line text in WS-INFO-MSG and its 88-levels, lines 463-477, and in WS-RETURN-MSG and its 88-levels, lines 479-528",
       "detail": [
         "Account not found in the cross reference, the account master or the customer master (`DID-NOT-FIND-ACCT-IN-CARDXREF`, `DID-NOT-FIND-ACCT-IN-ACCTDAT`, `DID-NOT-FIND-CUST-IN-CUSTDAT`): the fetch stops at the first miss and the message names the file that did not hold the record.",
         "Record cannot be locked for update (`COULD-NOT-LOCK-ACCT-FOR-UPDATE`, `COULD-NOT-LOCK-CUST-FOR-UPDATE`): `Could not lock account record for update` or `... customer record for update`, and nothing is written.",
         "Record changed by another user between the read and the write (`DATA-WAS-CHANGED-BEFORE-UPDATE`): `Record changed by some one else. Please review`, and the update is abandoned rather than overwriting.",
         "Lock obtained but the write failed (`LOCKED-BUT-UPDATE-FAILED`): `Update of record failed`; the account and customer rewrites are not compensated, so the pair can diverge and the user must re-enter.",
         "Any field fails its edit (2000-DECIDE-ACTION after the edit paragraphs): the condition for that field (`SEARCHED-ACCT-NOT-NUMERIC`, `ACCT-STATUS-MUST-BE-YES-NO`, `CRED-LIMIT-IS-NOT-VALID`, `THIS-MONTH-NOT-VALID`, `THIS-YEAR-NOT-VALID`, `WS-NAME-MUST-BE-ALPHA` and the phone, SSN, state and ZIP conditions) names the field, places the cursor on it and writes nothing.",
-        "An unhandled file error (ABEND-ROUTINE): `EXEC CICS ABEND ABCODE('9999')` backs the task out."
+        "An unhandled file error (ABEND-ROUTINE): `EXEC CICS ABEND ABCODE('9999')` backs the task out.",
+        "The information line `Looks Good.... so far`, `Changes validated.Press F5 to save` and `Changes committed to database` walk the user through validation and commit."
       ]
     },
     {
       "id": "EV-05-006",
       "source": "app/cbl/COCRDLIC.cbl",
-      "location": "paragraphs 9000-READ-FORWARD, 9100-READ-BACKWARDS and 2200-EDIT-INPUTS",
+      "location": "paragraphs 9000-READ-FORWARD, 9100-READ-BACKWARDS and 2200-EDIT-INPUTS; the information line in WS-INFO-MSG and its 88-levels, lines 112-116 (WS-INFORM-REC-ACTIONS at line 116)",
       "detail": [
         "No record found for the search condition (`WS-NO-RECORDS-FOUND`): `NO RECORDS FOUND FOR THIS SEARCH CONDITION.` and an empty list rather than an error.",
         "More than one row selected, or an action code that is neither `S` nor `U` (`WS-MORE-THAN-1-ACTION`, `WS-INVALID-ACTION-CODE`): `PLEASE SELECT ONLY ONE RECORD TO VIEW OR UPDATE` or `INVALID ACTION CODE`.",
         "Paging past either end of the list: `NO MORE RECORDS TO SHOW`, `NO PREVIOUS PAGES TO DISPLAY` or `NO MORE PAGES TO DISPLAY`, written into the error line.",
         "Account or card filter not numeric, or of the wrong length: `ACCOUNT FILTER,IF SUPPLIED MUST BE A 11 DIGIT NUMBER` or `CARD ID FILTER,IF SUPPLIED MUST BE A 16 DIGIT NUMBER`, with the cursor on the field.",
-        "`ENDFILE` or `DUPREC` on the browse: the `WHEN DFHRESP(ENDFILE)` and `WHEN DFHRESP(DUPREC)` branches end the page cleanly rather than abending."
+        "`ENDFILE` or `DUPREC` on the browse: the `WHEN DFHRESP(ENDFILE)` and `WHEN DFHRESP(DUPREC)` branches end the page cleanly rather than abending.",
+        "The information line states the row actions the list accepts: `TYPE S FOR DETAIL, U TO UPDATE ANY RECORD`."
       ]
     },
     {
@@ -1806,13 +1817,14 @@
     {
       "id": "EV-05-008",
       "source": "app/cbl/COCRDUPC.cbl",
-      "location": "paragraphs 9100-GETCARD-BYACCTCARD, 9200-WRITE-PROCESSING, 1240-EDIT-CARDSTATUS and ABEND-ROUTINE",
+      "location": "paragraphs 9100-GETCARD-BYACCTCARD, 9200-WRITE-PROCESSING, 1240-EDIT-CARDSTATUS and ABEND-ROUTINE; the information line in WS-INFO-MSG and its 88-levels, lines 157-171",
       "detail": [
         "Card not found (`WHEN DFHRESP(NOTFND)`, 9100-GETCARD-BYACCTCARD): `DID-NOT-FIND-ACCTCARD-COMBO`, message `Did not find cards for this search condition`.",
         "Card cannot be locked, was changed underneath, or the rewrite failed (`COULD-NOT-LOCK-FOR-UPDATE`, `DATA-WAS-CHANGED-BEFORE-UPDATE`, `LOCKED-BUT-UPDATE-FAILED`): messages `Could not lock record for update`, `Record changed by some one else. Please review` and `Update of record failed`, with nothing written.",
         "A field fails its edit (`WS-PROMPT-FOR-NAME`, `WS-NAME-MUST-BE-ALPHA`, `CARD-STATUS-MUST-BE-YES-NO`, `CARD-EXPIRY-MONTH-NOT-VALID`, `CARD-EXPIRY-YEAR-NOT-VALID`, `SEARCHED-CARD-NOT-NUMERIC`): the message names the field and the cursor is placed on it.",
         "Nothing changed (`NO-CHANGES-DETECTED`): `No change detected with respect to values fetched.` and no write is issued.",
-        "Any other response on either file call: `XREF-READ-ERROR` with `Error reading Card Data File`, then `EXEC CICS ABEND ABCODE('9999')` in ABEND-ROUTINE."
+        "Any other response on either file call: `XREF-READ-ERROR` with `Error reading Card Data File`, then `EXEC CICS ABEND ABCODE('9999')` in ABEND-ROUTINE.",
+        "The information line walks the user through the same steps: `Details of selected card shown above` once the card is found, `Changes validated.Press F5 to save` once the edits pass, and `Changes committed to database` after the rewrite."
       ]
     },
     {
@@ -1903,34 +1915,37 @@
     {
       "id": "EV-05-016",
       "source": "app/cbl/COUSR02C.cbl",
-      "location": "paragraphs READ-USER-SEC-FILE, UPDATE-USER-SEC-FILE, PROCESS-ENTER-KEY and RETURN-TO-PREV-SCREEN",
+      "location": "paragraphs READ-USER-SEC-FILE, UPDATE-USER-SEC-FILE, PROCESS-ENTER-KEY and RETURN-TO-PREV-SCREEN; the information-line prompt in READ-USER-SEC-FILE, lines 336-337",
       "detail": [
         "User not found on the fetch (`WHEN DFHRESP(NOTFND)` in READ-USER-SEC-FILE): `User ID NOT found...`, no fields shown and no update offered.",
         "User not found or the rewrite fails (`NOTFND` and `WHEN OTHER` in UPDATE-USER-SEC-FILE): `User ID NOT found...` or `Unable to Update User...`, with the record left as it was.",
         "A required field emptied: `User ID can NOT be empty...`, `First Name can NOT be empty...`, `Last Name can NOT be empty...`, `Password can NOT be empty...` or `User Type can NOT be empty...`, each with the cursor on the field.",
         "Nothing changed: `Please modify to update ...` and no rewrite issued, so an administrator cannot commit an empty change.",
-        "Any key other than `ENTER`, `F5` or `PF3`: `CCDA-MSG-INVALID-KEY` and the form returned."
+        "Any key other than `ENTER`, `F5` or `PF3`: `CCDA-MSG-INVALID-KEY` and the form returned.",
+        "On a successful fetch the information line prompts the key that commits the change: `Press PF5 key to save your updates ...`."
       ]
     },
     {
       "id": "EV-05-017",
       "source": "app/cbl/COUSR03C.cbl",
-      "location": "paragraphs READ-USER-SEC-FILE, DELETE-USER-SEC-FILE and RETURN-TO-PREV-SCREEN",
+      "location": "paragraphs READ-USER-SEC-FILE, DELETE-USER-SEC-FILE and RETURN-TO-PREV-SCREEN; the information-line prompt in READ-USER-SEC-FILE, lines 283-284",
       "detail": [
         "User not found on the fetch (`WHEN DFHRESP(NOTFND)` in READ-USER-SEC-FILE): `User ID NOT found...`, and no delete offered.",
-        "User not found or the delete fails (`NOTFND` and `WHEN OTHER` in DELETE-USER-SEC-FILE): `User ID NOT found...` or `Unable to Update User...`; the failure message says update on a delete, which is a wording defect a rewrite should not carry over.",
+        "User not found or the delete fails (`NOTFND` and `WHEN OTHER` in DELETE-USER-SEC-FILE): `User ID NOT found...` or `Unable to Update User...`; the failure message reports an update on a delete.",
         "The user id field emptied: `User ID can NOT be empty...` with the cursor on the field.",
-        "Any key other than `ENTER`, `F5` or `PF3`: `CCDA-MSG-INVALID-KEY` and the form returned."
+        "Any key other than `ENTER`, `F5` or `PF3`: `CCDA-MSG-INVALID-KEY` and the form returned.",
+        "On a successful fetch the information line prompts the key that deletes the user: `Press PF5 key to delete this user ...`."
       ]
     },
     {
       "id": "EV-05-018",
       "source": "app/csd/CARDDEMO.CSD",
-      "location": "the CICS transaction and program definitions",
+      "location": "`DEFINE PROGRAM(COCRDSEC)`, lines 211-218, and `DEFINE TRANSACTION(CDV1)`, lines 388-398",
       "detail": [
         "No source: a program definition with no member in `app/cbl`, so none of this transaction's behaviour, inputs, outputs, files or error paths can be stated; the missing member is `app/cbl/COCRDSEC.cbl` (`OG-32`).",
         "Two readings of the name, neither resolved: `COCRDSEC` reads like the card-search program, and the card-search program that exists is `COCRDSLC` bound to transaction `CCDL`; whether `CDV1` is an older copy of that program, a developer's scratch copy or something else is not settled by any source.",
-        "The documented inventory does not list this transaction at all: `README.md` shows seventeen transactions and `CDV1` is not among them, while the CICS definition installs eighteen, which is the conflicting evidence of `OG-31`."
+        "The documented inventory does not list this transaction at all: `README.md` shows seventeen transactions and `CDV1` is not among them, while the CICS definition installs eighteen, which is the conflicting evidence of `OG-31`.",
+        "No member of `app/cbl` and no member of `app/cpy` refers to `COCRDSEC`, and outside this CICS definition the name appears in no application source or in `README.md`. The definition names it twice: `DEFINE PROGRAM(COCRDSEC)` and the `PROGRAM` clause of `DEFINE TRANSACTION(CDV1)`."
       ]
     },
     {
@@ -2451,8 +2466,8 @@
         "`FNAME` length 20, input",
         "`LNAME` length 20, input",
         "`USERID` length 8, input",
-        "`PASSWD` length 8, input",
-        "`USRTYPE` length 1, input",
+        "`PASSWD` length 8, input, entered on a dark field so the typed password is not displayed",
+        "`USRTYPE` length 1, input, `A` for administrator and `U` for user",
         "`ERRMSG` length 78, protected"
       ]
     },
@@ -2498,7 +2513,7 @@
       "source": "app/cbl/COACTUPC.cbl",
       "location": "COPY members of the working-storage section",
       "detail": [
-        "`CPY-COCOM01Y`: the `CARDDEMO-COMMAREA` the program extends in place with `CDEMO-CAUP-INFO`.",
+        "`CPY-COCOM01Y`: the `CARDDEMO-COMMAREA` the program extends in place with its own `WS-THIS-PROGCOMMAREA` group in a 2,000-byte buffer.",
         "`CPY-COACTUP`: the symbolic map, `CACTUPAI` for input and `CACTUPAO` for output.",
         "`CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`: titles, date block, messages and the security record layout.",
         "`CPY-CVCRD01Y`: the card record layout; `CPY-CVACT01Y`, `CPY-CVACT03Y` and `CPY-CVCUS01Y`: the account and customer record layouts.",
@@ -2544,7 +2559,7 @@
     {
       "id": "EV-05-040",
       "source": "app/jcl/CLOSEFIL.jcl",
-      "location": "procedure CLCIFIL, with the matching OPCIFIL in OPENFIL.jcl",
+      "location": "the `CLCIFIL` SDSF step and the five `CEMT SET FIL(...) CLO` commands it submits, lines 22-30",
       "detail": [
         "The member issues `CEMT SET FIL(...) CLO` through SDSF for `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` in the region it names.",
         "`OPCIFIL` in `app/jcl/OPENFIL.jcl` issues the matching `OPE` for the same five files.",
@@ -2603,6 +2618,35 @@
       ]
     },
     {
+      "id": "EV-05-046",
+      "source": "app/cbl/COBIL00C.cbl",
+      "location": "PROCESS-ENTER-KEY lines 219-226 and WRITE-TRANSACT-FILE at line 510",
+      "detail": [
+        "The payment record is written with type `02`, category `2`, source `POS TERM` and description `BILL PAYMENT - ONLINE`.",
+        "Its amount is the account balance, its card number is the one the cross reference holds for the account, and its merchant id is `999999999`."
+      ]
+    },
+    {
+      "id": "EV-05-047",
+      "source": "app/cbl/COSGN00C.cbl",
+      "location": "POPULATE-HEADER-INFO lines 177-205 and the header fields of map COSGN0A",
+      "detail": [
+        "The screen header carries the transaction id in `TRNNAME` and the program name in `PGMNAME`.",
+        "The application id in `APPLID` and the system id in `SYSID` come from `EXEC CICS ASSIGN`, and `CURDATE` and `CURTIME` from the current date and time."
+      ]
+    },
+    {
+      "id": "EV-05-048",
+      "source": "app/cbl/COCRDLIC.cbl",
+      "location": "`0000-MAIN` lines 315-325",
+      "detail": [
+        "`TXN-CCLI` initialises the session and lists the card file from the top.",
+        "`TXN-CAVW` and `TXN-CCDL` set their prompt flag and prompt on their own map in their `1200-SETUP-SCREEN-VARS` paragraph (`app/cbl/COACTVWC.cbl`, `app/cbl/COCRDSLC.cbl`).",
+        "`TXN-CAUP` and `TXN-CCUP` send their own map asking for the keys to fetch in their `0000-MAIN` paragraph (`app/cbl/COACTUPC.cbl`, `app/cbl/COCRDUPC.cbl`).",
+        "Each answers a task that arrives with no `COMMAREA` rather than transferring to the sign-on program."
+      ]
+    },
+    {
       "id": "EV-06-001",
       "source": "README.md",
       "location": "the full-batch and installation job orders",
@@ -2620,20 +2664,20 @@
     {
       "id": "EV-06-003",
       "source": "app/cbl/CORPT00C.cbl",
-      "location": "the report job submission paragraph and the working-storage table it fills",
-      "detail": "The report transaction is the one transaction that builds a batch job in working storage — up to 1,000 lines of 80 bytes, the size of the table it assembles them in — and writes them to the JOBS queue before it returns the screen. The paging transactions walk a whole file (TXN-CU00 over USRSEC, TXN-CT00 over the transaction master), TXN-CCDL reads the card master through the CARDAIX alternate-index path on an account-id key, and TXN-CAVW, TXN-CAUP, TXN-CB00 and TXN-CT02 read the card cross-reference master through CXACAIX, the alternate index to CCXREF on the account key."
+      "location": "`SUBMIT-JOB-TO-INTRDR` and `WIRTE-JOBSUB-TDQ`, with the `JOB-LINES` working-storage table they fill",
+      "detail": "`TXN-CR00` is the one transaction that builds a batch job in working storage — up to 1,000 lines of 80 bytes, the size of the table it assembles them in — and writes them to the JOBS queue before it returns the screen. The paging transactions walk a whole file (TXN-CU00 over USRSEC, TXN-CT00 over the transaction master), TXN-CCDL reads the card master through the CARDAIX alternate-index path on an account-id key, and TXN-CAVW, TXN-CAUP, TXN-CB00 and TXN-CT02 read the card cross-reference master through CXACAIX, the alternate index to CCXREF on the account key. Each paging read is one paragraph in the program that runs it, `9150-GETCARD-BYACCT` among them (`app/cbl/COCRDSLC.cbl`, `app/cbl/COUSR00C.cbl`, `app/cbl/COTRN00C.cbl`, `app/cbl/COACTVWC.cbl`, `app/cbl/COACTUPC.cbl`, `app/cbl/COBIL00C.cbl`, `app/cbl/COTRN02C.cbl`)."
     },
     {
       "id": "EV-06-004",
       "source": "app/jcl/CLOSEFIL.jcl",
-      "location": "the console command step, and the matching open step in app/jcl/OPENFIL.jcl",
-      "detail": "Five stores leave the region for the length of the window: the transaction master TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS, the card cross reference TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS with its account alternate-index path TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH, the account master TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS and the user security cluster TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS, and the open member opens the same five. The other three leave the region inside the window as well: the card master TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS, its alternate-index path TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH and the customer master TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS are closed and reopened by their own steps in app/jcl/CARDFILE.jcl and app/jcl/CUSTFILE.jcl, so all eight definitions are quiesced at some point in the cycle."
+      "location": "the console command step and the five file commands it submits, lines 22-30",
+      "detail": "Five stores leave the region for the length of the window: the transaction master TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS, the card cross reference TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS with its account alternate-index path TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH, the account master TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS and the user security cluster TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS, and the open member opens the same five. The other three leave the region inside the window as well: the card master TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS, its alternate-index path TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH and the customer master TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS are closed and reopened by their own steps, so all eight definitions are quiesced at some point in the cycle (`app/jcl/OPENFIL.jcl`, `app/jcl/CARDFILE.jcl`, `app/jcl/CUSTFILE.jcl`)."
     },
     {
       "id": "EV-06-005",
       "source": "app/jcl/POSTTRAN.jcl",
-      "location": "the single step and its daily-file allocation",
-      "detail": "JOB-POSTTRAN is a single step over the whole daily file: PGM-CBTRN02C reads every record of AWS.M2.CARDDEMO.DALYTRAN.PS, the store FIL-AWS.M2.CARDDEMO.DALYTRAN.PS, in sequence and does a keyed read of the card cross reference TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS and then of the account master TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS for each one. The size of a day's file and the time the step takes over it are not recorded, so the cost per record cannot be stated."
+      "location": "the single `STEP15 EXEC PGM=CBTRN02C` step and its allocation of the daily file",
+      "detail": "JOB-POSTTRAN is a single step over the whole daily file: PGM-CBTRN02C reads every record of AWS.M2.CARDDEMO.DALYTRAN.PS, the store FIL-AWS.M2.CARDDEMO.DALYTRAN.PS, in sequence and does a keyed read of the card cross reference TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS and then of the account master TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS for each one. The size of a day's file and the time the step takes over it are not recorded, so the cost per record cannot be stated. The keyed reads are `1500-A-LOOKUP-XREF` and `1500-B-LOOKUP-ACCT` (`app/cbl/CBTRN02C.cbl`)."
     },
     {
       "id": "EV-06-006",
@@ -2692,8 +2736,8 @@
     {
       "id": "EV-06-015",
       "source": "app/cpy/CVACT02Y.cpy",
-      "location": "CARD-RECORD, and TRAN-RECORD in app/cpy/CVTRA05Y.cpy",
-      "detail": "CARD-RECORD, the card master record CPY-CVACT02Y, holds the sixteen-character card number and CARD-CVV-CD PIC 9(03) as stored values, with no encryption, no truncation and no token field. The card number travels in every transaction record as well, in the transaction master record CPY-CVTRA05Y. The card master, the cluster TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS, is one of the files the online side reads and writes and the batch side reloads."
+      "location": "`CARD-RECORD` and its fields",
+      "detail": "CARD-RECORD, the card master record CPY-CVACT02Y, holds the sixteen-character card number and CARD-CVV-CD PIC 9(03) as stored values, with no encryption, no truncation and no token field. The card master, the cluster TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS, is one of the files the online side reads and writes and the batch side reloads. The card number travels in every transaction record as well, in the transaction master record `TRAN-RECORD` of the copybook CPY-CVTRA05Y (`app/cpy/CVTRA05Y.cpy`)."
     },
     {
       "id": "EV-06-016",
@@ -2704,8 +2748,8 @@
     {
       "id": "EV-06-017",
       "source": "app/cbl/CBACT01C.cbl",
-      "location": "9999-ABEND-PROGRAM and the equivalent paragraph in the other batch programs",
-      "detail": "Nine of the ten batch programs end on the first I/O error through one paragraph that calls CEE3ABD with a fixed abend code, and the tenth, PGM-CBSTM03B, has only a plain 9999-GOBACK. No member of app/cbl contains a checkpoint, restart or recovery paragraph, and no member of app/jcl carries a restart parameter, so there is no point from which to resume."
+      "location": "`9999-ABEND-PROGRAM` and `9910-DISPLAY-IO-STATUS`",
+      "detail": "Nine of the ten batch programs end on the first I/O error through one paragraph that calls CEE3ABD with a fixed abend code, and the tenth, PGM-CBSTM03B, has only a plain 9999-GOBACK (`app/cbl/CBSTM03B.CBL`). No member of app/cbl contains a checkpoint, restart or recovery paragraph, and no member of app/jcl carries a restart parameter, so there is no point from which to resume."
     },
     {
       "id": "EV-06-018",
@@ -2722,8 +2766,8 @@
     {
       "id": "EV-06-020",
       "source": "app/jcl/CLOSEFIL.jcl",
-      "location": "CLCIFIL, and OPCIFIL in app/jcl/OPENFIL.jcl",
-      "detail": "Both members are a single console step whose input is a list of console commands: CEMT SET FIL(TRANSACT ) CLO and four more in the close member, then the matching OPE commands in the open member. The step's condition code is the console session's, not the command's: nothing reads the state of TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS or of the other four back, and no program checks that a file was available before using it."
+      "location": "`CLCIFIL` and the console command list it submits",
+      "detail": "Both members are a single console step whose input is a list of console commands: CEMT SET FIL(TRANSACT) CLO and four more in the close member. The step's condition code is the console session's, not the command's: nothing reads the state of TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS or of the other four back, and no program checks that a file was available before using it. The open member carries the matching OPE commands (`app/jcl/OPENFIL.jcl`)."
     },
     {
       "id": "EV-06-021",
@@ -2740,8 +2784,8 @@
     {
       "id": "EV-06-023",
       "source": "app/csd/CARDDEMO.CSD",
-      "location": "DEFINE TRANSACTION, and the display paragraphs of the batch programs",
-      "detail": "Every transaction is defined DUMP(YES) and TRACE(YES), so a failed task takes a transaction dump, and the batch programs that share the file-status routine print their two-byte status before they abend, in app/cbl/CBACT01C.cbl among others. Where those dumps are written and how long they are kept is stated by no source, so the diagnostic path beyond SYSOUT is unconfirmed."
+      "location": "the `DEFINE TRANSACTION` records and their `DUMP` and `TRACE` operands",
+      "detail": "Every transaction is defined DUMP(YES) and TRACE(YES), so a failed task takes a transaction dump. The batch programs that share the file-status routine print their two-byte status before they abend (`app/cbl/CBACT01C.cbl`), `9910-DISPLAY-IO-STATUS` among them. Where those dumps are written and how long they are kept is stated by no source, so the diagnostic path beyond SYSOUT is unconfirmed."
     },
     {
       "id": "EV-06-024",
@@ -2759,7 +2803,10 @@
       "id": "EV-07-001",
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "paragraphs 2700-B-UPDATE-TCATBAL-REC (line 528) and 2800-UPDATE-ACCOUNT-REC (line 554)",
-      "detail": "`PGM-CBTRN02C` rewrites the account record in `2800-UPDATE-ACCOUNT-REC` and the category balance in `2700-B-UPDATE-TCATBAL-REC`."
+      "detail": [
+        "`PGM-CBTRN02C` rewrites the account record in `2800-UPDATE-ACCOUNT-REC` and the category balance in `2700-B-UPDATE-TCATBAL-REC`.",
+        "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` has four writers across three clusters: `PGM-COACTUPC` in `CLU-01` in `app/cbl/COACTUPC.cbl`, `PGM-COBIL00C` in `CLU-03` in `app/cbl/COBIL00C.cbl`, `PGM-CBTRN02C` in `CLU-03` and `PGM-CBACT04C` in `CLU-04` in `app/cbl/CBACT04C.cbl`."
+      ]
     },
     {
       "id": "EV-07-002",
@@ -2809,7 +2856,92 @@
       "location": "paragraph EDIT-DATE-LE, line 293",
       "detail": [
         "The `EDIT-DATE-LE` paragraph of `CSUTLDPY` carries a fifth call site: `PGM-COACTUPC` carries the paragraph by copying the member and reaches it through `PERFORM EDIT-DATE-CCYYMMDD THRU EDIT-DATE-CCYYMMDD-EXIT`.",
-        "The date routine takes three `PIC X` parameters, has no file and issues no `EXEC CICS`."
+        "The date routine takes three `PIC X` parameters, has no file and issues no `EXEC CICS`.",
+        "The copybook units of the same cluster are compile-time only: 16 members of `app/cpy` and 17 map layouts of `app/cpy-bms`, of which `CPY-COCOM01Y` is copied by every online program.",
+        "The seam's `strength` of 2 counts only the crossing `CALL` links from `CLU-09` to `CLU-03` and to `CLU-08`. A third reach, `PGM-COACTUPC` in `CLU-01` through the `EDIT-DATE-LE` paragraph of `CSUTLDPY`, is not counted in the 227 links, because the `CALL` sits inside the copied paragraph rather than in the caller's own source."
+      ]
+    },
+    {
+      "id": "EV-07-009",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "lines 1, 50, 100, 105, 173, 181, 306 and 317 (the `ACCTDAT` and `CUSTDAT` file, `COACTUP` and `COACTVW` mapset, `COACTUPC` and `COACTVWC` program, and `CAUP` and `CAVW` transaction definitions)",
+      "detail": [
+        "Show a clerk the account and the customer behind it, and let them change the fields the account screen allows — the balance, the status, the credit limits and the customer's address and contact data.",
+        "This cluster holds programs `PGM-COACTVWC`, `PGM-COACTUPC`; transactions `TXN-CAVW`, `TXN-CAUP`; maps `MAP-COACTVW`, `MAP-COACTUP`; stores `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`."
+      ]
+    },
+    {
+      "id": "EV-07-010",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "lines 13, 25, 37, 63, 118, 123, 128, 203, 219, 227, 347, 357, 367 and 388 (the `CARDAIX`, `CARDDAT`, `CCXREF` and `CXACAIX` file, `COCRDLI`, `COCRDSL` and `COCRDUP` mapset, `COCRDLIC`, `COCRDSLC` and `COCRDUPC` program, and `CCDL`, `CCLI`, `CCUP` and `CDV1` transaction definitions)",
+      "detail": [
+        "List, view and amend the cards a customer holds: card number, the account and customer they belong to, the CVV, the embossed name and the expiry date.",
+        "This cluster holds programs `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`; transactions `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`, `TXN-CDV1`; maps `MAP-COCRDLI`, `MAP-COCRDSL`, `MAP-COCRDUP`; stores `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`."
+      ]
+    },
+    {
+      "id": "EV-07-011",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "lines 76, 114, 145, 149, 153, 196, 257, 264, 271, 337, 419, 429 and 439 (the `TRANSACT` file, `COBIL00`, `COTRN00`, `COTRN01` and `COTRN02` mapset, `COBIL00C`, `COTRN00C`, `COTRN01C` and `COTRN02C` program, and `CB00`, `CT00`, `CT01` and `CT02` transaction definitions). The roster's other units are the units documents 1, 3, 4 and 5 define under those ids.",
+      "detail": [
+        "Capture a transaction by hand, list and view the transaction master, take a bill payment from a screen, and post the day's card transactions onto the account and category balances.",
+        "This cluster holds programs `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `PGM-COBIL00C`, `PGM-CBTRN02C`; transactions `TXN-CT00`, `TXN-CT01`, `TXN-CT02`, `TXN-CB00`; maps `MAP-COTRN00`, `MAP-COTRN01`, `MAP-COTRN02`, `MAP-COBIL00`; jobs `JOB-POSTTRAN`, `JOB-DALYREJS`; stores `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS`, `FIL-AWS.M2.CARDDEMO.DALYREJS`."
+      ]
+    },
+    {
+      "id": "EV-07-012",
+      "source": "app/cbl/CBACT04C.cbl",
+      "location": "the `SELECT` statements at lines 28-53, which name the category-balance, account, cross-reference, discount-group and transaction stores, and the `REWRITE` in paragraph `1050-UPDATE-ACCOUNT` at line 356, the paragraph starting at line 350. The roster's other units are the units documents 1, 3, 4 and 5 define under those ids.",
+      "detail": [
+        "Accrue a month of interest and fees on each account's category balances and write them back as system transactions, then produce the customer statement in text and in HTML.",
+        "This cluster holds programs `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBSTM03B`; jobs `JOB-INTCALC`, `JOB-CREASTMT`; stores `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TCATBALF.BKUP`, `FIL-AWS.M2.CARDDEMO.SYSTRAN`, `TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ`, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS`, `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`."
+      ]
+    },
+    {
+      "id": "EV-07-013",
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "lines 88, 110, 133, 141, 157, 161, 165, 169, 189, 235, 249, 278, 285, 292, 299, 327, 378, 399, 449, 459, 469 and 479 (the `USRSEC` file, `COADM01`, `COMEN01`, `COSGN00`, `COUSR00`, `COUSR01`, `COUSR02` and `COUSR03` mapset, `COADM01C`, `COMEN01C`, `COSGN00C`, `COUSR00C`, `COUSR01C`, `COUSR02C` and `COUSR03C` program, and `CA00`, `CC00`, `CM00`, `CU00`, `CU01`, `CU02` and `CU03` transaction definitions)",
+      "detail": [
+        "Let a user sign on and decide from the security record whether they see the administration menu or the operator menu, and let an administrator list, add, change and delete those records.",
+        "This cluster holds programs `PGM-COSGN00C`, `PGM-COMEN01C`, `PGM-COADM01C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C`; transactions `TXN-CC00`, `TXN-CM00`, `TXN-CA00`, `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`; maps `MAP-COSGN00`, `MAP-COMEN01`, `MAP-COADM01`, `MAP-COUSR00`, `MAP-COUSR01`, `MAP-COUSR02`, `MAP-COUSR03`; jobs `JOB-DUSRSECJ`; stores `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.USRSEC.PS`, `FIL-AWS.M2.CARDDEMO.SECURITY.PS`."
+      ]
+    },
+    {
+      "id": "EV-07-014",
+      "source": "app/jcl/TRANBKP.jcl",
+      "location": "the `REPROC` step at lines 23-33, which unloads `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` into the backup generation, and the delete and redefine steps at lines 37-68. The roster's other units are the units documents 1, 3, 4 and 5 define under those ids.",
+      "detail": [
+        "Take the transaction master away from CICS before the cycle, keep a generation of it, merge the day's own transactions with the interest the batch charged, and give the master back empty.",
+        "This cluster holds jobs `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-CLOSEFIL`, `JOB-OPENFIL`; stores `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP`, `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED`."
+      ]
+    },
+    {
+      "id": "EV-07-015",
+      "source": "app/jcl/ACCTFILE.jcl",
+      "location": "the delete, define and repro steps at lines 22-61, which build `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` from its extract. The roster's other units are the units documents 1, 3, 4 and 5 define under those ids.",
+      "detail": [
+        "Define the clusters, alternate indexes, paths and generation data groups the estate lives in, and rebuild every master and reference file from the fixed-width extracts an operator transfers in.",
+        "This cluster holds jobs `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-TRANIDX`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DEFGDGB`, `JOB-DEFCUST`, `JOB-CBADMCDJ`; stores `FIL-AWS.M2.CARDDEMO.ACCTDATA.PS`, `FIL-AWS.M2.CARDDEMO.CARDDATA.PS`, `FIL-AWS.M2.CARDDEMO.CUSTDATA.PS`, `FIL-AWS.M2.CARDDEMO.CARDXREF.PS`, `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`, `TBL-AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.DISCGRP.PS`, `TBL-AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRANCATG.PS`, `TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRANTYPE.PS`, `FIL-AWS.M2.CARDDEMO.TCATBALF.PS`, `TBL-AWS.CUSTDATA.CLUSTER`."
+      ]
+    },
+    {
+      "id": "EV-07-016",
+      "source": "app/cbl/CBTRN03C.cbl",
+      "location": "the `SELECT` statements at lines 29-55, which name the report, card cross-reference, transaction type, transaction category and date-parameter stores. The roster's other units are the units documents 1, 3, 4 and 5 define under those ids.",
+      "detail": [
+        "Print the transaction detail report over a date window, the category balance report, and the raw listings of the account, card, cross-reference and customer masters; verify a day's transactions against every master they refer to.",
+        "This cluster holds programs `PGM-CORPT00C`, `PGM-CBTRN03C`, `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C`, `PGM-CBCUS01C`, `PGM-CBTRN01C`; transactions `TXN-CR00`; maps `MAP-CORPT00`; jobs `JOB-TRANREPT`, `JOB-PRTCATBL`, `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST`, `JOB-READXREF`, `JOB-REPTFILE`; stores `FIL-AWS.M2.CARDDEMO.TRANREPT`, `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`, `FIL-AWS.M2.CARDDEMO.DATEPARM`, `FIL-AWS.M2.CARDDEMO.TRANSACT.DALY`.",
+        "`PGM-CBTRN03C` carries its sixteen report lines in `CPY-CVTRA07Y`, a copybook of `CLU-09` whose pictures are presentation rather than data, so the target layout is not the record layout."
+      ]
+    },
+    {
+      "id": "EV-07-017",
+      "source": "app/cbl/CSUTLDTC.cbl",
+      "location": "the `LINKAGE SECTION` at line 83 and the `PROCEDURE DIVISION` at line 88 with its `A000-MAIN` paragraph at line 103, the cluster's only program",
+      "detail": [
+        "Validate a date for every screen that takes one, and supply the record layouts, commarea, message texts, edit-pattern code lists and 17 map layouts every other cluster is compiled against.",
+        "This cluster holds the program `PGM-CSUTLDTC` and every `CPY-` unit of documents 1 and 3: the record layouts `CPY-CVACT01Y`, `CPY-CVACT02Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, `CPY-CUSTREC`, `CPY-CVTRA01Y`, `CPY-CVTRA02Y`, `CPY-CVTRA03Y`, `CPY-CVTRA04Y`, `CPY-CVTRA05Y`, `CPY-CVTRA06Y`, `CPY-CSUSR01Y`, the library members `CPY-COADM02Y`, `CPY-COCOM01Y`, `CPY-COMEN02Y`, `CPY-COSTM01`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSLKPCDY`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSSETATY`, `CPY-CSSTRPFY`, `CPY-CSUTLDPY`, `CPY-CSUTLDWY`, `CPY-CVCRD01Y`, `CPY-CVTRA07Y`, `CPY-UNUSED1Y` and the map layouts `CPY-COACTUP`, `CPY-COACTVW`, `CPY-COADM01`, `CPY-COBIL00`, `CPY-COCRDLI`, `CPY-COCRDSL`, `CPY-COCRDUP`, `CPY-COMEN01`, `CPY-CORPT00`, `CPY-COSGN00`, `CPY-COTRN00`, `CPY-COTRN01`, `CPY-COTRN02`, `CPY-COUSR00`, `CPY-COUSR01`, `CPY-COUSR02`, `CPY-COUSR03`.",
+        "The cluster's 45 copybook units are the `CPY-` members of `app/cpy` and `app/cpy-bms` that documents 1 and 3 define."
       ]
     },
     {
@@ -2817,8 +2949,8 @@
       "source": "app/jcl/TRANIDX.jcl",
       "location": "lines 25-54",
       "detail": [
-        "`JOB-TRANIDX` defines the transaction alternate index and its path, and `JOB-TRANFILE` defines the same alternate index at lines 82-110 of `app/jcl/TRANFILE.jcl`, so the estate carries two owners for one object and the first wave settles which member owns it.",
-        "`DEFINE ALTERNATEINDEX` keys the index `KEYS(26 304)` over a 350-byte record at lines 27 and 30, so the key is positional and moving the processed-timestamp field by one byte invalidates it.",
+        "`JOB-TRANIDX` defines the transaction alternate index and its path, and `JOB-TRANFILE` defines the same alternate index, so the estate carries two owners for one object and the first wave settles which member owns it (`app/jcl/TRANFILE.jcl`).",
+        "`DEFINE ALTERNATEINDEX` keys the index `KEYS(26 304)` over a 350-byte record, so the key is positional and moving the processed-timestamp field by one byte invalidates it.",
         "`JOB-TRANIDX` and `JOB-TRANFILE` are the two steps that rebuild the index after `JOB-TRANBKP` deletes it."
       ]
     },
@@ -2827,8 +2959,8 @@
       "source": "app/jcl/DEFGDGB.jcl",
       "location": "lines 24-58",
       "detail": [
-        "`JOB-DEFGDGB` defines six of the seven generation bases the later waves write into, and `JOB-DALYREJS` defines the seventh, `AWS.M2.CARDDEMO.DALYREJS`, at lines 24-28 of `app/jcl/DALYREJS.jcl`.",
-        "`JOB-DEFCUST` is the object that does not belong: it deletes `AWS.CCDA.CUSTDATA.CLUSTER` at line 25 of `app/jcl/DEFCUST.jcl` and defines `AWS.CUSTDATA.CLUSTER` at line 35, so it leaves behind the cluster it was meant to replace, and both the member and `TBL-AWS.CUSTDATA.CLUSTER` are retired.",
+        "`JOB-DEFGDGB` defines six of the seven generation bases the later waves write into, and `JOB-DALYREJS` defines the seventh, `AWS.M2.CARDDEMO.DALYREJS`, in the daily-reject job's member (`app/jcl/DALYREJS.jcl`).",
+        "`JOB-DEFCUST` is the object that does not belong: it deletes `AWS.CCDA.CUSTDATA.CLUSTER` and defines `AWS.CUSTDATA.CLUSTER`, so it leaves behind the cluster it was meant to replace, and both the member and `TBL-AWS.CUSTDATA.CLUSTER` are retired (`app/jcl/DEFCUST.jcl`).",
         "Nothing in the estate reads the retired cluster, so it needs no back-out.",
         "Each `GnnnnVnn` generation is history of one base rather than a store of its own, so migrating generations individually would create a store per night."
       ]
@@ -2847,7 +2979,7 @@
       "source": "app/jcl/DUSRSECJ.jcl",
       "location": "lines 32-44",
       "detail": [
-        "`JOB-DUSRSECJ` writes the ten `USRSEC` records from `SYSUT1` in the member itself, at 80 bytes each (`README.md` line 69), so the target takes its starting state from the member or from `USRSEC.PS`.",
+        "`JOB-DUSRSECJ` writes the ten `USRSEC` records from `SYSUT1` in the member itself, at 80 bytes each (`README.md`), so the target takes its starting state from the member or from `USRSEC.PS`.",
         "The records carry the password in clear text and the user type that decides which menu the sign-on program sends.",
         "No store of another wave has been written when this wave closes, so nothing else has to be put back.",
         "`TXN-CC00` on `MAP-COSGN00` resumes as the only entry point."
@@ -2858,8 +2990,8 @@
       "source": "app/cbl/COSGN00C.cbl",
       "location": "lines 39, 212, 231, 236",
       "detail": [
-        "`PGM-COSGN00C` reads `USRSEC` through `WS-USRSEC-FILE`, declared `PIC X(08) VALUE 'USRSEC  '` at line 39 and read at line 212.",
-        "The program sends user type `A` to the administration menu at line 231 and everyone else to the operator menu at line 236, so the identity source has to hold the type and not only the credential."
+        "`PGM-COSGN00C` reads `USRSEC` through `WS-USRSEC-FILE`, a `PIC X(08)` field declared `VALUE 'USRSEC  '`.",
+        "The program sends user type `A` to the administration menu and everyone else to the operator menu, so the identity source has to hold the type and not only the credential."
       ]
     },
     {
@@ -2867,8 +2999,8 @@
       "source": "app/csd/CARDDEMO.CSD",
       "location": "lines 76-87, 211-218, 388-398",
       "detail": [
-        "`DEFINE TRANSACTION(CDV1)` at lines 388-398 is bound to `DEFINE PROGRAM(COCRDSEC)` at lines 211-218, and no member under `app/cbl` holds that program, so the transaction moves on its name alone and the question stays open in `OG-32`.",
-        "The eight `FILE` definitions at lines 76-87 name the base cluster and never an alternate-index path, so a target built from what CICS names loses an index the catalog holds.",
+        "`DEFINE TRANSACTION(CDV1)` is bound to `DEFINE PROGRAM(COCRDSEC)`, and no member under `app/cbl` holds that program, so the transaction moves on its name alone and the question stays open in `OG-32`.",
+        "The eight `FILE` definitions name the base cluster and never an alternate-index path, so a target built from what CICS names loses an index the catalog holds.",
         "The card master holds the CVV and the embossed name and is classified `PCI, PII` in document 3, so masked test data cannot check the screens and unmasked data cannot leave the boundary.",
         "Each alternate-index path is rebuilt from its base cluster, so loading the paths as tables would store the card data twice outside any path the application controls."
       ]
@@ -2879,7 +3011,7 @@
       "location": "lines 21-29",
       "detail": [
         "`JOB-PRTCATBL` deletes and rewrites its own report base before it reads anything, and `JOB-TRANREPT` writes a fresh `TRANREPT` generation (`FIL-AWS.M2.CARDDEMO.TRANREPT`); both read only, so the comparison can be repeated at any point.",
-        "Until the comparison passes the mainframe reports keep running, and a target report request still has to write JCL to the `JOBS` transient data queue that `TXN-CR00` writes (`app/cbl/CORPT00C.cbl` line 517, `IFC-25`).",
+        "Until the comparison passes the mainframe reports keep running, and a target report request still has to write JCL to the `JOBS` transient data queue that `TXN-CR00` writes (`app/cbl/CORPT00C.cbl`, `IFC-25`).",
         "`JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` are the four listing jobs, each of them with its listing program, superseded by any target query over the same master; `PGM-CBTRN01C` is superseded by nothing at all, since no job in the estate runs it.",
         "The seam stands between `CLU-08` and the five clusters whose masters the report reads."
       ]
@@ -2897,7 +3029,7 @@
       "source": "app/jcl/REPTFILE.jcl",
       "location": "lines 25-29",
       "detail": [
-        "The report generation limit reads `LIMIT(10)` here against `LIMIT(5)` at lines 36-40 of `app/jcl/DEFGDGB.jcl`, so the second definition of the report base is a defect to settle rather than a choice to make twice."
+        "The report generation limit reads `LIMIT(10)` here against `LIMIT(5)` in the generation-base job, so the second definition of the report base is a defect to settle rather than a choice to make twice (`app/jcl/DEFGDGB.jcl`)."
       ]
     },
     {
@@ -2915,7 +3047,7 @@
       "source": "app/jcl/CLOSEFIL.jcl",
       "location": "lines 26-30",
       "detail": [
-        "`JOB-CLOSEFIL` issues five `CEMT SET FIL(...) CLO` commands and `JOB-OPENFIL` issues the matching five open commands at lines 26-30 of `app/jcl/OPENFIL.jcl`; the pair is the estate's only concurrency control (`IFC-26`).",
+        "`JOB-CLOSEFIL` issues five `CEMT SET FIL(...) CLO` commands and `JOB-OPENFIL` issues the matching five open commands; the pair is the estate's only concurrency control, `IFC-26` (`app/jcl/OPENFIL.jcl`).",
         "Nothing reads the result: the `SDSF` step ends on the condition code of the command interface, not of the `CEMT`, so a target bridge cannot know the file was actually closed.",
         "The contract stands between `CLU-06` and the three online clusters that share those five files."
       ]
@@ -2935,10 +3067,10 @@
       "source": "app/cbl/COACTUPC.cbl",
       "location": "lines 166, 4066, 4199",
       "detail": [
-        "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` has four writers across three clusters: `PGM-COACTUPC` at line 4066, `PGM-COBIL00C` at line 379 of `app/cbl/COBIL00C.cbl`, `PGM-CBTRN02C` at line 554 of `app/cbl/CBTRN02C.cbl` and `PGM-CBACT04C` at line 356 of `app/cbl/CBACT04C.cbl`.",
+        "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` has four writers across three clusters: `PGM-COACTUPC`, `PGM-COBIL00C` in `app/cbl/COBIL00C.cbl`, `PGM-CBTRN02C` in `app/cbl/CBTRN02C.cbl` and `PGM-CBACT04C` in `app/cbl/CBACT04C.cbl`.",
         "Three of `CLU-03`'s five programs and two of `CLU-04`'s read the card cross reference before they will move money or write a transaction: `PGM-COTRN02C`, `PGM-CBTRN02C`, `PGM-COBIL00C`, `PGM-CBACT04C` and `PGM-CBSTM03B`.",
         "The account service takes a payment, a posting adjustment and an interest accrual as operations while the mainframe stays the only writer, and a target cluster takes one operation at a time.",
-        "`CSSTRPFY` and `CSUTLDWY` are copied here at lines 4199 and 166."
+        "`CSSTRPFY` and `CSUTLDWY` are copied here."
       ]
     },
     {
@@ -2947,10 +3079,10 @@
       "location": "lines 4-8",
       "detail": [
         "The nine fixed-width master and reference extracts are `acctdata.txt`, `carddata.txt`, `custdata.txt`, `cardxref.txt`, `dailytran.txt`, `discgrp.txt`, `tcatbal.txt`, `trancatg.txt` and `trantype.txt` under `app/data/ASCII`.",
-        "`CARD-XREF-RECORD` is `X(16)`, `9(09)`, `9(11)` and `X(14)`, so the cross-reference fixture is 36 characters wide while `README.md` line 73 declares the data set `FB` at `LRECL` 50; the binary member is 2,500 bytes for 50 records, which is 50 bytes each, so the binary copy is the full record and the ASCII one is not.",
+        "`CARD-XREF-RECORD` is `X(16)`, `9(09)`, `9(11)` and `X(14)`, so the cross-reference fixture is 36 characters wide while `README.md` declares the data set `FB` at `LRECL` 50; the binary member is 2,500 bytes for 50 records, which is 50 bytes each, so the binary copy is the full record and the ASCII one is not.",
         "Each fixture is the ASCII reference copy of a binary member under `app/data/EBCDIC` and those members are binary, so whether the ASCII copy carries the same content is not established (`OG-12`).",
-        "The two sets do not even agree on names: the EBCDIC folder holds `AWS.M2.CARDDEMO.ACCDATA.PS`, misspelling the `ACCTDATA.PS` that `JOB-ACCTFILE` reads (`app/jcl/ACCTFILE.jcl` lines 22-61).",
-        "No packed decimal reaches any store: `COMP-3` appears only in working storage (`app/cbl/CBTRN03C.cbl` line 131, `app/cbl/CBSTM03A.CBL` line 64, `app/cbl/COACTUPC.cbl` line 62) and in no copybook under `app/cpy`, so the effort belongs on the zoned-decimal sign overpunch and the fixed widths instead of on packed fields."
+        "The two sets do not even agree on names: the EBCDIC folder holds `AWS.M2.CARDDEMO.ACCDATA.PS`, misspelling the `ACCTDATA.PS` that `JOB-ACCTFILE` reads (`app/jcl/ACCTFILE.jcl`).",
+        "No packed decimal reaches any store: `COMP-3` appears only in working storage (`app/cbl/CBTRN03C.cbl`, `app/cbl/CBSTM03A.CBL`, `app/cbl/COACTUPC.cbl`) and in no copybook under `app/cpy`, so the effort belongs on the zoned-decimal sign overpunch and the fixed widths instead of on packed fields."
       ]
     },
     {
@@ -2958,7 +3090,7 @@
       "source": "app/cpy/CVCUS01Y.cpy",
       "location": "lines 4, 19",
       "detail": [
-        "`CUSTOMER-RECORD` is declared at line 4 here and again at line 4 of `app/cpy/CUSTREC.cpy`; both are 500 bytes and the two differ in the name of the date-of-birth field, `CUST-DOB-YYYY-MM-DD` at line 19 here against `CUST-DOB-YYYYMMDD` at line 19 there, so a conversion keyed on names has two answers while one keyed on positions has one."
+        "`CUSTOMER-RECORD` is declared here and again in `app/cpy/CUSTREC.cpy`; both are 500 bytes and the two differ in the name of the date-of-birth field, `CUST-DOB-YYYY-MM-DD` here against `CUST-DOB-YYYYMMDD` there, so a conversion keyed on names has two answers while one keyed on positions has one."
       ]
     },
     {
@@ -2967,7 +3099,7 @@
       "location": "lines 4, 19",
       "detail": [
         "The account amounts are zoned decimals with the sign overpunched into the last digit, and the record is 300 bytes of fixed width ending in a 178-byte `FILLER`, so a conversion that drops the filler shortens every record and changes what the next `REPRO` produces.",
-        "`README.md` line 72 names `CVCUS01Y` as the data set's layout."
+        "`README.md` names `CVCUS01Y` as the data set's layout."
       ]
     },
     {
@@ -2975,7 +3107,7 @@
       "source": "app/catlg/LISTCAT.txt",
       "location": "lines 6, 19, 3541",
       "detail": [
-        "`CATALOG.XXXXXXXX.YYYY` at line 6 and `VOLSER------------YYYYTU` at line 19 are placeholders, so the snapshot corroborates structure such as record sizes, key lengths, membership and alternate-index keys, and establishes nothing about placement, capacity or naming.",
+        "`CATALOG.XXXXXXXX.YYYY` and `VOLSER------------YYYYTU` are placeholders, so the snapshot corroborates structure such as record sizes, key lengths, membership and alternate-index keys, and establishes nothing about placement, capacity or naming.",
         "Line 3541 lists `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, the only source outside the member that creates it that the path exists at all, so it is the one source that would notice the loss."
       ]
     },
@@ -2992,9 +3124,9 @@
       "source": "app/cbl/CBTRN02C.cbl",
       "location": "lines 467, 554",
       "detail": [
-        "Posting updates the category balance in `2700-UPDATE-TCATBAL` at line 467 and rewrites the account master at line 554, and interest reads the category balance a cycle later, so both ends of that contract move in one wave or neither does.",
+        "Posting updates the category balance in `2700-UPDATE-TCATBAL` and rewrites the account master, and interest reads the category balance a cycle later, so both ends of that contract move in one wave or neither does.",
         "`STATEMNT.PS` and `STATEMNT.HTML` hold 80- and 100-byte printed lines with nothing marking a heading from a detail line, so a target that reads them back as data reconstructs what it should take from the transaction store.",
-        "The packed counters that drive page and line breaks (`app/cbl/CBTRN03C.cbl` lines 129-131) are working storage and carry no data across."
+        "The packed counters that drive page and line breaks (`app/cbl/CBTRN03C.cbl`) are working storage and carry no data across."
       ]
     },
     {
@@ -3002,7 +3134,7 @@
       "source": "app/cbl/COCRDUPC.cbl",
       "location": "line 1528",
       "detail": [
-        "`PGM-COCRDUPC` holds the card validation the screens enforce: 1,560 lines and 282 decision points that the target screen has to reproduce before the card screens can be judged equivalent, and it copies `CSSTRPFY` at line 1528."
+        "`PGM-COCRDUPC` holds the card validation the screens enforce: 1,560 lines and 282 decision points that the target screen has to reproduce before the card screens can be judged equivalent, and it copies `CSSTRPFY`."
       ]
     },
     {
@@ -3010,7 +3142,7 @@
       "source": "app/cbl/COCRDSLC.cbl",
       "location": "line 855",
       "detail": [
-        "`CSSTRPFY` is copied by five online programs: `PGM-COACTUPC` at line 4199 of `app/cbl/COACTUPC.cbl`, `PGM-COCRDSLC` at line 855 here, `PGM-COACTVWC` at line 913 of `app/cbl/COACTVWC.cbl`, `PGM-COCRDUPC` at line 1528 of `app/cbl/COCRDUPC.cbl` and `PGM-COCRDLIC` at line 1416 of `app/cbl/COCRDLIC.cbl`; `CSUTLDWY` is copied by `PGM-COACTUPC` at line 166.",
+        "`CSSTRPFY` is copied by five online programs: `PGM-COACTUPC` in `app/cbl/COACTUPC.cbl`, `PGM-COCRDSLC` here, `PGM-COACTVWC` in `app/cbl/COACTVWC.cbl`, `PGM-COCRDUPC` in `app/cbl/COCRDUPC.cbl` and `PGM-COCRDLIC` in `app/cbl/COCRDLIC.cbl`; `CSUTLDWY` is copied by `PGM-COACTUPC`.",
         "Both members keep their layouts in the conversion and the 45 units `TS-02` names are proved, while `UNUSED1Y` alone has no `COPY` reference anywhere under `app/cbl`, so nothing in the estate verifies its content."
       ]
     },
@@ -3019,9 +3151,9 @@
       "source": "app/jcl/TRANBKP.jcl",
       "location": "lines 40, 43, 54",
       "detail": [
-        "`JOB-TRANBKP` deletes `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` at line 40 and `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` at line 43 and redefines only the base cluster at line 54, so the alternate index is gone after the first cycle and no path over the transaction master exists until the next rebuild.",
+        "`JOB-TRANBKP` deletes `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` and `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` and redefines only the base cluster, so the alternate index is gone after the first cycle and no path over the transaction master exists until the next rebuild.",
         "The unload, delete, redefine, index rebuild and reload run as five steps, and the rebuild is the step the estate does not have.",
-        "`JOB-TRANBKP` writes the five generations of `TRANSACT.BKUP` under `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl` lines 24-29), `JOB-COMBTRAN` reloads the transaction master from the newest of them, and `JOB-POSTTRAN` rewrites the disposable reject generation on its rerun.",
+        "`JOB-TRANBKP` writes the five generations of `TRANSACT.BKUP` under `LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl`), `JOB-COMBTRAN` reloads the transaction master from the newest of them, and `JOB-POSTTRAN` rewrites the disposable reject generation on its rerun.",
         "The bridge stands between `CLU-06` and the four clusters that write the transaction master."
       ]
     },
@@ -3030,8 +3162,8 @@
       "source": "README.md",
       "location": "lines 69, 72, 73, 86-98, 167-183",
       "detail": [
-        "The order is stated only by two hand-written job lists at lines 86-98 and 167-183, and the two disagree: the full-batch order runs `TRANBKP` twice and starts `JOB-DALYREJS` nowhere, though `JOB-POSTTRAN` writes `(+1)` into the generation that member defines.",
-        "The data set table declares `USRSEC` at 80 bytes (line 69), `CVCUS01Y` as the customer layout (line 72) and the cross-reference data set `FB` at `LRECL` 50 (line 73)."
+        "The order is stated only by two hand-written job lists, and the two disagree: the full-batch order runs `TRANBKP` twice and starts `JOB-DALYREJS` nowhere, though `JOB-POSTTRAN` writes `(+1)` into the generation that member defines.",
+        "The data set table declares `USRSEC` at 80 bytes, `CVCUS01Y` as the customer layout and the cross-reference data set `FB` at `LRECL` 50."
       ]
     },
     {
@@ -3039,75 +3171,75 @@
       "source": "app/catlg/LISTCAT.txt",
       "location": "lines 22, 150, 164, 351, 365, 595, 1083, 1098, 1319, 1334, 1631, 2919, 3021, 3541, 3555, 3831, 3846",
       "detail": [
-        "The account and customer masters of the second migration row are `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` at line 22 and `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` at line 595.",
-        "The card-side units of the third row are `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` at line 164 with its path `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` at line 150, and `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` at line 365 with its path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` at line 351.",
-        "The transaction units of the fourth row are `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` at line 3555, its path `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH` at line 3541, and the generation bases `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` at line 1631, `FIL-AWS.M2.CARDDEMO.TRANSACT.DALY` at line 3021 and `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED` at line 2919.",
-        "The category-balance and statement units of the fifth row are `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS` at line 1334, `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT` at line 1319, `FIL-AWS.M2.CARDDEMO.SYSTRAN` at line 1098, and the statement outputs of `CLU-04`, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS` and `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`.",
-        "The security units of the sixth row are `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` at line 3846 and its two load images `FIL-AWS.M2.CARDDEMO.USRSEC.PS` at line 3831 and `FIL-AWS.M2.CARDDEMO.SECURITY.PS` at line 1083."
+        "The account and customer masters of the second migration row are `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`.",
+        "The card-side units of the third row are `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` with its path `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`, and `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` with its path `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`.",
+        "The transaction units of the fourth row are `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, its path `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, and the generation bases `FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP`, `FIL-AWS.M2.CARDDEMO.TRANSACT.DALY` and `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED`.",
+        "The category-balance and statement units of the fifth row are `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`, `FIL-AWS.M2.CARDDEMO.SYSTRAN`, and the statement outputs of `CLU-04`, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS` and `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`.",
+        "The security units of the sixth row are `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` and its two load images `FIL-AWS.M2.CARDDEMO.USRSEC.PS` and `FIL-AWS.M2.CARDDEMO.SECURITY.PS`."
       ]
     },
     {
       "id": "EV-09-001",
-      "source": "docs/discovery/04-batch-workflow-catalog.json",
-      "location": "sections.workflows.streams[] — the `JOB-` and `PGM-` rows",
-      "detail": "Batch programs exercised, with the job that runs each: `JOB-POSTTRAN` (`PGM-CBTRN02C`), `JOB-INTCALC` (`PGM-CBACT04C`), `JOB-CREASTMT` (`PGM-CBSTM03A` with `PGM-CBSTM03B`), `JOB-TRANREPT` (`PGM-CBTRN03C`), and the four listing jobs `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` behind `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C` and `PGM-CBCUS01C`. `PGM-CBTRN01C`, which no job runs, is characterised from a hand-built `DD` set so that it is not the one program with no record of its behaviour."
+      "source": "app/jcl/POSTTRAN.jcl",
+      "location": "the `STEP15 EXEC PGM=CBTRN02C` step and its `DD` allocations",
+      "detail": "Batch programs exercised, with the job that runs each: `JOB-POSTTRAN` (`PGM-CBTRN02C`), `JOB-INTCALC` (`PGM-CBACT04C`), `JOB-CREASTMT` (`PGM-CBSTM03A` with `PGM-CBSTM03B`), `JOB-TRANREPT` (`PGM-CBTRN03C`), and the four listing jobs `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` behind `PGM-CBACT01C`, `PGM-CBACT02C`, `PGM-CBACT03C` and `PGM-CBCUS01C`. `PGM-CBTRN01C`, which no job runs, is characterised from a hand-built `DD` set so that it is not the one program with no record of its behaviour. The remaining job and program pairs are carried by the `EXEC` step of each job's own member (`app/jcl/INTCALC.jcl`, `app/jcl/CREASTMT.JCL`, `app/jcl/TRANREPT.jcl`, `app/jcl/READACCT.jcl`, `app/jcl/READCARD.jcl`, `app/jcl/READCUST.jcl` and `app/jcl/READXREF.jcl`)."
     },
     {
       "id": "EV-09-002",
-      "source": "docs/discovery/04-batch-workflow-catalog.json",
-      "location": "sections.workflows.streams[] — the `BS-01` and `BS-02` rows",
-      "detail": "The nine `BS-02` load jobs: `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG` and `JOB-TRANTYPE`; plus `JOB-DUSRSECJ`, the security load of `BS-01`, which produces the ten user records the member carries in-stream."
+      "source": "README.md",
+      "location": "the setup run order's job list, lines 82-98",
+      "detail": "The nine `BS-02` load jobs: `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG` and `JOB-TRANTYPE`; plus `JOB-DUSRSECJ`, the security load of `BS-01`, which produces the ten user records the member carries in-stream (`app/jcl/DUSRSECJ.jcl`)."
     },
     {
       "id": "EV-09-003",
-      "source": "docs/discovery/02-interface-integration-catalog.json",
-      "location": "sections.interface_register.table — the `IFC-01` to `IFC-22` rows",
-      "detail": "The loads behind `IFC-01` to `IFC-10`: `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DUSRSECJ` and `JOB-TRANFILE`; the posting read and its reject file, `IFC-11` and `IFC-12`, in `JOB-POSTTRAN`; the date-window parameter record `IFC-13` that `JOB-TRANREPT` reads, blocked against `OG-36`; the generation hand-offs `IFC-14` to `IFC-22` across `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-PRTCATBL` and `JOB-CREASTMT`; and the three definition jobs no run order schedules — `JOB-DEFCUST`, `JOB-REPTFILE` and `JOB-CBADMCDJ` — whose statements are checked for the idempotence a rerun needs."
+      "source": "README.md",
+      "location": "the setup run order's loads and the full-batch run order's hand-offs, lines 82-98 and 163-183",
+      "detail": "The loads behind `IFC-01` to `IFC-10`: `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-DUSRSECJ` and `JOB-TRANFILE`; the posting read and its reject file, `IFC-11` and `IFC-12`, in `JOB-POSTTRAN`; the date-window parameter record `IFC-13` that `JOB-TRANREPT` reads, blocked against `OG-36`; the generation hand-offs `IFC-14` to `IFC-22` across `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-PRTCATBL` and `JOB-CREASTMT`; and the three definition jobs no run order schedules — `JOB-DEFCUST`, `JOB-REPTFILE` and `JOB-CBADMCDJ` — whose statements are checked for the idempotence a rerun needs. The contract identifiers are units of document 2, and those three jobs are carried by their own members (`app/jcl/DEFCUST.jcl`, `app/jcl/REPTFILE.jcl`, `app/jcl/CBADMCDJ.jcl`)."
     },
     {
       "id": "EV-09-004",
-      "source": "docs/discovery/04-batch-workflow-catalog.json",
-      "location": "sections.workflows.streams[] — the `JOB-` rows of the setup and full batch orders",
+      "source": "README.md",
+      "location": "the setup and full-batch run orders, lines 82-98 and 163-183",
       "detail": "The setup order and the full batch order over these jobs: `JOB-DUSRSECJ`, `JOB-CLOSEFIL`, `JOB-ACCTFILE`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-XREFFILE`, `JOB-TRANFILE`, `JOB-DISCGRP`, `JOB-TCATBALF`, `JOB-TRANCATG`, `JOB-TRANTYPE`, `JOB-OPENFIL`, `JOB-DEFGDGB`, `JOB-TRANBKP`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-COMBTRAN`, `JOB-CREASTMT` and `JOB-TRANIDX` — nineteen of the twenty-nine `JOB-` units of document 4."
     },
     {
       "id": "EV-09-005",
-      "source": "docs/discovery/05-online-workflow-catalog.json",
-      "location": "sections.workflows.items[] — the `TXN-` and `MAP-` rows",
-      "detail": "The eighteen transactions with the map each binds: `TXN-CC00` (`MAP-COSGN00`), `TXN-CM00` (`MAP-COMEN01`), `TXN-CA00` (`MAP-COADM01`), `TXN-CAVW` (`MAP-COACTVW`), `TXN-CAUP` (`MAP-COACTUP`), `TXN-CCLI` (`MAP-COCRDLI`), `TXN-CCDL` (`MAP-COCRDSL`), `TXN-CCUP` (`MAP-COCRDUP`), `TXN-CT00` (`MAP-COTRN00`), `TXN-CT01` (`MAP-COTRN01`), `TXN-CT02` (`MAP-COTRN02`), `TXN-CR00` (`MAP-CORPT00`), `TXN-CB00` (`MAP-COBIL00`), `TXN-CU00` (`MAP-COUSR00`), `TXN-CU01` (`MAP-COUSR01`), `TXN-CU02` (`MAP-COUSR02`), `TXN-CU03` (`MAP-COUSR03`) and `TXN-CDV1`, which has no map of its own."
+      "source": "app/csd/CARDDEMO.CSD",
+      "location": "the `DEFINE TRANSACTION` records, whose `PROGRAM` operands name the program each transaction runs, and the `DEFINE MAPSET` records",
+      "detail": "The eighteen transactions with the map each binds: `TXN-CC00` (`MAP-COSGN00`), `TXN-CM00` (`MAP-COMEN01`), `TXN-CA00` (`MAP-COADM01`), `TXN-CAVW` (`MAP-COACTVW`), `TXN-CAUP` (`MAP-COACTUP`), `TXN-CCLI` (`MAP-COCRDLI`), `TXN-CCDL` (`MAP-COCRDSL`), `TXN-CCUP` (`MAP-COCRDUP`), `TXN-CT00` (`MAP-COTRN00`), `TXN-CT01` (`MAP-COTRN01`), `TXN-CT02` (`MAP-COTRN02`), `TXN-CR00` (`MAP-CORPT00`), `TXN-CB00` (`MAP-COBIL00`), `TXN-CU00` (`MAP-COUSR00`), `TXN-CU01` (`MAP-COUSR01`), `TXN-CU02` (`MAP-COUSR02`), `TXN-CU03` (`MAP-COUSR03`) and `TXN-CDV1`, which has no map of its own. The map each program sends is recorded in document 5."
     },
     {
       "id": "EV-09-006",
-      "source": "docs/discovery/05-online-workflow-catalog.json",
-      "location": "sections.workflows.items[] — the `TXN-CT02`, `TXN-CR00` and `TXN-CAUP` items' `Calls` and `Copybooks` rows",
-      "detail": "The three transactions that reach the shared date service `PGM-CSUTLDTC`, and the program each enters through: `TXN-CT02` through `PGM-COTRN02C`, which calls the service twice in `VALIDATE-INPUT-DATA-FIELDS` to validate the original and processed dates; `TXN-CR00` through `PGM-CORPT00C`, which calls it twice in `PROCESS-ENTER-KEY` to validate the start and end dates; and `TXN-CAUP` through `PGM-COACTUPC`, whose field validation runs the edit patterns of `CPY-CSLKPCDY` against the shared date edit routine `EDIT-DATE-LE` in `CPY-CSUTLDPY`."
+      "source": "app/cbl/COTRN02C.cbl",
+      "location": "`VALIDATE-INPUT-DATA-FIELDS`, which calls the shared date service twice, lines 235-437",
+      "detail": "The three transactions that reach the shared date service `PGM-CSUTLDTC`, and the program each enters through: `TXN-CT02` through `PGM-COTRN02C`, which calls the service twice in `VALIDATE-INPUT-DATA-FIELDS` to validate the original and processed dates; `TXN-CR00` through `PGM-CORPT00C`, which calls it twice in `PROCESS-ENTER-KEY` to validate the start and end dates; and `TXN-CAUP` through `PGM-COACTUPC`, whose field validation runs the edit patterns of `CPY-CSLKPCDY` against the shared date edit routine `EDIT-DATE-LE` in `CPY-CSUTLDPY` (`app/cbl/COTRN02C.cbl`, `app/cbl/CORPT00C.cbl`, `app/cbl/COACTUPC.cbl`, `app/csd/CARDDEMO.CSD`)."
     },
     {
       "id": "EV-10-001",
       "source": "README.md",
       "location": "job-order tables, lines 82-98 and 163-183",
       "detail": [
-        "`README.md` gives the job order in two places: the setup order at `README.md:82-98` and the full-batch order at `README.md:163-183`. No scheduler definition, calendar, run book or job history exists in `app/jcl`, `app/proc` or `samples/`.",
+        "`README.md` gives the job order in two places: the setup order and the full-batch order. No scheduler definition, calendar, run book or job history exists in `app/jcl`, `app/proc` or `samples/`.",
         "`JOB-CLOSEFIL` closes five VSAM files before the cycle, `JOB-POSTTRAN` needs the reject generation that `JOB-DALYREJS` defines, `JOB-COMBTRAN` merges what `JOB-INTCALC` writes, and `JOB-OPENFIL` returns the files afterwards; those edges are recorded job by job in document 4."
       ]
     },
     {
       "id": "EV-10-002",
       "source": "samples/proc/BUILDBAT.prc",
-      "location": "PROC statement at lines 23-25, with the call sites at samples/jcl/BATCMP.jcl:42, samples/jcl/BMSCMP.jcl:38 and samples/jcl/CICCMP.jcl:41",
+      "location": "the `//BLDBAT PROC` statement and its symbolic parameters, lines 24-30",
       "detail": [
-        "`samples/proc/BUILDBAT.prc:24` declares `//BLDBAT PROC` in the member `BUILDBAT.prc`, which `samples/jcl/BATCMP.jcl:42` invokes as `EXEC BUILDBAT`; `samples/proc/BUILDONL.prc:25` declares `//BLDONL PROC` in the member `BUILDONL.prc`, which `samples/jcl/CICCMP.jcl:41` invokes as `EXEC BUILDONL`. Neither procedure name can be derived from the member name or from the job that calls it.",
-        "The third member is not part of the conflict: `samples/proc/BUILDBMS.prc:23` declares `//BUILDBMS PROC`, its member is `BUILDBMS.prc` and `samples/jcl/BMSCMP.jcl:38` invokes it as `EXEC BUILDBMS`.",
+        "The member `BUILDBAT.prc` declares `//BLDBAT PROC`, which `samples/jcl/BATCMP.jcl` invokes as `EXEC BUILDBAT`; `samples/proc/BUILDONL.prc` declares `//BLDONL PROC` in the member `BUILDONL.prc`, which `samples/jcl/CICCMP.jcl` invokes as `EXEC BUILDONL`. Neither procedure name can be derived from the member name or from the job that calls it.",
+        "The third member is not part of the conflict: `samples/proc/BUILDBMS.prc` declares `//BUILDBMS PROC`, its member is `BUILDBMS.prc` and `samples/jcl/BMSCMP.jcl` invokes it as `EXEC BUILDBMS`.",
         "The compile parameters each procedure passes are `COBLIB`, `LOADLIB`, `LISTING`, the member or map name and the `PARM=` string. Both readings of the two mismatches are kept."
       ]
     },
     {
       "id": "EV-10-003",
       "source": "app/cpy/UNUSED1Y.cpy",
-      "location": "01-level and its fields, compared with `SEC-USER-DATA` in app/cpy/CSUSR01Y.cpy",
+      "location": "the `UNUSED-DATA` 01-level and its fields",
       "detail": [
-        "`UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` in `app/cpy/CSUSR01Y.cpy` under different names, field for field.",
-        "`CSSTRPFY` is copied by five programs — `app/cbl/COACTUPC.cbl:4199`, `app/cbl/COCRDSLC.cbl:855`, `app/cbl/COACTVWC.cbl:913`, `app/cbl/COCRDUPC.cbl:1528` and `app/cbl/COCRDLIC.cbl:1416` — and `CSUTLDWY` by one, `app/cbl/COACTUPC.cbl:166`, which is what document 1's library rows record for both members."
+        "`UNUSED1Y` declares the same eighty bytes as `SEC-USER-DATA` under different names, field for field (`app/cpy/CSUSR01Y.cpy`).",
+        "`CSSTRPFY` is copied by five programs — `app/cbl/COACTUPC.cbl`, `app/cbl/COCRDSLC.cbl`, `app/cbl/COACTVWC.cbl`, `app/cbl/COCRDUPC.cbl` and `app/cbl/COCRDLIC.cbl` — and `CSUTLDWY` by one, `app/cbl/COACTUPC.cbl`, which is what document 1's library rows record for both members."
       ]
     },
     {
@@ -3115,25 +3247,26 @@
       "source": "README.md",
       "location": "line 37, the technology list naming RACF",
       "detail": [
-        "Line 37 lists RACF, and no class, profile, group, rule or `SETROPTS` statement exists anywhere in the repository, so which resources are protected, at what level, by which user ids and with what password rules cannot be established (`README.md:37`).",
+        "The technology list names RACF, and no class, profile, group, rule or `SETROPTS` statement exists anywhere in the application, so which resources are protected, at what level, by which user ids and with what password rules cannot be established.",
         "The user security file decides who may sign on, and its type `A` sends a user to the administration menu; no program in `app/cbl` consults an external security manager, so the RACF protections are the platform's rather than the application's."
       ]
     },
     {
       "id": "EV-10-005",
       "source": "app/cbl/COSGN00C.cbl",
-      "location": "COPY statements at lines 57-58, with the commented-out `DFHATTR` lines at 59 and the same pattern at app/cbl/COUSR01C.cbl:55-57",
+      "location": "the `COPY` statements at lines 57-58 and the commented-out `DFHATTR` line at 59",
       "detail": [
-        "`COPY DFHAID` and `COPY DFHBMSCA` appear in seventeen online programs each and `app/cpy` holds neither, so the attention-identifier literals and screen-attribute byte values they define cannot be read from the repository (`app/cbl/COSGN00C.cbl:57-58`, `app/cbl/COUSR01C.cbl:55-56`).",
-        "The only `DFHATTR` occurrences are the commented-out lines `app/cbl/COSGN00C.cbl:59` and `app/cbl/COUSR01C.cbl:57`, which nothing compiles against, so neither member is a missing dependency of the build. They are the only unresolved external dependency of the online build."
+        "`COPY DFHAID` and `COPY DFHBMSCA` appear in seventeen online programs each and `app/cpy` holds neither, so the attention-identifier literals and screen-attribute byte values they define cannot be read from any source (`app/cbl/COUSR01C.cbl`).",
+        "The only `DFHATTR` occurrences are the commented-out statements in `app/cbl/COSGN00C.cbl` and `app/cbl/COUSR01C.cbl`, neither of which is compiled, so neither member is a missing dependency of the build. They are the only unresolved external dependency of the online build.",
+        "The other member carries the same pair of `COPY` statements followed by the same commented-out `DFHATTR` line (`app/cbl/COUSR01C.cbl`)."
       ]
     },
     {
       "id": "EV-10-006",
       "source": "app/jcl/CBADMCDJ.jcl",
-      "location": "inline group definition in the SYSIN stream, line 27, against the DEFINE statements in app/csd/CARDDEMO.CSD",
+      "location": "the inline `DEFINE` statements in the `SYSIN` stream that starts at line 33",
       "detail": [
-        "`app/csd/CARDDEMO.CSD` holds the `DEFINE` statements, and `app/jcl/CBADMCDJ.jcl:27` carries another copy inline in its `SYSIN` stream. Nothing states which of the two is installed in the region, or whether the copies still agree.",
+        "The CSD member holds the `DEFINE` statements, and this member carries another copy inline in its `SYSIN` stream. Nothing states which of the two is installed in the region, or whether the copies still agree (`app/csd/CARDDEMO.CSD`).",
         "Both are `CARDDEMO` group definitions of the same eighteen transactions, seventeen mapsets, eighteen programs and eight files. The online catalog in document 5 records the CSD member's attributes. Both readings are kept."
       ]
     },
@@ -3142,35 +3275,35 @@
       "source": "samples/proc/BUILDONL.prc",
       "location": "SDFHLOAD allocation and its SDFHCOB member, line 28",
       "detail": [
-        "The CSD records a change agent and a release number but no product version, and the only version evidence is the data-set name the sample online build procedure allocates — `OEM.CICSTS.V05R06M0.CICS.SDFHLOAD` with its `SDFHCOB` member (`samples/proc/BUILDONL.prc:28`). Whether the installed region is that release is not established.",
+        "The CSD records a change agent and a release number but no product version, and the only version evidence is the data-set name the sample online build procedure allocates — `OEM.CICSTS.V05R06M0.CICS.SDFHLOAD` with its `SDFHCOB` member. Whether the installed region is that release is not established.",
         "The CICS features the code and the CSD use: quasi-reentrant programs with `EXECKEY(USER)` and `DATALOCATION(ANY)`, no record-level sharing, `LSRPOOLNUM(1)`, `READINTEG(UNCOMMITTED)` and `DSNSHARING(ALLREQS)` on the files, and `CEDF(YES)` on the programs."
       ]
     },
     {
       "id": "EV-10-008",
       "source": "app/cbl/CSUTLDTC.cbl",
-      "location": "line 88, with the call sites at app/cbl/CORPT00C.cbl:392 and :412, app/cbl/COTRN02C.cbl:393 and :413, and app/cpy/CSUTLDPY.cpy:293 copied at app/cbl/COACTUPC.cbl:4232",
+      "location": "the `PROGRAM-ID` header and the three `LINKAGE SECTION` parameters of the `PROCEDURE DIVISION USING` statement, lines 19-21 and 83-88",
       "detail": [
-        "`PGM-CSUTLDTC` is a callable subprogram with three `PIC X` parameters, no `EXEC CICS` command and no file of its own (`app/cbl/CSUTLDTC.cbl:88`), and neither `samples/proc/BUILDBAT.prc` nor `samples/proc/BUILDONL.prc` lists the members it compiles.",
+        "`PGM-CSUTLDTC` is a callable subprogram with three `PIC X` parameters, no `EXEC CICS` command and no file of its own, and neither `samples/proc/BUILDBAT.prc` nor `samples/proc/BUILDONL.prc` lists the members it compiles.",
         "`PGM-COACTUPC` reaches it through the `EDIT-DATE-LE` paragraph of `CSUTLDPY`, which is how all three callers require it in the same load library as themselves."
       ]
     },
     {
       "id": "EV-10-009",
       "source": "app/catlg/LISTCAT.txt",
-      "location": "cluster, alternate-index and GDG entries for AWS.M2.CARDDEMO, against the DEFINE FILE statements at app/csd/CARDDEMO.CSD:1-99",
+      "location": "the cluster, alternate-index path and generation-data-group entries for AWS.M2.CARDDEMO",
       "detail": [
-        "The eight `DEFINE FILE` statements expose the clusters `ACCTDAT`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `TRANSACT` and `USRSEC` and the alternate-index paths `CARDAIX` and `CXACAIX`.",
-        "The catalog snapshot holds ten clusters, three alternate-index paths and seven GDG bases. `DISCGRP`, `TCATBALF`, `TRANCATG` and `TRANTYPE` are catalogued and exposed to CICS by nothing, and the path `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, which `app/jcl/TRANIDX.jcl:42-44` creates, is exposed by no `FILE` definition. Both readings are kept and neither is chosen."
+        "The eight `DEFINE FILE` statements expose the clusters `ACCTDAT`, `CARDDAT`, `CCXREF`, `CUSTDAT`, `TRANSACT` and `USRSEC` and the alternate-index paths `CARDAIX` and `CXACAIX` (`app/csd/CARDDEMO.CSD`).",
+        "The catalog snapshot holds ten clusters, three alternate-index paths and seven GDG bases. `DISCGRP`, `TCATBALF`, `TRANCATG` and `TRANTYPE` are catalogued and exposed to CICS by nothing, and the path `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`, which `app/jcl/TRANIDX.jcl` creates, is exposed by no `FILE` definition. Both readings are kept and neither is chosen."
       ]
     },
     {
       "id": "EV-10-010",
       "source": "app/cpy/CUSTREC.cpy",
-      "location": "line 4, `01 CUSTOMER-RECORD`, with the duplicate at app/cpy/CVCUS01Y.cpy:4",
+      "location": "line 4, `01 CUSTOMER-RECORD`",
       "detail": [
-        "`app/cpy/CUSTREC.cpy:4` and `app/cpy/CVCUS01Y.cpy:4` both declare `01 CUSTOMER-RECORD`, so a program that copied both would redefine it. Both members are recorded separately in document 3 as two layouts with their field lists and lengths, and neither is treated as the master.",
-        "`README.md:72` names `CVCUS01Y` as the layout of `AWS.M2.CARDDEMO.CUSTDATA.PS`, and `CPY-CUSTREC` is copied by no program the acceptance sample names."
+        "The two members are recorded separately in document 3 as two layouts with their field lists and lengths, and neither is treated as the master. This member and the duplicate both declare `01 CUSTOMER-RECORD`, so a program that copied both would redefine it (`app/cpy/CVCUS01Y.cpy`).",
+        "`README.md` names `CVCUS01Y` as the layout of `AWS.M2.CARDDEMO.CUSTDATA.PS`, and `CPY-CUSTREC` is copied by no program the acceptance sample names."
       ]
     },
     {
@@ -3178,17 +3311,17 @@
       "source": "app/catlg/LISTCAT.txt",
       "location": "catalog name and volume serials, line 6",
       "detail": [
-        "Its catalog name reads `CATALOG.XXXXXXXX.YYYY` and its volume serials read `VOLSER------------YYYYTU` (`app/catlg/LISTCAT.txt:6`), so nothing can be concluded from the catalog's name or from which volume a data set sits on, and its allocation figures cannot be read as a production sizing.",
+        "Its catalog name reads `CATALOG.XXXXXXXX.YYYY` and its volume serials read `VOLSER------------YYYYTU`, so nothing can be concluded from the catalog's name or from which volume a data set sits on, and its allocation figures cannot be read as a production sizing.",
         "Everything the snapshot states about the data sets themselves — names, key lengths, average and maximum record lengths, control-interval sizes and each data set's association with its path — is what the store register in document 3 uses it for."
       ]
     },
     {
       "id": "EV-10-012",
       "source": "app/data/EBCDIC/AWS.M2.CARDDEMO.ACCDATA.PS",
-      "location": "the twelve EBCDIC members beside the nine ASCII fixtures in app/data/ASCII, against app/jcl/ACCTFILE.jcl:22-61",
+      "location": "the member's content, EBCDIC rather than fixed-width ASCII",
       "detail": [
-        "`app/data/EBCDIC` holds twelve members and a `.gitkeep`; their bytes are EBCDIC rather than the fixed-width ASCII the text fixtures hold, so what they contain is not established, and whether the nine ASCII fixtures carry the same content as their binary counterparts is assumed rather than shown.",
-        "The binary folder does not agree on names: it holds `AWS.M2.CARDDEMO.ACCDATA.PS` where `app/jcl/ACCTFILE.jcl:22-61` reads `ACCTDATA.PS`."
+        "`app/data/EBCDIC` holds twelve members and a `.gitkeep`; their bytes are EBCDIC rather than the fixed-width ASCII the nine text fixtures hold, so what they contain is not established, and whether those fixtures carry the same content as their binary counterparts is assumed rather than shown (`app/data/ASCII`).",
+        "The binary folder does not agree on names: it holds `AWS.M2.CARDDEMO.ACCDATA.PS` where the account load member reads `ACCTDATA.PS` (`app/jcl/ACCTFILE.jcl`)."
       ]
     },
     {
@@ -3196,8 +3329,8 @@
       "source": "app/cbl/CBTRN03C.cbl",
       "location": "`FD DATE-PARMS-FILE` and `01 FD-DATEPARM-REC`, with the working-storage view at lines 122-125 and the report-header move at lines 277-278",
       "detail": [
-        "`PGM-CBTRN03C` declares the file as one 80-byte record (`FD DATE-PARMS-FILE`, `01 FD-DATEPARM-REC PIC X(80)`) and reads two ten-character dates and a one-byte filler from it, leaving 59 bytes that no source describes; the copybook for that record is not in `app/cpy` (`app/cbl/CBTRN03C.cbl#FD-DATEPARM-REC`).",
-        "The record's length, its two date fields and their offsets are fixed by the working-storage view at `app/cbl/CBTRN03C.cbl:122-125` and moved into the report header at `:277-278`."
+        "`PGM-CBTRN03C` declares the file as one 80-byte record (`FD DATE-PARMS-FILE`, `01 FD-DATEPARM-REC PIC X(80)`) and reads two ten-character dates and a one-byte filler from it, leaving 59 bytes that no source describes; the copybook for that record is not in `app/cpy`.",
+        "The record's length, its two date fields and their offsets are fixed by the working-storage view and moved into the report header."
       ]
     },
     {
@@ -3205,7 +3338,7 @@
       "source": "app/jcl/PRTCATBL.jcl",
       "location": "`SYMNAMES` at lines 47-50 and `OUTREC` at lines 53-56, against the 40-byte output `DCB`",
       "detail": [
-        "No copybook in `app/cpy` describes the 40-byte record: its field list is the `SYMNAMES` and `OUTREC` control cards of the `DFSORT` step, which define 38 bytes, while the output `DCB` declares 40, so the two padding bytes are established by the difference alone (`app/jcl/PRTCATBL.jcl#OUTREC`).",
+        "No copybook in `app/cpy` describes the 40-byte record: its field list is the `SYMNAMES` and `OUTREC` control cards of the `DFSORT` step, which define 38 bytes, while the output `DCB` declares 40, so the two padding bytes are established by the difference alone.",
         "The record the sort projects has source fields at offsets 1 to 28 that match `R-CVTRA01Y` exactly."
       ]
     },
@@ -3214,23 +3347,23 @@
       "source": "app/jcl/CREASTMT.JCL",
       "location": "`OUTREC` at line 54 and `KEYS(32 0)` at lines 30-41",
       "detail": [
-        "The record's shape is the `OUTREC` of the statement build, which takes 16 bytes from offset 263, follows them with the first 262 bytes and then copies 50 bytes from offset 279 (`app/jcl/CREASTMT.JCL:54`). That defines 328 bytes in a 350-byte record and stops the trailing timestamp two characters short."
+        "The record's shape is the `OUTREC` of the statement build, which takes 16 bytes from offset 263, follows them with the first 262 bytes and then copies 50 bytes from offset 279. That defines 328 bytes in a 350-byte record and stops the trailing timestamp two characters short."
       ]
     },
     {
       "id": "EV-10-016",
       "source": "app/cbl/CBTRN02C.cbl",
-      "location": "`FD-REJS-RECORD` at lines 81-84, with `DCB=(RECFM=F,LRECL=430)` at app/jcl/POSTTRAN.jcl:34-38",
+      "location": "`FD-REJS-RECORD` at lines 81-84",
       "detail": [
-        "The posting program writes a 350-byte rejected transaction followed by an 80-byte validation trailer, and no copybook, working-storage declaration or comment in the estate describes those 80 bytes field by field (`app/cbl/CBTRN02C.cbl#FD-REJS-RECORD`)."
+        "The posting program writes a 350-byte rejected transaction followed by an 80-byte validation trailer, and no copybook, working-storage declaration or comment in the estate describes those 80 bytes field by field. The posting step allocates the file with `DCB=(RECFM=F,LRECL=430)` (`app/jcl/POSTTRAN.jcl`)."
       ]
     },
     {
       "id": "EV-10-017",
       "source": "app/data/ASCII/cardxref.txt",
-      "location": "every line, 36 characters wide, against app/cpy/CVACT03Y.cpy:4-8 and the `LRECL` of 50 at README.md:73; app/data/ASCII/discgrp.txt holds 51 records",
+      "location": "all 50 lines, each 36 characters wide",
       "detail": [
-        "Every line of `app/data/ASCII/cardxref.txt` is 36 characters wide against the 50-byte record declared at `app/cpy/CVACT03Y.cpy:4-8` and the `LRECL` of 50 in `README.md:73`, because the trailing `FILLER` is absent from the fixture.",
+        "Every line of `app/data/ASCII/cardxref.txt` is 36 characters wide against the 50-byte record declared at `app/cpy/CVACT03Y.cpy` and the `LRECL` of 50 in `README.md`, because the trailing `FILLER` is absent from the fixture.",
         "`app/data/ASCII/discgrp.txt` holds 51 records where every other master fixture holds 50, with no duplicate 16-byte key among them. The field of `R-CVACT03Y` that the missing 14 bytes correspond to is the trailing filler. Both readings are kept."
       ]
     },
@@ -3239,8 +3372,8 @@
       "source": "app/jcl/DEFCUST.jcl",
       "location": "the `DELETE` at line 25 and the `DEFINE CLUSTER` at lines 35-38",
       "detail": [
-        "`app/jcl/DEFCUST.jcl:25` deletes `AWS.CCDA.CUSTDATA.CLUSTER`, and the statement after it creates `AWS.CUSTDATA.CLUSTER` — outside the application's high-level qualifier and with a ten-byte key where the customer master uses nine — so the member does not delete what it defines, and nothing then names the result (`app/jcl/DEFCUST.jcl:25`).",
-        "The definition fixes `KEYS(10 0) RECORDSIZE(500 500)` at `app/jcl/DEFCUST.jcl:35-38`, and no job, program or CICS file definition reads the cluster afterwards, so what it holds is not established and its classification is left empty rather than guessed."
+        "The member deletes `AWS.CCDA.CUSTDATA.CLUSTER`, and the statement after it creates `AWS.CUSTDATA.CLUSTER` — outside the application's high-level qualifier and with a ten-byte key where the customer master uses nine — so the member does not delete what it defines, and nothing then names the result.",
+        "The definition fixes `KEYS(10 0) RECORDSIZE(500 500)`, and no job, program or CICS file definition reads the cluster afterwards, so what it holds is not established."
       ]
     },
     {
@@ -3248,15 +3381,15 @@
       "source": "app/catlg/LISTCAT.txt",
       "location": "the `AWS.M2.CARDDEMO.SECURITY.PS` entry",
       "detail": [
-        "`AWS.M2.CARDDEMO.SECURITY.PS` appears once in the whole repository, as a catalog entry; no `DD` statement allocates it, no program opens it, `README.md` does not list it, and no copybook describes it (`app/catlg/LISTCAT.txt#AWS.M2.CARDDEMO.SECURITY.PS`)."
+        "`AWS.M2.CARDDEMO.SECURITY.PS` appears once in the whole source, as a catalog entry; no `DD` statement allocates it, no program opens it, `README.md` does not list it, and no copybook describes it."
       ]
     },
     {
       "id": "EV-10-020",
       "source": "app/jcl/DEFGDGB.jcl",
-      "location": "six group definitions at lines 26-56 with `LIMIT(5)`, against `LIMIT(10)` at app/jcl/REPTFILE.jcl:27",
+      "location": "the six `DEFINE GENERATIONDATAGROUP` statements and their `LIMIT(5)` at lines 26-56",
       "detail": [
-        "`app/jcl/DEFGDGB.jcl:26-56` defines six generation data groups with `LIMIT(5)`, and `app/jcl/REPTFILE.jcl:27` defines the report group again with `LIMIT(10)`; which limit is in force depends on which member ran last, and no source says which that was. Both readings are kept.",
+        "This member defines six generation data groups with `LIMIT(5)`, and the report job's member defines the report group again with `LIMIT(10)`; which limit is in force depends on which member ran last, and no source says which that was. Both readings are kept (`app/jcl/REPTFILE.jcl`).",
         "The seven generation-based data sets the catalog holds are recorded in the retention section of document 3, which states the disagreement rather than choosing a limit."
       ]
     },
@@ -3274,15 +3407,15 @@
       "source": "app/jcl/OPENFIL.jcl",
       "location": "line 1, the `//OEPNFIL JOB` card",
       "detail": [
-        "`app/jcl/OPENFIL.jcl:1` carries `//OEPNFIL JOB 'Open files in CICS'` while the member is `OPENFIL` and both `README.md` run orders name `OPENFIL`, so a listing or a scheduler entry keyed on the job card would not match the name the documentation uses."
+        "The member carries `//OEPNFIL JOB 'Open files in CICS'` while the member is `OPENFIL` and both `README.md` run orders name `OPENFIL`, so a listing or a scheduler entry keyed on the job card would not match the name the documentation uses."
       ]
     },
     {
       "id": "EV-10-023",
       "source": "app/proc/TRANREPT.prc",
-      "location": "line 1, the `//REPROC PROC` statement, against app/proc/REPROC.prc:1 and the member app/jcl/TRANREPT.jcl",
+      "location": "the `//REPROC PROC` statement at line 1",
       "detail": [
-        "`app/proc/REPROC.prc:1` and `app/proc/TRANREPT.prc:1` both declare `//REPROC PROC`, so the member called `TRANREPT` defines a procedure called `REPROC`; a job invoking `REPROC` has two candidate members, a job invoking `TRANREPT` matches no `PROC` statement at all, and `app/jcl/TRANREPT.jcl` exists under that name as well. Both readings are kept."
+        "`app/proc/REPROC.prc` and the member named `TRANREPT` both declare `//REPROC PROC`, so the member called `TRANREPT` defines a procedure called `REPROC`; a job invoking `REPROC` has two candidate members, a job invoking `TRANREPT` matches no `PROC` statement at all, and `app/jcl/TRANREPT.jcl` exists under that name as well. Both readings are kept."
       ]
     },
     {
@@ -3290,24 +3423,24 @@
       "source": "README.md",
       "location": "line 69, the user-security sample line",
       "detail": [
-        "`README.md:69` gives the user-security sample as `See DEFUSR01.jcl (inline)`, and no member of that name is in `app/jcl`; the only load of the user security file is the inline one inside `app/jcl/DUSRSECJ.jcl`, so the sample's provenance and contents cannot be read from the file the README points at."
+        "The data set table gives the user-security sample as `See DEFUSR01.jcl (inline)`, and no member of that name exists; the only load of the user security file is the inline one, so the sample's provenance and contents cannot be read from the file the table points at (`app/jcl/DUSRSECJ.jcl`)."
       ]
     },
     {
       "id": "EV-10-025",
       "source": "app/cbl/CBTRN01C.cbl",
-      "location": "no `EXEC PGM=CBTRN01C` or `EXEC PGM=CBSTM03B` in app/jcl, app/proc, samples/jcl or samples/proc; `CBSTM03B` is called from `CBSTM03A`",
+      "location": "the `PROCEDURE DIVISION` and its `1000-DALYTRAN-GET-NEXT`, `2000-LOOKUP-XREF` and `3000-READ-ACCOUNT` paragraphs",
       "detail": [
-        "`CBSTM03B` is reached only through a `CALL` from `CBSTM03A`, and `CBTRN01C` is reached by nothing at all, so whether either was ever run — by hand or by a scheduler outside the repository — is not established.",
+        "No member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc` carries an `EXEC PGM=CBTRN01C` or an `EXEC PGM=CBSTM03B` step. `CBSTM03B` is reached only through a `CALL` from `CBSTM03A`, and `CBTRN01C` is reached by nothing at all, so whether either was ever run — by hand or by a scheduler outside the application — is not established.",
         "`CBTRN01C` verifies a day's transactions against every master they refer to."
       ]
     },
     {
       "id": "EV-10-026",
       "source": "app/jcl/POSTTRAN.jcl",
-      "location": "the `DISP=(NEW,CATLG,DELETE)` allocation at lines 34-38, against the `DALYREJS` generation base defined at app/jcl/DALYREJS.jcl:24-28",
+      "location": "the `DISP=(NEW,CATLG,DELETE)` allocation at lines 34-38",
       "detail": [
-        "The posting step writes into the `DALYREJS` generation base, and that base is defined only by `app/jcl/DALYREJS.jcl:24-28`, a member neither `README.md` order runs; as the documented orders stand, the posting step allocates a generation of a group that may not exist. The catalog holds five generations, so the group exists in the environment the snapshot came from. Both readings are kept."
+        "The posting step writes into the `DALYREJS` generation base, and that base is defined only by one member, which neither the setup order nor the full-batch order runs; as the documented orders stand, the posting step allocates a generation of a group that may not exist. The catalog holds five generations, so the group exists in the environment the snapshot came from. Both readings are kept (`app/jcl/DALYREJS.jcl`, `README.md`)."
       ]
     },
     {
@@ -3316,16 +3449,16 @@
       "location": "the statement-file allocation with the corrupted continuation line, against the `SORT` at line 54 and the output allocations at lines 87-96",
       "detail": [
         "The allocation for the statement file carries a corrupted continuation line, so the member fails at submit time; what the author intended can be read from the neighbouring statement file's allocation, but not from this member.",
-        "Every other step of the member is intact, including the `SORT` that builds the statement's transaction file at `app/jcl/CREASTMT.JCL:54` and the two output allocations with record lengths of 80 and 100 at `:87-96`."
+        "Every other step of the member is intact, including the `SORT` that builds the statement's transaction file and the two output allocations with record lengths of 80 and 100."
       ]
     },
     {
       "id": "EV-10-028",
       "source": "app/jcl/TRANIDX.jcl",
-      "location": "lines 25-52, the `DEFINE PATH` and `BLDINDEX`, against app/jcl/TRANFILE.jcl:82-111, app/jcl/CLOSEFIL.jcl:29 and app/jcl/OPENFIL.jcl:29",
+      "location": "the `DEFINE ALTERNATEINDEX`, `DEFINE PATH` and `BLDINDEX` statements, lines 25-52",
       "detail": [
-        "`app/jcl/TRANFILE.jcl:82-111` and `app/jcl/TRANIDX.jcl:25-52` both define `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX`, its path and its `BLDINDEX`, with no `COND=` and no delete first, so a second run of either fails at the define; and the backup job deletes the index and redefines only the base cluster, leaving no alternate index over `TRANSACT` until the rebuild runs.",
-        "The close-and-open pair covers `CXACAIX` itself (`app/jcl/CLOSEFIL.jcl:29`, `app/jcl/OPENFIL.jcl:29`) but reopens the file without reconstructing the index. Both readings are kept."
+        "`app/jcl/TRANFILE.jcl` and `app/jcl/TRANIDX.jcl` both define `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX`, its path and its `BLDINDEX`, with no `COND=` and no delete first, so a second run of either fails at the define; and the backup job deletes the index and redefines only the base cluster, leaving no alternate index over `TRANSACT` until the rebuild runs.",
+        "The close-and-open pair covers `CXACAIX` itself (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`) but reopens the file without reconstructing the index. Both readings are kept."
       ]
     },
     {
@@ -3342,24 +3475,24 @@
       "source": "app/csd/CARDDEMO.CSD",
       "location": "`DEFINE PROGRAM(COCRDLIC)` at line 207, `DEFINE PROGRAM(COSGN00C)` at line 253 and `DEFINE TRANSACTION(CC00)` at lines 378-379",
       "detail": [
-        "`TRANSID(CC00)` appears on `DEFINE PROGRAM(COCRDLIC)` (`app/csd/CARDDEMO.CSD:207`) and again on `DEFINE PROGRAM(COSGN00C)` (`app/csd/CARDDEMO.CSD:253`), while `DEFINE TRANSACTION(CC00)` binds `PROGRAM(COSGN00C)` (`app/csd/CARDDEMO.CSD:378-379`). Both readings are kept: by the transaction definition the id reaches the sign-on program, and the card-list program carries an initial-transaction attribute that contradicts it.",
+        "`TRANSID(CC00)` appears on `DEFINE PROGRAM(COCRDLIC)` and again on `DEFINE PROGRAM(COSGN00C)`, while `DEFINE TRANSACTION(CC00)` binds `PROGRAM(COSGN00C)`. Both readings are kept: by the transaction definition the id reaches the sign-on program, and the card-list program carries an initial-transaction attribute that contradicts it.",
         "`CC00` is the entry point every session starts from, named in `README.md` and in the sign-on flow of document 5."
       ]
     },
     {
       "id": "EV-10-031",
       "source": "app/csd/CARDDEMO.CSD",
-      "location": "`DEFINE TRANSACTION(CDV1)` at lines 388-398, against the inventory at README.md:209-231",
+      "location": "`DEFINE TRANSACTION(CDV1)` at lines 388-398",
       "detail": [
-        "`DEFINE TRANSACTION(CDV1)` installs `DEVELOPER TRANSACTION - 1` with `STATUS(ENABLED)` (`app/csd/CARDDEMO.CSD:388-398`), while the online inventory in `README.md` lists seventeen transactions and does not name it (`README.md:209-231`). Both readings are kept: the region holds eighteen, the documentation describes seventeen."
+        "`DEFINE TRANSACTION(CDV1)` installs `DEVELOPER TRANSACTION - 1` with `STATUS(ENABLED)`, while the online inventory in `README.md` lists seventeen transactions and does not name it (`README.md`). Both readings are kept: the region holds eighteen, the documentation describes seventeen."
       ]
     },
     {
       "id": "EV-10-032",
       "source": "app/csd/CARDDEMO.CSD",
-      "location": "`DEFINE PROGRAM(COCRDSEC)` at lines 211-218, bound by transaction `CDV1`; the member app/cbl/COCRDSEC.cbl is absent",
+      "location": "`DEFINE PROGRAM(COCRDSEC)` at lines 211-218 and the `CDV1` transaction that binds it",
       "detail": [
-        "`DEFINE PROGRAM(COCRDSEC)` installs a program described as `CREDIT CARD SEARCH` (`app/csd/CARDDEMO.CSD:211-218`) and transaction `CDV1` binds it, but no member `app/cbl/COCRDSEC.cbl` exists, so its behaviour, inputs, outputs, files and error paths cannot be documented at all. The card-search program that does exist is `COCRDSLC`, bound to transaction `CCDL`.",
+        "`DEFINE PROGRAM(COCRDSEC)` installs a program described as `CREDIT CARD SEARCH` and transaction `CDV1` binds it, but no member `app/cbl/COCRDSEC.cbl` exists, so its behaviour, inputs, outputs, files and error paths cannot be documented at all. The card-search program that does exist is `COCRDSLC`, bound to transaction `CCDL`.",
         "That the program is installed and its transaction enabled, and that no member of `app/cbl` or `app/cpy` refers to it, is recorded in document 5 with both readings stated and neither chosen: an older copy of the card-search program, or a developer's scratch copy."
       ]
     },
@@ -3369,15 +3502,15 @@
       "location": "lines 22-26, the daily transaction file the posting step reads; the 30 interfaces of document 2 are marked as new",
       "detail": [
         "Every one of the 30 interfaces in document 2 is marked as new because there is no estate dependency map to cite an estate identifier from, so which neighbouring application supplies the daily transaction file, who receives the statements and how this application sits in the estate cannot be stated.",
-        "Every crossing the repository itself evidences: nine file feeds in, the statement and report files out, the 3270 sessions, the job-to-job hand-overs and the submitted-job queue, each with the statement that evidences it."
+        "Every crossing the application evidences: nine file feeds in, the statement and report files out, the 3270 sessions, the job-to-job hand-overs and the submitted-job queue, each with the statement that evidences it."
       ]
     },
     {
       "id": "EV-10-034",
       "source": "app/jcl/PRTCATBL.jcl",
-      "location": "lines 59-63, the report allocation, with the `SYSOUT` and `SYSPRINT` listings of app/jcl/READACCT.jcl:27-28",
+      "location": "lines 59-63, the report allocation",
       "detail": [
-        "No step prints, mails or transfers the reject file, the category-balance report, the transaction detail report or the two statement files, and the four `SYSOUT` and `SYSPRINT` listings that `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` print of a whole master file are left in the spool of the job that wrote them, with no collection or distribution step either.",
+        "No step prints, mails or transfers the reject file, the category-balance report, the transaction detail report or the two statement files, and the four `SYSOUT` and `SYSPRINT` listings that `JOB-READACCT`, `JOB-READCARD`, `JOB-READCUST` and `JOB-READXREF` print of a whole master file are left in the spool of the job that wrote them, with no collection or distribution step either (`app/jcl/READACCT.jcl`, `app/jcl/READCARD.jcl`, `app/jcl/READCUST.jcl`, `app/jcl/READXREF.jcl`).",
         "The files are written and left on the volume, and no recipient, service level or transmission medium appears anywhere. The reject file has no reader at all in the estate."
       ]
     },
@@ -3393,19 +3526,19 @@
     {
       "id": "EV-10-036",
       "source": "app/proc/TRANREPT.prc",
-      "location": "lines 41-42, the sort's date literals, against the `DATEPARM` read in app/cbl/CBTRN03C.cbl and the inline cards of app/cbl/CORPT00C.cbl",
+      "location": "the `SYMNAMES` date literals `PARM-START-DATE` and `PARM-END-DATE`, lines 41-42",
       "detail": [
-        "The `SORT` in `app/proc/TRANREPT.prc:41-42` filters on its own date literals, `PGM-CBTRN03C` reads a start and an end date from `AWS.M2.CARDDEMO.DATEPARM`, and `PGM-CORPT00C` builds inline cards from what a user types on the report screen. Which one governs a given run is not established, and in the path the procedure documents the sort's literals override the parameter file. All three readings are kept.",
+        "The procedure's `SORT` filters on its own date literals, `PGM-CBTRN03C` reads a start and an end date from `AWS.M2.CARDDEMO.DATEPARM`, and `PGM-CORPT00C` builds inline cards from what a user types on the report screen. Which one governs a given run is not established, and in the path the procedure documents the sort's literals override the parameter file. All three readings are kept.",
         "No member creates or maintains the parameter file, so its content is set by hand before a run."
       ]
     },
     {
       "id": "EV-10-037",
       "source": "app/jcl/CLOSEFIL.jcl",
-      "location": "lines 26-30, with app/jcl/OPENFIL.jcl:26-30, the other closes at app/jcl/CARDFILE.jcl:26-27 and :122-123, app/jcl/CUSTFILE.jcl:26 and :80, and app/jcl/TRANFILE.jcl:26-27 and :120-121",
+      "location": "the five `CEMT SET FIL(...) CLO` commands, lines 26-30",
       "detail": [
         "Neither member reads the result of the `CEMT` command it issues, so a refused close or a refused open is invisible until a later step fails on a data set; and whether the pair is ever skipped — leaving the files closed to CICS for a whole cycle or open to it during batch — is not established.",
-        "The five files the pair closes and reopens are `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` (`app/jcl/CLOSEFIL.jcl:26-30`, `app/jcl/OPENFIL.jcl:26-30`). The remaining three of the CSD's eight file definitions are closed and reopened by their own load jobs: `CARDDAT` and `CARDAIX` by `JOB-CARDFILE` and `CUSTDAT` by `JOB-CUSTFILE`. `TRANSACT` and `CXACAIX` are closed a second time for their own reload by `JOB-TRANFILE`, so the dedicated pair is not the only close in the cycle."
+        "The five files the pair closes and reopens are `TRANSACT`, `CCXREF`, `ACCTDAT`, `CXACAIX` and `USRSEC` (`app/jcl/OPENFIL.jcl`). The remaining three of the CSD's eight file definitions are closed and reopened by their own load jobs: `CARDDAT` and `CARDAIX` by `JOB-CARDFILE` and `CUSTDAT` by `JOB-CUSTFILE`. `TRANSACT` and `CXACAIX` are closed a second time for their own reload by `JOB-TRANFILE`, so the dedicated pair is not the only close in the cycle."
       ]
     },
     {
@@ -3422,7 +3555,7 @@
       "source": "app/catlg/LISTCAT.txt",
       "location": "`REC-TOTAL` and the allocated space of every VSAM component",
       "detail": [
-        "The catalog snapshot is a single point in time: it records a `REC-TOTAL` for every VSAM component and the space each component is allocated (`app/catlg/LISTCAT.txt#REC-TOTAL`), but nothing states how many records the masters hold in production on a median day or on a peak day, how fast that population grows, or how long any of it must be kept — the retention question being `OG-21`'s.",
+        "The catalog snapshot is a single point in time: it records a `REC-TOTAL` for every VSAM component and the space each component is allocated, but nothing states how many records the masters hold in production on a median day or on a peak day, how fast that population grows, or how long any of it must be kept — the retention question being `OG-21`'s.",
         "Everything except how many records the production files hold, how that number moves over a year, and how long it is kept."
       ]
     },
@@ -3457,7 +3590,7 @@
       "source": "app/cpy-bms/COSGN00.CPY",
       "location": "the two 01-levels `COSGN0AO` and its `REDEFINES` input view, with a field per screen field",
       "detail": [
-        "The generated map copybooks declare two 01-levels — the input view and its `REDEFINES` output view — with a field per screen field, and document 1's library table has fixed columns and no field array, so each member's 01-levels, its `Length:` and its `Used by:` are carried in that row's notes rather than in typed fields (`app/cpy-bms/COSGN00.CPY#COSGN0AO`). A consumer that expects them in a field array will not find them there.",
+        "The generated map copybooks declare two 01-levels — the input view and its `REDEFINES` output view — with one field per screen field.",
         "The sign-on map's output view is the one cited here; its buffer length is reconciled against the `DFHMDF` lengths of its map source."
       ]
     },
@@ -3466,7 +3599,7 @@
       "source": "app/jcl/POSTTRAN.jcl",
       "location": "the `EXEC PGM=CBTRN02C` step and its `DD` allocations",
       "detail": [
-        "Document 4 carries each job's steps, data-set allocations and failure behaviour as element-and-detail rows beneath a band naming the job identifier, because that document's definition has no per-job array; a consumer that reads only typed columns sees no job facts at all (`app/jcl/POSTTRAN.jcl#EXEC PGM=CBTRN02C`).",
+        "The posting job carries one step, `EXEC PGM=CBTRN02C`, with the daily file, the card cross-reference, the account master and the transaction master allocated to it, and its reject file written as the next generation with `RECFM=F`, `LRECL=430` and one cylinder primary and one secondary.",
         "All 29 job rows and the 10 program rows exist, each banded by its unit identifier, which is how the coverage check reads them."
       ]
     },
@@ -3475,16 +3608,16 @@
       "source": "app/bms/COSGN00.bms",
       "location": "the `DFHMDF` field definitions of the map",
       "detail": [
-        "The requirement is a table with the columns Field, Length, Attribute and Source, and the online catalog's transaction tables accept only an element and a detail, so each field is one row whose detail carries `Length:`, `Attribute:` and `Source:`. All four facts are present, but a consumer looking for a four-column table will not find one (`app/bms/COSGN00.bms#DFHMDF`).",
+        "The map source declares each field in its own `DFHMDF` macro.",
         "Every field of all seventeen maps is recorded with its length, its input-or-protected attribute and the line of the map source that declares it, inside the transaction item that sends the map."
       ]
     },
     {
       "id": "EV-10-046",
       "source": "app/csd/CARDDEMO.CSD",
-      "location": "`DEFINE TDQUEUE(JOBS)` at lines 499-505, with the `WRITEQ TD` at app/cbl/CORPT00C.cbl:517",
+      "location": "`DEFINE TDQUEUE(JOBS)` at lines 499-505",
       "detail": [
-        "`TXN-CR00` writes the report's JCL line by line to the `JOBS` transient data queue (`app/cbl/CORPT00C.cbl:517`), and `DEFINE TDQUEUE(JOBS)` sends that queue to `INREADER` (`app/csd/CARDDEMO.CSD:499-505`), but no member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc` defines a reader, an initiator or a schedule for `INREADER`, so when the submitted report actually runs cannot be established.",
+        "`DEFINE TDQUEUE(JOBS)` sends the queue to `INREADER`, but no member of `app/jcl`, `app/proc`, `samples/jcl` or `samples/proc` defines a reader, an initiator or a schedule for `INREADER`, so when the submitted report actually runs cannot be established. `TXN-CR00` writes the report's JCL line by line to that queue with a `WRITEQ TD` (`app/cbl/CORPT00C.cbl`).",
         "The report's date range travels inside the submitted JCL rather than in a queue record, so the job needs no other input channel, and no other member names `INREADER`."
       ]
     },
@@ -3493,8 +3626,8 @@
       "source": "app/jcl/COMBTRAN.jcl",
       "location": "the concatenated `SORTIN` at lines 22-31 and the `REPRO` at lines 41-48",
       "detail": [
-        "`JOB-COMBTRAN` concatenates the backup generation with the system-transaction generation in one `SORTIN` and sorts them on `TRAN-ID` alone, with no `SUM` and no `OMIT` (`app/jcl/COMBTRAN.jcl:22-31`), so a transaction id present in both inputs reaches the sorted file twice; the `REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` that follows (`app/jcl/COMBTRAN.jcl:41-48`) carries no `REPLACE` operand and says nothing about a key that is already in the cluster.",
-        "The only reported result of the copy is the `IDCAMS` `SYSPRINT` the member allocates to `SYSOUT` (`app/jcl/COMBTRAN.jcl:42`)."
+        "`JOB-COMBTRAN` concatenates the backup generation with the system-transaction generation in one `SORTIN` and sorts them on `TRAN-ID` alone, with no `SUM` and no `OMIT`, so a transaction id present in both inputs reaches the sorted file twice; the `REPRO INFILE(TRANSACT) OUTFILE(TRANVSAM)` that follows carries no `REPLACE` operand and says nothing about a key that is already in the cluster.",
+        "The only reported result of the copy is the `IDCAMS` `SYSPRINT` the member allocates to `SYSOUT`."
       ]
     }
   ]

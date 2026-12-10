@@ -1,8 +1,8 @@
 {
-  "informs": "Batch decisions this document informs: which jobs must move together, what each reads and writes, which steps cannot be re-run, which programs have no entry point, and where the documented run order fails.",
+  "informs": "Which jobs must move together, what each reads and writes, which steps cannot be re-run, which programs have no entry point, and where the documented run order fails.",
   "intro": [
     "CardDemo runs **29 batch jobs built on 10 in-house programs**. IBM utilities do most of the work, so migration risk sits in job control, file definitions and an ordering that no scheduler enforces.",
-    "The cycle exists to post a day's card transactions. Nine load jobs delete and rebuild every master file first, so the batch side is a rebuild cycle rather than an incremental one, and a load run out of turn discards posted work."
+    "The cycle exists to post a day's card transactions. Nine jobs rebuild the account, card, customer and cross-reference masters, create the empty transaction master and load the four reference files first, so the batch side is a rebuild cycle rather than an incremental one, and a load run out of turn discards posted work."
   ],
   "sections": {
     "summary": {
@@ -81,7 +81,7 @@
           "stream": "Setup and definition",
           "when": "Setup order rows 1 and 13; `JOB-TRANIDX` is in the full-batch order only, at row 16 (`README.md`)",
           "jobs": "3",
-          "waits_for": "Nothing. `BS-02` needs the clusters it defines and `JOB-OPENFIL` to make the files usable",
+          "waits_for": "Nothing. `JOB-ACCTFILE` and `JOB-CARDFILE` in `BS-02` need clusters this stream does not define, and rely on `JOB-OPENFIL` in `BS-06`.",
           "estate_ref": "(new)"
         },
         {
@@ -159,16 +159,20 @@
                   "_group": "JOB-DUSRSECJ — build the user security file from records held inside the member"
                 },
                 [
+                  "Steps and data sets",
+                  "4 steps, 1 data set read and 2 written or updated."
+                ],
+                [
                   "Step",
                   "`PREDEL` `EXEC PGM=IEFBR14` deletes `AWS.M2.CARDDEMO.USRSEC.PS`, so a rerun starts from nothing rather than appending (`app/jcl/DUSRSECJ.jcl`)."
                 ],
                 [
                   "Step 2",
-                  "`STEP01` `EXEC PGM=IEBGENER` writes ten user records held inline in the member to the sequential file, with the record attributes in evidence `EV-04-001` (`app/jcl/DUSRSECJ.jcl`)."
+                  "`STEP01` `EXEC PGM=IEBGENER` writes ten user records held inline in the member to the sequential file, with the record attributes (evidence `EV-04-001`; `app/jcl/DUSRSECJ.jcl`)."
                 ],
                 [
                   "Step 3",
-                  "`STEP02` `EXEC PGM=IDCAMS` deletes and defines the VSAM cluster; its key, record size and space values are in evidence `EV-04-001` (`app/jcl/DUSRSECJ.jcl`)."
+                  "`STEP02` `EXEC PGM=IDCAMS` deletes and defines the VSAM cluster; its key, record size and space values (evidence `EV-04-001`; `app/jcl/DUSRSECJ.jcl`)."
                 ],
                 [
                   "Step 4",
@@ -184,7 +188,7 @@
                 ],
                 [
                   "What it does",
-                  "**Creates every account that can sign on**: five administrators and five ordinary users, identical but for user id, name and type, sharing one password (`app/jcl/DUSRSECJ.jcl`)."
+                  "**Creates every account that can sign on**: five administrators `ADMIN001`–`ADMIN005` and five ordinary users `USER0001`–`USER0005`, sharing one password (`app/jcl/DUSRSECJ.jcl`)."
                 ],
                 [
                   "If it fails",
@@ -206,8 +210,12 @@
                   "_group": "JOB-DEFGDGB — define the generation data groups the rest of the cycle writes into"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 6 data sets written or updated."
+                ],
+                [
                   "Step",
-                  "`STEP05` `EXEC PGM=IDCAMS` issues six `DEFINE GENERATIONDATAGROUP` statements, one per base, with the limits in evidence `EV-04-002` (`app/jcl/DEFGDGB.jcl`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` issues six `DEFINE GENERATIONDATAGROUP` statements, one per base, with the limits (evidence `EV-04-002`; `app/jcl/DEFGDGB.jcl`)."
                 ],
                 [
                   "Data sets read",
@@ -240,6 +248,10 @@
                 {
                   "_group": "JOB-TRANIDX — define and build the alternate index on the transaction master"
                 },
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 2 written or updated."
+                ],
                 [
                   "Step",
                   "`STEP20` defines `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` as a non-unique-key upgrading alternate index over the master (evidence `EV-04-003`; `app/jcl/TRANIDX.jcl`)."
@@ -295,7 +307,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "Nine jobs rebuild the account, card, customer and cross-reference masters and five reference files, and **every one is a refresh that deletes the cluster it then loads.** Three also take the CICS files from the region themselves, duplicating the close and open jobs around them."
+              "text": "Nine jobs rebuild the account, card, customer and cross-reference masters, create the empty transaction master and load four reference files, and **every one is a refresh that deletes the cluster it then loads.** Three also take the CICS files from the region themselves, duplicating the close and open jobs around them."
             },
             {
               "type": "diagram",
@@ -313,12 +325,16 @@
                   "_group": "JOB-ACCTFILE — rebuild the account master"
                 },
                 [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster and tolerates its absence with a condition-code reset (`app/jcl/ACCTFILE.jcl`)."
                 ],
                 [
                   "Step 2",
-                  "`STEP10` defines the cluster again; its cylinders, volume, key, record size and share options are in evidence `EV-04-004` (`app/jcl/ACCTFILE.jcl`)."
+                  "`STEP10` defines the cluster again; its cylinders, volume, key, record size and share options (evidence `EV-04-004`; `app/jcl/ACCTFILE.jcl`)."
                 ],
                 [
                   "Step 3",
@@ -334,7 +350,7 @@
                 ],
                 [
                   "What it does",
-                  "**Replaces the account master with the 300-byte records in the input file**, restoring balances, cycle totals and the account group interest calculation reads (`app/data/ASCII/acctdata.txt`)."
+                  "**Replaces the account master with the 300-byte input records**, restoring balances, credit limits, cycle totals and the account group interest calculation reads (`app/data/ASCII/acctdata.txt`)."
                 ],
                 [
                   "If it fails",
@@ -356,6 +372,10 @@
                   "_group": "JOB-CARDFILE — rebuild the card master and its account-id alternate index"
                 },
                 [
+                  "Steps and data sets",
+                  "8 steps, 2 data sets read and 3 written or updated."
+                ],
+                [
                   "Step",
                   "`CLCIFIL` `EXEC PGM=SDSF` closes the card data and card index files to region `CICSAWSA` through `CEMT` (`app/jcl/CARDFILE.jcl`)."
                 ],
@@ -365,7 +385,7 @@
                 ],
                 [
                   "Step 3",
-                  "`STEP10` defines the cluster; its key and record size are in evidence `EV-04-005` (`app/jcl/CARDFILE.jcl`)."
+                  "`STEP10` defines the cluster; its key and record size (evidence `EV-04-005`; `app/jcl/CARDFILE.jcl`)."
                 ],
                 [
                   "Step 4",
@@ -381,7 +401,7 @@
                 ],
                 [
                   "Data sets read",
-                  "`FIL-AWS.M2.CARDDEMO.CARDDATA.PS`."
+                  "`FIL-AWS.M2.CARDDEMO.CARDDATA.PS`, and `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, read whole by the index build."
                 ],
                 [
                   "Data sets written or updated",
@@ -410,6 +430,10 @@
                 {
                   "_group": "JOB-CUSTFILE — rebuild the customer master"
                 },
+                [
+                  "Steps and data sets",
+                  "5 steps, 1 data set read and 1 written or updated."
+                ],
                 [
                   "Step",
                   "`CLCIFIL` closes the customer file to CICS, then `STEP05`, `STEP10` and `STEP15` delete, define and load the cluster, and `OPCIFIL` reopens it (evidence `EV-04-006`; `app/jcl/CUSTFILE.jcl`)."
@@ -446,12 +470,16 @@
                   "_group": "JOB-XREFFILE — rebuild the card-to-account cross reference and its account-id index"
                 },
                 [
+                  "Steps and data sets",
+                  "6 steps, 2 data sets read and 3 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05` to `STEP30` delete the cluster, define and load it, then define and build its alternate index and path (evidence `EV-04-007`; `app/jcl/XREFFILE.jcl`)."
                 ],
                 [
                   "Data sets read",
-                  "`FIL-AWS.M2.CARDDEMO.CARDXREF.PS`."
+                  "`FIL-AWS.M2.CARDDEMO.CARDXREF.PS`, and `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, read whole by the index build."
                 ],
                 [
                   "Data sets written or updated",
@@ -481,12 +509,16 @@
                   "_group": "JOB-TRANFILE — create the transaction master from the initialisation record, then index it"
                 },
                 [
+                  "Steps and data sets",
+                  "8 steps, 2 data sets read and 3 written or updated."
+                ],
+                [
                   "Step",
-                  "`CLCIFIL` closes two files to CICS; the member then rebuilds the cluster and its alternate index, and `OPCIFIL` reopens them (evidence `EV-04-008`; `app/jcl/TRANFILE.jcl`)."
+                  "`CLCIFIL` closes `TRANSACT` and `CXACAIX` to CICS; the member then rebuilds the cluster and its alternate index, and `OPCIFIL` reopens them (evidence `EV-04-008`; `app/jcl/TRANFILE.jcl`)."
                 ],
                 [
                   "Data sets read",
-                  "`FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`, one initialisation record (`README.md`)."
+                  "`FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`, one initialisation record, and `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, read whole by the index build (`README.md`, `app/jcl/TRANFILE.jcl`)."
                 ],
                 [
                   "Data sets written or updated",
@@ -515,6 +547,10 @@
                 {
                   "_group": "JOB-DISCGRP — rebuild the disclosure-group file"
                 },
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
                 [
                   "Step",
                   "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-009`; `app/jcl/DISCGRP.jcl`)."
@@ -551,6 +587,10 @@
                   "_group": "JOB-TCATBALF — rebuild the transaction-category balance file"
                 },
                 [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-010`; `app/jcl/TCATBALF.jcl`)."
                 ],
@@ -586,6 +626,10 @@
                   "_group": "JOB-TRANCATG — rebuild the transaction-category reference file"
                 },
                 [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-011`; `app/jcl/TRANCATG.jcl`)."
                 ],
@@ -620,6 +664,10 @@
                 {
                   "_group": "JOB-TRANTYPE — rebuild the transaction-type reference file"
                 },
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
                 [
                   "Step",
                   "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-012`; `app/jcl/TRANTYPE.jcl`)."
@@ -685,6 +733,10 @@
                   "_group": "JOB-POSTTRAN — post the day's transactions"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 5 data sets read and 4 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP15` `EXEC PGM=CBTRN02C`, the only step, with `STEPLIB` at the application load library (`app/jcl/POSTTRAN.jcl`)."
                 ],
@@ -694,7 +746,7 @@
                 ],
                 [
                   "Data sets written or updated",
-                  "The reject generation `AWS.M2.CARDDEMO.DALYREJS(+1)` (record format in evidence `EV-04-013`), and the three clusters it read, written back in update mode (`app/jcl/POSTTRAN.jcl`)."
+                  "The reject generation `AWS.M2.CARDDEMO.DALYREJS(+1)` and the three clusters it read, written back in update mode (evidence `EV-04-013`; `app/jcl/POSTTRAN.jcl`)."
                 ],
                 [
                   "What it does",
@@ -753,7 +805,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]] for every fact above; the purpose comes from the paragraph structure and the reject reason texts, since the member carries no header comment."
+                  "[[ev|Observed]] for every fact above; [[ev|Inferred]] for the purpose."
                 ],
                 [
                   "Disposition",
@@ -764,8 +816,8 @@
             {
               "type": "note",
               "paras": [
-                "**Rejects are recorded, not resolved.** No batch member reads the reject generation back, so a rejected transaction is visible to nobody after the job ends unless an operator looks for it (`app/jcl/POSTTRAN.jcl`).",
-                "**The posting key is the transaction id from the daily file**, not a value the program generates, so two transactions sharing an id overwrite each other in the master (`app/cbl/CBTRN02C.cbl`)."
+                "**Rejects are recorded, not resolved.** No batch member reads the reject generation back, so a rejected transaction stays invisible unless an operator inspects the generation (`app/jcl/POSTTRAN.jcl`). The posting work is disposed `[[disp|Refactor]]` in `WAVE-B4`, whose pattern and back-out are in [[ref|8|transition_strategy|document 8]], and the rework must carry the reject trail into the target.",
+                "**The posting key is the transaction id from the daily file**, not a value the program generates, so two transactions sharing an id overwrite each other (`app/cbl/CBTRN02C.cbl`). In `WAVE-B4` the balance moves behind an account service, whose pattern and back-out are in [[ref|8|transition_strategy|document 8]], so the key has to be settled first."
               ]
             }
           ]
@@ -793,12 +845,16 @@
                   "_group": "JOB-INTCALC — accrue interest and fees for every account"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 4 data sets read and 2 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP15` `EXEC PGM=CBACT04C,PARM='2022071800'`, the only step, with `STEPLIB` at the application load library (`app/jcl/INTCALC.jcl`)."
                 ],
                 [
                   "Data sets read",
-                  "`TCATBALF`, `XREFFILE`, `ACCTFILE` and `DISCGRP`, four files with the assignment names in evidence `EV-04-016` (`app/jcl/INTCALC.jcl`)."
+                  "`TCATBALF`, `XREFFILE`, `ACCTFILE` and `DISCGRP`, four files with the assignment names (evidence `EV-04-016`; `app/jcl/INTCALC.jcl`)."
                 ],
                 [
                   "Data sets written or updated",
@@ -810,7 +866,7 @@
                 ],
                 [
                   "What it does",
-                  "**Charges interest monthly and posts it as a transaction**: it resolves each category balance's rate and adds the total to the account (`app/cbl/CBACT04C.cbl`)."
+                  "**Charges interest monthly and posts it as a transaction**: the balance times its rate over 1200, added to the account (evidence `EV-04-037`)."
                 ],
                 [
                   "If it fails",
@@ -845,7 +901,7 @@
                 ],
                 [
                   "Outputs",
-                  "One system transaction per category balance with a non-zero rate, and the rewritten account with the interest added and the cycle counters zeroed (`app/cbl/CBACT04C.cbl`)."
+                  "One system transaction per category balance with a non-zero rate, of type `01`, category `05`, source `System`, and the rewritten account (evidence `EV-04-037`)."
                 ],
                 [
                   "Files accessed",
@@ -865,7 +921,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]] for every fact above; the purpose is [[ev|Inferred]] from the paragraph names and the transaction it builds, since the member has no header comment."
+                  "[[ev|Observed]] for every fact above; [[ev|Inferred]] for the purpose."
                 ],
                 [
                   "Disposition",
@@ -876,8 +932,8 @@
             {
               "type": "note",
               "paras": [
-                "**The interest transaction is dated from a literal, not from the clock.** The `PARM` on the `EXEC` statement is copied into the transaction id and the description, while the origin and processed timestamps come from the system clock (`app/jcl/INTCALC.jcl`).",
-                "**Rates are looked up twice from the same file.** A missing key falls back to the default group, and a zero rate skips the account, so an account whose group is absent from the disclosure file earns nothing (`app/cbl/CBACT04C.cbl`)."
+                "**The interest transaction is dated from a literal, not from the clock.** The `PARM` on the `EXEC` statement builds the transaction id, the description carries a fixed prefix and the account id, and the timestamps come from the system clock (`app/jcl/INTCALC.jcl`). The job is disposed `[[disp|Refactor]]` in `WAVE-B4`, and the literal must become an input there ([[ref|8|transition_strategy|document 8]]).",
+                "**Rates are looked up twice from the same file.** A missing key falls back to the default group and a zero rate skips the account, so no interest is posted where the rate is zero (`app/cbl/CBACT04C.cbl`). The rework in `WAVE-B4` must keep that fallback, and its pattern and back-out are in [[ref|8|transition_strategy|document 8]]."
               ]
             }
           ]
@@ -905,6 +961,10 @@
                   "_group": "JOB-CREASTMT — build the customer statement"
                 },
                 [
+                  "Steps and data sets",
+                  "5 steps, 6 data sets read and 4 written or updated."
+                ],
+                [
                   "Step",
                   "`DELDEF01` `EXEC PGM=IDCAMS` deletes the intermediate sequential file and cluster, resets the condition code, then defines the cluster (evidence `EV-04-018`; `app/jcl/CREASTMT.JCL`)."
                 ],
@@ -926,7 +986,7 @@
                 ],
                 [
                   "Data sets read",
-                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`."
+                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`, plus the intermediate `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ` the sort writes and the cluster it is copied into."
                 ],
                 [
                   "Data sets written or updated",
@@ -955,6 +1015,10 @@
                 {
                   "_group": "JOB-TRANREPT — transaction detail report for a date window"
                 },
+                [
+                  "Steps and data sets",
+                  "3 steps, 7 data sets read and 3 written or updated."
+                ],
                 [
                   "Step",
                   "`STEP05R` `EXEC PROC=REPROC` unloads the transaction master into the backup generation at `LRECL=350` (evidence `EV-04-019`; `app/jcl/TRANREPT.jcl`)."
@@ -1028,11 +1092,11 @@
                 ],
                 [
                   "Error paths",
-                  "**Two conditions**: a bad return code from the called module abends at any of thirteen calls, and no statement write is detectable (evidence `EV-04-020`; `app/cbl/CBSTM03A.CBL`)."
+                  "**Three conditions**: a bad module return code abends, a `'04'` open of `TRNXFILE` passes as success, and a failed write is invisible (evidence `EV-04-020`; `app/cbl/CBSTM03A.CBL`)."
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]] from the program; [[ev|Inferred]] for the purpose, taken from the statement and HTML line names it writes since the member has no header comment."
+                  "[[ev|Observed]] for every fact above; [[ev|Inferred]] for the purpose."
                 ],
                 [
                   "Disposition",
@@ -1086,7 +1150,7 @@
                 },
                 [
                   "Kind",
-                  "Batch COBOL, compiled by the sample batch procedure and reading two reference files at random (`app/cbl/CBTRN03C.cbl`)."
+                  "Batch COBOL, compiled by the sample batch procedure and reading three reference files at random (`app/cbl/CBTRN03C.cbl`)."
                 ],
                 [
                   "Purpose",
@@ -1118,7 +1182,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]] from the program; the purpose is [[ev|Inferred]] from the report paragraphs and the date filter, the member having no header comment."
+                  "[[ev|Observed]] for every fact above; [[ev|Inferred]] for the purpose."
                 ],
                 [
                   "Disposition",
@@ -1129,8 +1193,8 @@
             {
               "type": "note",
               "paras": [
-                "**Two JCL sources call the report and only one writes it the same way**, though both run the same sort and report program; the batch member hard-codes the window, while the online job overrides it from the typed dates (`app/jcl/TRANREPT.jcl`).",
-                "**The procedure the online job invokes is ambiguous.** `TRANREPT` names a procedure member whose own `PROC` statement says `REPROC`, and the library that serves it decides whether the online path runs the report or an `IDCAMS` copy (`app/proc/TRANREPT.prc`)."
+                "**Two JCL sources call the report and only one writes it the same way**, though both run the same sort and report program; the batch member hard-codes the window, while the online job overrides it from the typed dates (`app/jcl/TRANREPT.jcl`). `WAVE-B2` settles which of the three date-window sources governs the report before either output is compared ([[ref|7|per_wave_profile|document 7]]; `OG-36`).",
+                "**The procedure the online job invokes is ambiguous.** `TRANREPT` names a procedure member whose own `PROC` statement says `REPROC`, and the library that serves it decides whether the online path runs the report or an `IDCAMS` copy (`app/proc/TRANREPT.prc`). The report is the `WAVE-B2` comparison baseline, so the resolution comes first, as [[ref|8|transition_strategy|document 8]] sets it out."
               ]
             }
           ]
@@ -1140,7 +1204,7 @@
           "blocks": [
             {
               "type": "p",
-              "text": "This stream is the boundary between the online application and the batch cycle. `JOB-CLOSEFIL` takes five files from the region, `JOB-TRANBKP` backs up the transaction master and empties it, `JOB-COMBTRAN` merges the backup with the system transactions, and `JOB-OPENFIL` hands the files back. **Neither the close nor the open checks its result.**"
+              "text": "**Neither the close nor the open checks its result.** The window is where the batch cycle takes the online application's files: it takes the five files from the region, backs up and empties the transaction master, merges the day's own transactions with the system ones, and hands them back (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`). `WAVE-B0` replaces them with an availability contract ([[ref|8|bridges_and_coexistence|document 8]])."
             },
             {
               "type": "diagram",
@@ -1157,6 +1221,10 @@
                 {
                   "_group": "JOB-CLOSEFIL — close the five VSAM files to CICS"
                 },
+                [
+                  "Steps and data sets",
+                  "1 step, no data sets read or written."
+                ],
                 [
                   "Step",
                   "`CLCIFIL` `EXEC PGM=SDSF` takes the five VSAM files from the CICS region with inline close commands (evidence `EV-04-023`; `app/jcl/CLOSEFIL.jcl`)."
@@ -1193,6 +1261,10 @@
                   "_group": "JOB-TRANBKP — unload the transaction master, then clear it"
                 },
                 [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 2 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05R` `EXEC PROC=REPROC` copies the transaction master to the backup generation at `LRECL=350` (evidence `EV-04-024`; `app/jcl/TRANBKP.jcl`)."
                 ],
@@ -1202,7 +1274,7 @@
                 ],
                 [
                   "Step 3",
-                  "`STEP10` `EXEC PGM=IDCAMS,COND=(4,LT)` defines the cluster again, empty, with its key and record size in evidence `EV-04-024` (`app/jcl/TRANBKP.jcl`)."
+                  "`STEP10` `EXEC PGM=IDCAMS,COND=(4,LT)` defines the cluster again, empty, with its key and record size (evidence `EV-04-024`; `app/jcl/TRANBKP.jcl`)."
                 ],
                 [
                   "Data sets read",
@@ -1236,6 +1308,10 @@
                   "_group": "JOB-COMBTRAN — merge the system transactions with the day's own"
                 },
                 [
+                  "Steps and data sets",
+                  "2 steps, 3 data sets read and 2 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05R` `EXEC PGM=SORT` merges the backup and system generations, sorts on the transaction id, and writes the combined generation (evidence `EV-04-025`; `app/jcl/COMBTRAN.jcl`)."
                 ],
@@ -1245,7 +1321,7 @@
                 ],
                 [
                   "Data sets read",
-                  "`FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` generation `(0)` and `FIL-AWS.M2.CARDDEMO.SYSTRAN` generation `(0)`."
+                  "`FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` generation `(0)`, `FIL-AWS.M2.CARDDEMO.SYSTRAN` generation `(0)`, and the combined generation `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED` generation `(+1)` the reload reads back."
                 ],
                 [
                   "Data sets written or updated",
@@ -1265,7 +1341,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]]. [[ev|Needs SME]] on one dependency: `SYSTRAN(0)` is written only by `JOB-INTCALC`, so a missing interest run leaves the merge producing the backup alone."
+                  "[[ev|Observed]] for every fact above; [[ev|Inferred]] on one dependency: this step reads a `SYSTRAN` generation that `JOB-INTCALC` alone writes."
                 ],
                 [
                   "Disposition",
@@ -1274,6 +1350,10 @@
                 {
                   "_group": "JOB-OPENFIL — give the five VSAM files back to CICS"
                 },
+                [
+                  "Steps and data sets",
+                  "1 step, no data sets read or written."
+                ],
                 [
                   "Step",
                   "`OPCIFIL` `EXEC PGM=SDSF` issues a `CEMT SET FIL` open command for each of the five files (evidence `EV-04-026`; `app/jcl/OPENFIL.jcl`)."
@@ -1340,6 +1420,10 @@
                   "_group": "JOB-READACCT — print every account record"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
                   "Step",
                   "`STEP05` `EXEC PGM=CBACT01C` with `STEPLIB` at the application load library and one input allocation (`app/jcl/READACCT.jcl`)."
                 ],
@@ -1365,7 +1449,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]] for every fact and every line reference (`app/cbl/CBACT01C.cbl`)."
+                  "[[ev|Observed]] for every fact (`app/jcl/READACCT.jcl`)."
                 ],
                 [
                   "Disposition",
@@ -1374,6 +1458,10 @@
                 {
                   "_group": "JOB-READCARD — print every card record"
                 },
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
                 [
                   "Step",
                   "`STEP05` `EXEC PGM=CBACT02C` with `CARDFILE` allocated `DISP=SHR` (`app/jcl/READCARD.jcl`)."
@@ -1410,6 +1498,10 @@
                   "_group": "JOB-READCUST — print every customer record"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
                   "Step",
                   "`STEP05` `EXEC PGM=CBCUS01C` with `CUSTFILE` allocated `DISP=SHR` (`app/jcl/READCUST.jcl`)."
                 ],
@@ -1445,6 +1537,10 @@
                   "_group": "JOB-READXREF — print every card-to-account cross-reference record"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
                   "Step",
                   "`STEP05` `EXEC PGM=CBACT03C` with `XREFFILE` allocated `DISP=SHR` (`app/jcl/READXREF.jcl`)."
                 ],
@@ -1479,6 +1575,10 @@
                 {
                   "_group": "JOB-PRTCATBL — print the transaction-category balances"
                 },
+                [
+                  "Steps and data sets",
+                  "3 steps, 2 data sets read and 2 written or updated."
+                ],
                 [
                   "Step",
                   "`DELDEF` `EXEC PGM=IEFBR14` deletes the previous category-balance report file (`app/jcl/PRTCATBL.jcl`)."
@@ -1523,12 +1623,16 @@
                   "_group": "JOB-DEFCUST — define a customer cluster outside the application's qualifier"
                 },
                 [
+                  "Steps and data sets",
+                  "2 steps, 1 data set written or updated."
+                ],
+                [
                   "Step",
                   "`STEP05` `EXEC PGM=IDCAMS` deletes `AWS.CCDA.CUSTDATA.CLUSTER`, a name it never defines (`app/jcl/DEFCUST.jcl`)."
                 ],
                 [
                   "Step 2",
-                  "A second step **also labelled `STEP05`** defines `AWS.CUSTDATA.CLUSTER` with its key, record size and share options in evidence `EV-04-032` (`app/jcl/DEFCUST.jcl`)."
+                  "A second step **also labelled `STEP05`** defines `AWS.CUSTDATA.CLUSTER` with its key, record size and share options (evidence `EV-04-032`; `app/jcl/DEFCUST.jcl`)."
                 ],
                 [
                   "Data sets read",
@@ -1552,7 +1656,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]]; the two names and the two `STEP05` labels are read directly from the member (`OG-18`)."
+                  "[[ev|Observed]]; the two step labels are the same and the two cluster names are not (`OG-18`)."
                 ],
                 [
                   "Disposition",
@@ -1562,8 +1666,12 @@
                   "_group": "JOB-DALYREJS — define the reject generation data group"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 1 data set written or updated."
+                ],
+                [
                   "Step",
-                  "`STEP05` `EXEC PGM=IDCAMS` issues one `DEFINE GENERATIONDATAGROUP` for the reject base, with the limit and roll-off in evidence `EV-04-033` (`app/jcl/DALYREJS.jcl`)."
+                  "`STEP05` `EXEC PGM=IDCAMS` issues one `DEFINE GENERATIONDATAGROUP` for the reject base, with the limit and roll-off (evidence `EV-04-033`; `app/jcl/DALYREJS.jcl`)."
                 ],
                 [
                   "Data sets read",
@@ -1596,6 +1704,10 @@
                 {
                   "_group": "JOB-REPTFILE — define the report generation data group a second time"
                 },
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set written or updated."
+                ],
                 [
                   "Step",
                   "`STEP05` `EXEC PGM=IDCAMS` defines the report base at twice the generation limit and with the opposite roll-off (evidence `EV-04-034`; `app/jcl/REPTFILE.jcl`)."
@@ -1632,6 +1744,10 @@
                   "_group": "JOB-CBADMCDJ — upload a CICS resource definition to the CSD"
                 },
                 [
+                  "Steps and data sets",
+                  "1 step, 2 data sets read and 1 written or updated."
+                ],
+                [
                   "Step",
                   "`STEP1` `EXEC PGM=DFHCSDUP,REGION=0M` with `STEPLIB` at the CICS load library, a system CSD, and `SYSIN` inline with JCL-only symbol substitution (evidence `EV-04-035`; `app/jcl/CBADMCDJ.jcl`)."
                 ],
@@ -1641,7 +1757,7 @@
                 ],
                 [
                   "Data sets written or updated",
-                  "The CSD: one group holding a library, twenty mapset and nineteen program definitions covering fifteen each, and five transactions (`app/jcl/CBADMCDJ.jcl`)."
+                  "The CSD: one group holding `LIBRARY(COM2DOLL)`, twenty mapset and nineteen program definitions covering fifteen each, and five transactions (`app/jcl/CBADMCDJ.jcl`)."
                 ],
                 [
                   "What it does",
@@ -1700,7 +1816,7 @@
                 ],
                 [
                   "Evidence",
-                  "[[ev|Observed]] for every fact, including the line references (`app/cbl/CBACT01C.cbl`)."
+                  "[[ev|Observed]] for every fact (`app/cbl/CBACT01C.cbl`)."
                 ],
                 [
                   "Disposition",
@@ -1883,7 +1999,7 @@
             {
               "type": "note",
               "paras": [
-                "**Three of the nine are load-bearing and must move first.** `JOB-DALYREJS` defines a base posting writes to, `JOB-PRTCATBL` is the only report of the category balances, and the four reader jobs are the only way to see a master file's raw records (`README.md`).",
+                "**Three of the nine are load-bearing.** `JOB-DALYREJS` defines a base posting writes to, `JOB-PRTCATBL` is the only report of the category balances, and the four reader jobs are the only way to see a master file's raw records (`README.md`). The reject base becomes an explicit prerequisite of posting, and the four readers are retirement candidates in `WAVE-B2` ([[ref|7|per_wave_profile|document 7]]).",
                 "**Two members define an object another member also defines, with different attributes**: the report base at two different limits, and a customer cluster outside the application qualifier; both retire only if a run history says they are unused, and no run history exists (`OG-18`, `OG-20`)."
               ]
             }

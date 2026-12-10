@@ -22,7 +22,7 @@
         },
         {
           "value": "4",
-          "label": "writers of the account master, spread over `CLU-01`, `CLU-03` and `CLU-04`",
+          "label": "writers of the account master, spread over `CLU-01`, `CLU-03` and `CLU-04` (evidence `EV-07-001`)",
           "tone": "hi"
         },
         {
@@ -45,8 +45,8 @@
         }
       ],
       "list": [
-        "**Every unit has exactly one home** — 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps, summing to the whole estate.",
-        "**Low cohesion is mostly navigation, not data.** Navigation carries 23 of the 95 crossing links and no business data, so `SEAM-08` can be wrapped at any point.",
+        "**Every unit has exactly one home** — 39 stores, 29 jobs, 28 programs, 18 transactions and 17 maps summing to the whole estate, so each is planned in one wave.",
+        "**Low cohesion is mostly navigation, not data.** Navigation carries all 23 of `SEAM-08`'s crossing links and no business data, so that seam can be wrapped at any point.",
         "**The money-movement seam constrains the plan.** Four programs write the account record from three clusters, so those clusters move together and last (evidence `EV-07-001`).",
         "**Two clusters exist only to move other clusters' data.** Neither holds a program, and both are prerequisites of every later wave.",
         "**One transaction cannot be assessed.** `TXN-CDV1` names a program with no source, so its placement rests on its name alone (`OG-31`, `OG-32`)."
@@ -61,7 +61,7 @@
         {
           "id": "`CLU-01`",
           "cluster": "Account and customer maintenance and inquiry",
-          "business_capability": "Maintains accounts, balances, credit limits and customer contacts. Two stores, the account master among them; moves last with the balance writers (`SEAM-01`).",
+          "business_capability": "Maintains accounts, balances, credit limits and customer contacts. Two stores, two maps; moves last with the balance writers in `SEAM-01` (evidence `EV-07-009`).",
           "programs": "2",
           "lines_of_code": "5,177",
           "average_complexity": "361.5",
@@ -72,7 +72,7 @@
         {
           "id": "`CLU-02`",
           "cluster": "Card maintenance and inquiry",
-          "business_capability": "Lists, views and amends the cards a customer holds: number, account link, CVV and expiry. Four stores; moves before the balance clusters, removing PCI scope.",
+          "business_capability": "Lists, views and amends the cards a customer holds. Four stores, three maps; moves before the balance clusters and removes PCI scope (evidence `EV-07-010`).",
           "programs": "3",
           "lines_of_code": "3,906",
           "average_complexity": "213.3",
@@ -83,7 +83,7 @@
         {
           "id": "`CLU-03`",
           "cluster": "Transaction capture, bill payment and daily posting",
-          "business_capability": "Captures transactions, takes bill payments and posts the day's card activity to the account and category balances. Four stores; inseparable from `CLU-01` and `CLU-04`.",
+          "business_capability": "Captures transactions, takes bill payments and posts activity to the account and category balances. Four stores, four maps; inseparable from `CLU-01` and `CLU-04` (evidence `EV-07-011`).",
           "programs": "5",
           "lines_of_code": "3,115",
           "average_complexity": "131.2",
@@ -94,7 +94,7 @@
         {
           "id": "`CLU-04`",
           "cluster": "Interest accrual, category balances and customer statements",
-          "business_capability": "Accrues interest and fees each month on the category balances and produces customer statements in text and HTML. Seven stores; inseparable from `CLU-01` and `CLU-03`.",
+          "business_capability": "Accrues interest and fees monthly on category balances and produces customer statements. Seven stores, no maps; inseparable from `CLU-01` and `CLU-03` (evidence `EV-07-012`).",
           "programs": "3",
           "lines_of_code": "1,806",
           "average_complexity": "99.0",
@@ -105,7 +105,7 @@
         {
           "id": "`CLU-05`",
           "cluster": "Sign-on, navigation and user administration",
-          "business_capability": "Signs users on, routes them by user type, and lets an administrator maintain the security records. Three stores; the gate every online cluster passes (`SEAM-08`).",
+          "business_capability": "Signs users on, routes them by type and maintains security records. Three stores, seven maps; the navigation gate of `SEAM-08` (evidence `EV-07-013`).",
           "programs": "7",
           "lines_of_code": "2,577",
           "average_complexity": "70.4",
@@ -119,7 +119,7 @@
         {
           "id": "`CLU-06`",
           "cluster": "Transaction master backup, merge and the batch window",
-          "business_capability": "Takes the transaction master from CICS before each cycle, merges the day's and interest transactions and returns it empty. Every later wave depends on it.",
+          "business_capability": "Takes the master off CICS, merges day and interest transactions and empties it. Two stores, no maps; later waves depend on it (evidence `EV-07-014`).",
           "programs": "0",
           "lines_of_code": "0",
           "average_complexity": "n/a",
@@ -130,7 +130,7 @@
         {
           "id": "`CLU-07`",
           "cluster": "Reference data, VSAM setup and master-file loads",
-          "business_capability": "Defines the VSAM clusters, indexes and generation data groups and rebuilds every master and reference file from fixed-width extracts. Every later wave loads through it.",
+          "business_capability": "Defines the VSAM structures and rebuilds all master and reference files from extracts. Thirteen stores, no maps; later waves load through it (evidence `EV-07-015`).",
           "programs": "0",
           "lines_of_code": "0",
           "average_complexity": "n/a",
@@ -144,7 +144,7 @@
         {
           "id": "`CLU-08`",
           "cluster": "Reporting, ad hoc file reads and printed output",
-          "business_capability": "Prints the transaction and category balance reports and the raw master listings, and verifies a day's transactions against every master. It produces cutover evidence.",
+          "business_capability": "Prints the transaction and balance reports and the master listings. Four stores, one map; the reports are the cutover comparison for later waves (evidence `EV-07-016`).",
           "programs": "7",
           "lines_of_code": "2,516",
           "average_complexity": "72.1",
@@ -155,7 +155,7 @@
         {
           "id": "`CLU-09`",
           "cluster": "Shared date service and the copybook library",
-          "business_capability": "Validates a date for every screen that takes one and supplies the layouts, commarea and message texts other clusters compile against. Dissolves into target definitions.",
+          "business_capability": "Validates a screen's date and supplies the layouts, commarea and message texts other clusters compile against. Forty-five copybooks; dissolves into target definitions (evidence `EV-07-017`).",
           "programs": "1",
           "lines_of_code": "157",
           "average_complexity": "13.0",
@@ -419,7 +419,7 @@
           "seam": "`SEAM-09`",
           "between": "`CLU-09` and `CLU-03`, `CLU-08`",
           "strength": "2",
-          "what_binds_them": "The date routine serves date validation for the whole estate, and the copybook layer is compile-time only (evidence `EV-07-008`).",
+          "what_binds_them": "The date routine validates dates across the estate; the cluster's 33 copybooks are compile-time only, and `strength` counts two of three reaches (evidence `EV-07-008`).",
           "what_must_be_broken_or_wrapped": "Reimplement the routine once in the target and carry the severity and message-number contract its callers test.",
           "difficulty": "Low"
         }
@@ -505,7 +505,7 @@
           "prerequisites": "Settle which of three date-window sources governs the report (`OG-36`), and how the filter's date parameters are maintained.",
           "interim_bridges": "None for reading, but a report request still writes JCL to the `JOBS` queue until `IFC-25` is replaced.",
           "interfaces_affected": "`IFC-13`, `IFC-17`, `IFC-18`, `IFC-20`, `IFC-21`, `IFC-25` and `IFC-27` to `IFC-30`.",
-          "key_risks": "A verification program nothing runs guards six masters, and a report layout of presentation pictures is not the record layout (`OG-25`).",
+          "key_risks": "A verification program nothing runs guards six masters (`OG-25`), so retiring it ends the only cross-master check; the report layout carries presentation pictures (`app/cpy/CVTRA07Y.cpy`).",
           "open_gaps": [
             "CLU-08"
           ]

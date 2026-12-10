@@ -37,20 +37,20 @@
         "**The sign-on screen decides which menu a user gets**: `A` in the security record opens user administration, anything else the main menu, so it carries the whole authorization model (`app/cbl/COSGN00C.cbl`).",
         "**Functions are numbered menu options bound to programs in copybooks**, ten and four respectively, so a new function is a copybook change rather than a system definition change (`app/cpy/COMEN02Y.cpy`, `app/cpy/COADM02Y.cpy`).",
         "**The main menu's role check cannot fire**: it refuses administrator-only options to a type `U` user, but every option is marked `U`, so the guard never runs (`app/cbl/COMEN01C.cbl`).",
-        "**One transaction is invisible to the inventory**: `TXN-CDV1` is installed and bound to a program with no source member, while the inventory lists seventeen, not eighteen (`OG-31`, `OG-32`) (`app/csd/CARDDEMO.CSD`, `README.md`).",
+        "**One transaction is invisible to the inventory**: `TXN-CDV1` is installed with no source member, so a plan built on the seventeen leaves one entry point unassessed (`OG-31`, `OG-32`) (`app/csd/CARDDEMO.CSD`, `README.md`).",
         "**`CC00` is claimed twice in the system definition**: two programs carry it while the transaction binds it to the sign-on program, so the program attribute is dead metadata (`OG-30`, `app/csd/CARDDEMO.CSD`).",
         "**A display-only screen takes an update lock on history**: the transaction view reads the master for update and never rewrites it, so a query holds a record lock (`app/cbl/COTRN01C.cbl`).",
         "**Nothing about volume or timing is measured**: no user count, response time, rate or screen usage exists, so each is a gap (`OG-38`) and sizing needs measurement."
       ]
     },
     "workflows": {
-      "text": "**Eighteen items follow, one per transaction**, in the order a user meets them: sign-on, the two menus, the account, card, transaction, report and payment screens, then user administration, with `TXN-CDV1` last. Each item runs from what the screen is for to the files it touches, and the dispositions are document 8's ([[ref|8|transition_strategy|document 8]]).",
-      "navigation_and_scenarios_text": "A session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with their own screen. The security record's type chooses the menu, each option transfers with the session carried forward, and `PF3` returns a user to the screen they came from (`app/cbl/COMEN01C.cbl`, `app/cbl/COADM01C.cbl`).",
+      "text": "**The seventeen documented transactions follow the path a back-office user walks**: sign-on first, then the menu the security record type opens, then the screens behind it. `TXN-CDV1` sits last because its program has no source member (`OG-32`). The disposition each one carries comes from the transition plan ([[ref|8|transition_strategy|document 8]]).",
+      "navigation_and_scenarios_text": "A session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with their own screen. The security record's type chooses the menu, each option transfers with the session carried forward, and `PF3` returns a user to the screen they came from (`app/cbl/COMEN01C.cbl`, `app/cbl/COADM01C.cbl`, evidence `EV-05-048`).",
       "navigation_and_scenarios_diagram": {
         "caption": "How a user reaches a CardDemo function: one sign-on, two menus, and a return path through the program the user came from",
         "source": "flowchart TD\n    SGN[\"transaction `TXN-CC00` sign on — `PGM-COSGN00C` — mapset `MAP-COSGN00`\"] -->|security record type A| ADM[\"transaction `TXN-CA00` administration menu — `PGM-COADM01C` — mapset `MAP-COADM01`\"]\n    SGN -->|security record type U| MEN[\"transaction `TXN-CM00` main menu — `PGM-COMEN01C` — mapset `MAP-COMEN01`\"]\n    MEN --> ACC[\"Accounts: `TXN-CAVW`, `TXN-CAUP`\"]\n    MEN --> CRD[\"Cards: `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`\"]\n    MEN --> TRN[\"Transactions: `TXN-CT00`, `TXN-CT01`, `TXN-CT02`\"]\n    MEN --> RPY[\"Reports and payment: `TXN-CR00`, `TXN-CB00`\"]\n    ADM --> USR[\"Users: `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`\"]\n    ACC --> BACK[\"PF3 returns to the program named in `CDEMO-FROM-PROGRAM`, defaulted to `PGM-COMEN01C`\"]\n    CRD --> BACK\n    TRN --> BACK\n    RPY --> BACK\n    USR --> ADMB[\"PF3 returns to `PGM-COADM01C`, whose PF3 returns to `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,ADM,MEN core\n    class ACC,CRD,TRN,RPY,USR good\n    class BACK,ADMB gray"
       },
-      "navigation_and_scenarios_text_2": "**Seven back-office tasks define the catalog**, each crossing at least two transactions and sharing state through the `COMMAREA`: a charge query runs list then view, a lost card list then update, a customer correction view then update, a payment is one transaction, a report leaves the online side, and user onboarding and removal run list, add and delete ([[ref|9||document 9]]).",
+      "navigation_and_scenarios_text_2": "**Seven back-office tasks define the catalog**: four run through two transactions and three through one, each sharing state through the `COMMAREA`. The scenario diagram names the transactions each one uses ([[ref|9||document 9]]).",
       "navigation_and_scenarios_diagram_2": {
         "caption": "The seven user scenarios the catalog is built around, and the transactions each one uses",
         "source": "flowchart LR\n    S1[\"Answer a query about a charge\"] --> S1A[\"transaction `TXN-CT00` list\"] --> S1B[\"transaction `TXN-CT01` one transaction\"]\n    S2[\"Block a lost or stolen card\"] --> S2A[\"transaction `TXN-CCLI` list\"] --> S2B[\"transaction `TXN-CCUP` status and expiry\"]\n    S3[\"Correct a customer's address\"] --> S3A[\"transaction `TXN-CAVW` look first\"] --> S3B[\"transaction `TXN-CAUP` change and save\"]\n    S4[\"Take a payment at the counter\"] --> S4A[\"transaction `TXN-CB00` pay the balance in full\"]\n    S5[\"Print transactions for a period\"] --> S5A[\"transaction `TXN-CR00` submits the report job\"]\n    S6[\"Onboard a new clerk\"] --> S6A[\"transaction `TXN-CU00` check the id is free\"] --> S6B[\"transaction `TXN-CU01` add the record\"]\n    S7[\"Remove a leaver\"] --> S7A[\"transaction `TXN-CU03` delete the record\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class S1,S2,S3,S4,S5,S6,S7 core\n    class S1A,S1B,S2A,S2B,S3A,S3B,S4A,S5A,S6A,S6B,S7A good"
@@ -73,7 +73,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "Either the screen again with a message in `ERRMSG`, or control transferred to the menu program the security record type selects (`app/cbl/COSGN00C.cbl`)."
+              "detail": "Either the screen again with a message in `ERRMSG`, or control transferred to the menu program the security record type selects (`app/cbl/COSGN00C.cbl`, evidence `EV-05-047`)."
             },
             {
               "element": "Files accessed",
@@ -120,7 +120,7 @@
             },
             {
               "element": "Evidence",
-              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 11 named fields (`app/bms/COSGN00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
+              "detail": "[[ev|Observed]] for the map, mapset, sending program and 11 named fields; [[ev|Inferred]] for the unnamed `DFHMDF` fields read as static text (`app/bms/COSGN00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
             }
           ],
           "diagram": {
@@ -217,7 +217,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "The four option lines, a message in `ERRMSG`, and a transfer to the chosen program; the five empty option slots are never displayed (`app/cbl/COADM01C.cbl`)."
+              "detail": "The four option lines, a message in `ERRMSG`, and a transfer to the chosen program; five declared option slots carry no data (`app/cbl/COADM01C.cbl`, `app/cpy/COADM02Y.cpy`)."
             },
             {
               "element": "Files accessed",
@@ -285,7 +285,7 @@
             },
             {
               "element": "Inputs",
-              "detail": "An account id in `ACCTSID`, or the account carried in `CDEMO-ACCT-ID`; it is validated as a non-zero 11-digit number before any read (`app/bms/COACTVW.bms`)."
+              "detail": "An account id in `ACCTSID`, or the account carried in `CDEMO-ACCT-ID`; it is validated as a non-zero 11-digit number before any read (`app/bms/COACTVW.bms`, `app/cbl/COACTVWC.cbl`)."
             },
             {
               "element": "Outputs",
@@ -361,7 +361,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "Both records on 54 named screen fields with a status line for each step, and the amended rows written back to both masters (`app/cbl/COACTUPC.cbl`)."
+              "detail": "Both records on 54 named screen fields with a status line per step, and the amended rows written back to both masters (`app/cbl/COACTUPC.cbl`, evidence `EV-05-005`)."
             },
             {
               "element": "Files accessed",
@@ -433,7 +433,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "Up to seven rows of account number, card number and card status, a page number, an information line and an error line in `ERRMSG` (`app/cbl/COCRDLIC.cbl`)."
+              "detail": "Up to seven rows of account, card and status, a page number, and information and error lines in `ERRMSG` (`app/cbl/COCRDLIC.cbl`, evidence `EV-05-006`)."
             },
             {
               "element": "Files accessed",
@@ -577,7 +577,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "The card on 17 named screen fields with a status line, and the amended record written back; the owning account is not editable here (`app/cbl/COCRDUPC.cbl`)."
+              "detail": "The card on 17 named screen fields with a status line, and the amended record written back; the owning account stays read-only (`app/cbl/COCRDUPC.cbl`, evidence `EV-05-008`)."
             },
             {
               "element": "Files accessed",
@@ -789,7 +789,7 @@
             },
             {
               "element": "Inputs",
-              "detail": "Account id (11 characters) and card number (16), then type, category, source, description, amount, both dates and the merchant details, plus a confirmation key (`app/bms/COTRN02.bms`)."
+              "detail": "Fourteen input fields on `COTRN2A`, the confirmation flag among them; `ENTER` validates and adds the transaction, `F5` copies the last transaction, `PF3` leaves (`app/bms/COTRN02.bms`, `app/cbl/COTRN02C.cbl`)."
             },
             {
               "element": "Outputs",
@@ -861,7 +861,7 @@
             },
             {
               "element": "Inputs",
-              "detail": "A report type (monthly, yearly or custom), the start and end dates, and a confirmation; `ENTER` submits, `PF3` returns to the menu (`app/bms/CORPT00.bms`)."
+              "detail": "One of the three report types, the start and end dates, and a confirmation; `ENTER` submits, `PF3` returns to the menu (`app/bms/CORPT00.bms`)."
             },
             {
               "element": "Outputs",
@@ -937,7 +937,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "The balance in `CURBAL`, an information line, a payment transaction of type `02` and category `2`, and the balance reduced, all in one task (`app/cbl/COBIL00C.cbl`)."
+              "detail": "The balance in `CURBAL`, an information line, and the new transaction record with the balance reduced, all in one task (`app/cbl/COBIL00C.cbl`, evidence `EV-05-046`)."
             },
             {
               "element": "Files accessed",
@@ -1077,7 +1077,7 @@
             },
             {
               "element": "Inputs",
-              "detail": "First name, last name, user id (8 characters, upper-cased), password (8 characters, non-display) and user type `A` or `U`, all required; `ENTER` writes (`app/bms/COUSR01.bms`)."
+              "detail": "The five input fields of map `COUSR1A` — the clerk's name, user id, password and user type — all required; `ENTER` writes (`app/bms/COUSR01.bms`)."
             },
             {
               "element": "Outputs",
@@ -1153,7 +1153,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "The record on 12 named screen fields with a prompt to save, and the amended record written back; paging keys travel in the `COMMAREA` (`app/cbl/COUSR02C.cbl`)."
+              "detail": "The record on 12 screen fields with a save prompt, and the amended record written back; paging keys travel in the `COMMAREA` (`app/cbl/COUSR02C.cbl`, evidence `EV-05-016`)."
             },
             {
               "element": "Files accessed",
@@ -1225,7 +1225,7 @@
             },
             {
               "element": "Outputs",
-              "detail": "The name and user type in read-only fields with a delete prompt, or an error line; on success the record is gone (`app/cbl/COUSR03C.cbl`)."
+              "detail": "The name and user type in read-only fields with a delete prompt, or an error line; on success the record is gone (`app/cbl/COUSR03C.cbl`, evidence `EV-05-017`)."
             },
             {
               "element": "Files accessed",
@@ -1305,7 +1305,7 @@
             },
             {
               "element": "Copybooks",
-              "detail": "**None can be attributed** (`OG-32`)."
+              "detail": "**None can be attributed** (`OG-32`, evidence `EV-05-018`)."
             },
             {
               "element": "Calls",
@@ -1332,7 +1332,7 @@
       ]
     },
     "state_and_conversation_management": {
-      "text": "**Every conversation is pseudo-conversational.** A program sends a screen, ends the task, and the next entry rebuilds the screen from the `COMMAREA` it is handed, so no temporary storage queue carries state and no program issues a temporary-storage verb (`app/cpy/COCOM01Y.cpy`).",
+      "text": "**Every conversation is pseudo-conversational**: a program sends a screen, ends the task, and the next entry rebuilds it from the `COMMAREA` it is handed, so no temporary storage queue carries state. Twelve of the seventeen lengthen the `COMMAREA`, seven with a `CDEMO-` group and five with a `WS-THIS-PROGCOMMAREA`, so a program can receive more than it sent (`app/cpy/COCOM01Y.cpy`, `app/cbl/COCRDLIC.cbl`).",
       "table": [
         {
           "state_carrier": "`CARDDEMO-COMMAREA` (`CPY-COCOM01Y`)",
@@ -1381,7 +1381,7 @@
           "used_by": "`TXN-CU02`",
           "size_and_life": "34 bytes of the same shape, living as long as the conversation (`app/cbl/COUSR02C.cbl`).",
           "what_it_holds": "First and last user id, page number, two flags and the selected id.",
-          "hidden_state": "Yes."
+          "hidden_state": "Yes: entering from the user list pre-fetches the id from the commarea's selection, so the screen acts on the row the list chose."
         },
         {
           "state_carrier": "`CDEMO-CU03-INFO`, appended in `PGM-COUSR03C`",
@@ -1396,6 +1396,34 @@
           "size_and_life": "58 bytes in a 2,000-byte buffer, restored on each entry, living as long as the conversation (`app/cbl/COCRDLIC.cbl`, evidence `EV-05-039`).",
           "what_it_holds": "The last and first card key on the page, the screen number shown as `PAGENO`, the last-page and next-page flags, and a return flag.",
           "hidden_state": "**Yes, carried like every other screen's state**: the buffer follows the 160-byte base and the next entry restores it, so paging resumes where it stopped."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COACTVWC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CAVW`",
+          "size_and_life": "12 bytes, initialised on a cold start or a fresh menu entry and restored from `DFHCOMMAREA` on every later one.",
+          "what_it_holds": "Two items: the program and the transaction the user came from.",
+          "hidden_state": "Yes: carried in the commarea and returned on every entry, although the program never tests its two fields (`app/cbl/COACTVWC.cbl`)."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDSLC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CCDL`",
+          "size_and_life": "12 bytes, initialised on a cold start or a fresh menu entry and restored from `DFHCOMMAREA` on every later one.",
+          "what_it_holds": "Two items: the program and the transaction the user came from.",
+          "hidden_state": "Yes: carried in the commarea and returned on every entry, although the program never tests its two fields (`app/cbl/COCRDSLC.cbl`)."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COACTUPC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CAUP`",
+          "size_and_life": "Returned in a 2,000-byte buffer after the 160-byte base on every entry, so it lives as long as the conversation.",
+          "what_it_holds": "Three things: the step the conversation has reached, the account and customer records as fetched, and the same records as changed.",
+          "hidden_state": "Yes: it carries the step reached and the record as fetched, so a later entry acts on state the user did not retype (`app/cbl/COACTUPC.cbl`)."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDUPC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CCUP`",
+          "size_and_life": "329 bytes: a step flag, the old and new card details and the card record, in a 2,000-byte buffer.",
+          "what_it_holds": "The step the card conversation has reached, the card details as fetched and as the user changed them, and the card record to be written.",
+          "hidden_state": "Yes: the fetched and changed card both travel in the commarea, so a later entry confirms changes from state the task no longer holds (`app/cbl/COCRDUPC.cbl`)."
         },
         {
           "state_carrier": "`JOBS` transient data queue",
@@ -1441,14 +1469,14 @@
       ]
     },
     "interfaces": {
-      "text": "The boundary crossings this catalog establishes, seen from the online side, each carrying the identifier the register has already assigned it. [[ref|2|interface_register|The interface register]] owns those identifiers and the contract behind each; the rows below keep the identifier and grade the online half of the crossing.",
+      "text": "**The region and the batch cycle share eight VSAM data sets that the register counts as one interface**, `IFC-24`, so both sides share the record layouts and key spaces behind it. The screen, the job queue and the operator commands are the remaining crossings, whose identifiers the register owns ([[ref|2|interface_register|the interface register]]).",
       "table": [
         {
           "id": "`IFC-23`",
           "direction": "Two-way",
           "what": "`3270` terminal session: keystrokes and field values in, a formatted map and a message out, across seventeen mapsets and 441 named fields",
           "used_by": "Seventeen transactions, each against its documented mapset, plus `TXN-CDV1`, whose program has no mapset (`OG-32`)",
-          "coupling": "Tight: the field positions are the interface, and a screen-scraped consumer depends on them field by field (`app/bms`)."
+          "coupling": "Tight: the field positions are the interface, and a screen-scraped consumer depends on them field by field (`app/bms/COSGN00.bms`, `app/bms/COCRDLI.bms`)."
         },
         {
           "id": "`IFC-24`",
@@ -1504,7 +1532,7 @@
           "direction": "Two-way",
           "what": "`TRANSACT`, the transaction master: browsed and read by the three transaction screens, and added to by capture and bill payment",
           "used_by": "`TXN-CT00`, `TXN-CT01`, `TXN-CT02`, `TXN-CB00`",
-          "coupling": "Tight: an added transaction's key is derived by browsing this file, so online and batch share its key space"
+          "coupling": "Tight: an added transaction's key is derived by browsing the transaction master, so online and batch share its key space"
         },
         {
           "id": "`IFC-25`",
