@@ -1400,8 +1400,8 @@
         {
           "state_carrier": "`JOBS` transient data queue",
           "used_by": "`TXN-CR00` only",
-          "size_and_life": "One 80-byte fixed record per JCL line, external to the region and outliving the task (`app/csd/CARDDEMO.CSD`).",
-          "what_it_holds": "The job card, `JCLLIB`, the `TRANREPT` step, the control statements carrying the two dates, and `/*EOF` (`app/cbl/CORPT00C.cbl`).",
+          "size_and_life": "One 80-byte fixed record per JCL line, external to the region and outliving the task (`app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl`).",
+          "what_it_holds": "The job card, `JCLLIB`, the `TRANREPT` step, the control statements carrying the two dates, and `/*EOF`.",
           "hidden_state": "No: the queue is where the job goes, and whatever reads `INREADER` sees it."
         }
       ]

@@ -284,8 +284,8 @@
         {
           "neighbor": "The people who work the application, at 3270 terminals",
           "relationship": "Two-way: they work it and it answers them",
-          "what_bil_gives_or_gets": "Every business function, through 3270 screens, and each user sent to the menu their security record allows (`app/cbl/COSGN00C.cbl`).",
-          "connection": "Terminal sessions in the CICS region the close and open jobs address, registered as interfaces in [[ref|2|interface_register|document 2]] (`app/jcl/CLOSEFIL.jcl`)."
+          "what_bil_gives_or_gets": "Every business function, through 3270 screens, and each user sent to the menu their security record allows.",
+          "connection": "Terminal sessions in the CICS region the close and open jobs address, registered as interfaces in [[ref|2|interface_register|document 2]] (`app/cbl/COSGN00C.cbl`, `app/jcl/CLOSEFIL.jcl`)."
         },
         {
           "neighbor": "The producer of the daily card transaction feed",
@@ -296,8 +296,8 @@
         {
           "neighbor": "Whatever loads the master-file fixtures",
           "relationship": "Upstream, at installation and on a refresh",
-          "what_bil_gives_or_gets": "Nine load images: eight fill the masters and reference files, four read only by batch, and the ninth is the day's transaction file (`app/jcl/ACCTFILE.jcl`).",
-          "connection": "The account fixture, copied into its VSAM store by the load job's step and registered as an interface in [[ref|2|interface_register|document 2]] (`app/data/ASCII/acctdata.txt`)."
+          "what_bil_gives_or_gets": "Nine load images: eight fill the masters and reference files, four read only by batch, and the ninth is the day's transaction file.",
+          "connection": "The account fixture, copied into its VSAM store by the load job's step and registered as an interface in [[ref|2|interface_register|document 2]] (`app/jcl/ACCTFILE.jcl`, `app/data/ASCII/acctdata.txt`)."
         },
         {
           "neighbor": "The process that prints and mails the statements and collects the reports",

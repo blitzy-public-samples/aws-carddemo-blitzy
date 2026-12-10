@@ -6,11 +6,11 @@
   ],
   "sections": {
     "summary": {
-      "text": "Ten test suites, `TS-01` to `TS-10`, sit in six levels: two characterise programs, three reconcile data after the loads and the posting and interest passes, two hold the file and console boundaries, one rehearses both run orders, one regresses all eighteen online transactions and one exercises failure and rerun. **Every expected result comes from today's system** on the same input; nine fixtures are the only test data, so everything else must be built.",
+      "text": "Testing runs at six levels: two suites characterise programs, three reconcile data after the loads and the posting and interest passes, two hold the file and console boundaries, one rehearses both run orders, one regresses all eighteen online transactions and one exercises failure and rerun. **Every expected result comes from today's system** on the same input; nine fixtures are the only test data, so everything else must be built.",
       "kpis": [
         {
           "value": "10",
-          "label": "test suites, `TS-01` to `TS-10`",
+          "label": "test suites in the plan",
           "tone": "ok"
         },
         {
@@ -85,7 +85,7 @@
       ],
       "principles_steps": [
         "Capture today's output for every job and transaction in scope before anything changes; an expectation written from the new implementation proves only its own consistency.",
-        "Run the same fixed input on both sides; the nine fixtures are that input wherever a load or a posting step is exercised (`app/data/ASCII`).",
+        "Run the same fixed input on both sides; the nine fixtures below are that input wherever a load or a posting step is exercised.",
         "Stop the wave at the first mismatch on count, key or sum after each load and posting pass; no later suite can be believed on a bad load.",
         "Keep test artefacts outside the `AWS.M2` qualifier and take a backup generation before a rehearsal that posts: the load jobs redefine their clusters (`app/jcl/ACCTFILE.jcl`).",
         "Report a blocked suite, never a pass, when its expected result rests on a fact no document settles, as with the report date window and `COCRDSEC` (`OG-36`, `OG-32`).",
@@ -198,10 +198,10 @@
           "scope": "`JOB-POSTTRAN` with its reject generation, `JOB-CREASTMT`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-PRTCATBL` and the `JOB-CLOSEFIL` and `JOB-OPENFIL` pair (`app/jcl/POSTTRAN.jcl`).",
           "level": "Recovery",
           "waves": "All",
-          "mode": "Manual: a person injects each failure at a chosen step and records the state the run leaves"
+          "mode": "Manual: a person injects each failure at a chosen step and records the state the job stream leaves"
         }
       ],
-      "text": "`TS-01` to `TS-10` keep their catalog order, so a suite keeps its identifier when cases are added. Level and mode are `Inferred`; every `JOB-`, `TXN-` and `IFC-` unit a suite names is `Observed`."
+      "text": "Level and mode are `Inferred`; every `JOB-`, `TXN-` and `IFC-` unit a suite names is `Observed`."
     },
     "test_data": {
       "text": "Each fixture below is a small sample of its data set, not a production extract.",
@@ -210,47 +210,47 @@
           "_group": "Fixtures in `app/data/ASCII`"
         },
         {
-          "data_set": "`app/data/ASCII/acctdata.txt`",
+          "data_set": "`acctdata.txt`",
           "contents": "Fifty account records of 300 characters, the extract `JOB-ACCTFILE` copies into the account master (`README.md`).",
           "used_by": "`TS-01`, `TS-03`, `TS-06`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/carddata.txt`",
+          "data_set": "`carddata.txt`",
           "contents": "Fifty card records of 150 characters, the extract behind the card master and its account-id alternate index (`README.md`).",
           "used_by": "`TS-03`, `TS-06`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/cardxref.txt`",
+          "data_set": "`cardxref.txt`",
           "contents": "Fifty cross-reference records of 36 characters read against a 50-byte record; the shortfall is unsettled, gap `OG-17` (`README.md`).",
           "used_by": "`TS-03`, `TS-06`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/custdata.txt`",
+          "data_set": "`custdata.txt`",
           "contents": "Fifty customer records of 500 characters, the extract behind the customer master (`README.md`).",
           "used_by": "`TS-03`, `TS-06`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/dailytran.txt`",
+          "data_set": "`dailytran.txt`",
           "contents": "Three hundred transaction records of 350 characters, the posting input and the only fixture that drives an update path (`README.md`).",
           "used_by": "`TS-01`, `TS-04`, `TS-06`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/discgrp.txt`",
+          "data_set": "`discgrp.txt`",
           "contents": "Fifty-one disclosure-group records of 50 characters, read by interest accrual (`README.md`).",
           "used_by": "`TS-03`, `TS-04`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/tcatbal.txt`",
+          "data_set": "`tcatbal.txt`",
           "contents": "Fifty transaction-category balance records of 50 characters, the balances posting updates and interest reads (`README.md`).",
           "used_by": "`TS-03`, `TS-04`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/trancatg.txt`",
+          "data_set": "`trancatg.txt`",
           "contents": "Eighteen transaction-category records of 60 characters, keyed on 6 bytes (`README.md`).",
           "used_by": "`TS-03`, `TS-08`"
         },
         {
-          "data_set": "`app/data/ASCII/trantype.txt`",
+          "data_set": "`trantype.txt`",
           "contents": "Seven transaction-type records of 60 characters, keyed on 2 bytes, the smallest fixture (`README.md`).",
           "used_by": "`TS-03`, `TS-08`"
         },

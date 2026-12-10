@@ -559,7 +559,7 @@
       "kind": "Missing source",
       "gap": "**No estate dependency map exists.** Which application supplies the transaction file and where statements go cannot be stated, so every interface is marked new.",
       "known": "That the repository evidences every crossing it holds: nine file feeds in, the statement and report files out, and the sessions. (`app/jcl/POSTTRAN.jcl`, evidence `EV-10-033`)",
-      "close": "The estate's dependency map, or the interface register of the programme that owns it.",
+      "close": "The estate's dependency map, or the interface register of the programme that owns it, naming the LPAR and the CICS region.",
       "documents": [
         "0",
         "2",

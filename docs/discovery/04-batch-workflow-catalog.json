@@ -103,17 +103,17 @@
         {
           "id": "`BS-04`",
           "stream": "Interest and fees",
-          "when": "Full-batch order row 12, after `JOB-POSTTRAN` (`README.md`)",
+          "when": "Full-batch order row 12, after `JOB-POSTTRAN`",
           "jobs": "1",
-          "waits_for": "The category balances posting updates, and the `PARM` date on the `EXEC` statement (`app/jcl/INTCALC.jcl`)",
+          "waits_for": "The category balances posting updates, and the `PARM` date on the `EXEC` statement (`README.md`, `app/jcl/INTCALC.jcl`)",
           "estate_ref": "(new)"
         },
         {
           "id": "`BS-05`",
           "stream": "Statements and reports",
-          "when": "Full-batch order rows 14 and 15; `JOB-TRANREPT` is in neither order and starts from the online screen (`README.md`)",
+          "when": "Full-batch order rows 14 and 15; `JOB-TRANREPT` is in neither order and starts from the online screen",
           "jobs": "2",
-          "waits_for": "The transaction backup `JOB-TRANBKP` creates, which `JOB-TRANREPT` reads as `TRANSACT.BKUP(+1)` (`app/jcl/TRANREPT.jcl`)",
+          "waits_for": "The transaction backup `JOB-TRANBKP` creates, which `JOB-TRANREPT` reads as `TRANSACT.BKUP(+1)` (`README.md`, `app/jcl/TRANREPT.jcl`)",
           "estate_ref": "(new)"
         },
         {

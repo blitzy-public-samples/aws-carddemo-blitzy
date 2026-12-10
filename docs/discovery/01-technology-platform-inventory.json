@@ -590,8 +590,8 @@
           "name": "`DFHAID` / `DFHBMSCA` (CICS-supplied)",
           "kind": "Vendor copybooks: attention-identifier and screen-attribute constants",
           "owner": "IBM (CICS)",
-          "used_by": "all 17 online programs, one `COPY` each (`app/cbl/COSGN00C.cbl`)",
-          "notes": "Neither member is in the estate, and no online program compiles without them: they supply the AID and attribute constants (`samples/proc/BUILDONL.prc`; evidence `EV-01-055`)"
+          "used_by": "all 17 online programs, one `COPY` each",
+          "notes": "Neither member is in the estate, and no online program compiles without them: they supply the AID and attribute constants (`samples/proc/BUILDONL.prc`, `app/cbl/COSGN00C.cbl`; evidence `EV-01-055`)"
         }
       ]
     }

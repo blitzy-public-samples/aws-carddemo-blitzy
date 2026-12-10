@@ -329,7 +329,7 @@
         "**The same unit keeps the same identifier in every document that cites it**, because the identifier comes from the unit's own name rather than from a sequence that could drift.",
         "**A label that is not an identifier type stays local to the document that defines it and carries no reserved prefix.**",
         "The batch stream labels of document 4, the technical risks of document 8 and the fourteen assets of section 2 are none of them units.",
-        "Document 9 is the exception: it names five of the seven batch stream labels beside the jobs they group."
+        "Document 9 is the exception: it names two of the seven batch stream labels, `BS-01` and `BS-02`, beside the jobs they group."
       ]
     },
     "evidence_and_confidence_tags": {
