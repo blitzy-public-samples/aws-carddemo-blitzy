@@ -1,0 +1,294 @@
+{
+  "informs": "Which waves can be signed off, and what evidence each conversion, rehosting or rewrite decision must carry: the regression, reconciliation and rehearsal a wave must pass, and the test data each suite needs.",
+  "intro": [
+    "**Where another document is silent or contradicted, the behaviour of today's system settles the point at issue, and a suite fails when the target differs from it.**",
+    "Every suite exercises units other documents own — the jobs of [[ref|4|workflows|document 4]], the transactions of [[ref|5|workflows|document 5]], the stores of [[ref|3|data_stores|document 3]] and the boundaries of [[ref|2|interface_register|document 2]] — and gates a wave of [[ref|7|recommended_wave_sequence|document 7]]. No response time, throughput, production volume or test window is measured (`OG-38`, `OG-39`)."
+  ],
+  "sections": {
+    "summary": {
+      "text": "Testing runs at six levels: two suites characterise programs, three reconcile data after the loads and the posting and interest passes, two hold the file and console boundaries, one rehearses both run orders, one regresses all eighteen online transactions and one exercises failure and rerun. **Every expected result comes from today's system** on the same input; nine fixtures are the only test data, so everything else must be built.",
+      "kpis": [
+        {
+          "value": "10",
+          "label": "test suites in the plan",
+          "tone": "ok"
+        },
+        {
+          "value": "29",
+          "label": "`JOB-` units of document 4 the suites exercise",
+          "tone": "ok"
+        },
+        {
+          "value": "18",
+          "label": "`TXN-` units in the online regression `TS-09`"
+        },
+        {
+          "value": "9",
+          "label": "fixed-width ASCII fixtures available as test data"
+        },
+        {
+          "value": "0",
+          "label": "measured volumes, response times or test windows (`OG-38`, `OG-39`)",
+          "tone": "hi"
+        }
+      ],
+      "list": [
+        "`TS-08` rehearses both run orders in one pass — thirteen rows in the setup order, seventeen in the full batch — so drift is caught before cutover (`README.md`).",
+        "`TS-10` guards a cycle that is not idempotent: posting allocates a reject generation and the backup step redefines the transaction cluster, so a second run is a decision (`app/jcl/POSTTRAN.jcl`).",
+        "A case whose expected result rests on a fact no document settles blocks its suite instead of passing it; those are the `Needs SME` gaps of [[ref|OG||document 10]]."
+      ]
+    },
+    "strategy_and_test_levels": {
+      "table": [
+        {
+          "level": "Program",
+          "what_is_tested": "Each in-house batch program and the shared date service are judged on the exact output they produce for fixed input.",
+          "source_of_expected_result": "The current program's own output for the same input, captured before any change.",
+          "where_it_runs": "A mainframe copy or emulator, with its own load library and the same fixed input on both sides.",
+          "suites": "`TS-01`, `TS-02`"
+        },
+        {
+          "level": "Data",
+          "what_is_tested": "Each load and each posting pass is reconciled before the next wave relies on it.",
+          "source_of_expected_result": "The source steps: a copy that changes no record, the key each cluster carries, and the two balances posting keeps in step (`app/jcl/ACCTFILE.jcl`).",
+          "where_it_runs": "A test region under its own high-level qualifier, never `AWS.M2`, because every load job redefines its cluster.",
+          "suites": "`TS-03`, `TS-04`, `TS-05`"
+        },
+        {
+          "level": "Interface",
+          "what_is_tested": "Each of the 30 boundaries [[ref|2|interface_register|document 2]] registers is checked before any data crosses it, including what the reader does with an unexpected record.",
+          "source_of_expected_result": "The attributes each source states and what the reader's code does with an unexpected record, not what it ought to do (`app/jcl/POSTTRAN.jcl`).",
+          "where_it_runs": "Test partner directories and a test CICS region; no production data set is read or written.",
+          "suites": "`TS-06`, `TS-07`"
+        },
+        {
+          "level": "End-to-end cycle",
+          "what_is_tested": "Both run orders as a whole, including the two separate backup runs and the close and open pair that bracket the batch window.",
+          "source_of_expected_result": "The end state each order leaves: every file CICS needs open, the day's work posted, and the statements and reports in place.",
+          "where_it_runs": "A complete test environment — a dedicated LPAR or a full containerised stack — because the cycle redefines the clusters the online region holds open.",
+          "suites": "`TS-08`"
+        },
+        {
+          "level": "Online regression",
+          "what_is_tested": "All eighteen transactions through the seventeen mapsets: both menus, the account and card screens, the three transaction screens, the report screen and user administration.",
+          "source_of_expected_result": "The map and program the CSD binds to each transaction, the BMS field attributes, and today's response to the same keyed input (`app/csd/CARDDEMO.CSD`).",
+          "where_it_runs": "A test CICS region with the seventeen mapsets and the eight file definitions installed, and a security master loaded by `JOB-DUSRSECJ`.",
+          "suites": "`TS-09`"
+        },
+        {
+          "level": "Recovery",
+          "what_is_tested": "Failure behaviour as recorded: the code a failing program sets, a rerun over a written generation, and the state the close step leaves.",
+          "source_of_expected_result": "The program's failure path and the allocation each step carries (`app/cbl/CBACT01C.cbl`, `app/jcl/POSTTRAN.jcl`).",
+          "where_it_runs": "A test environment where a person can suppress a step; never a shared one, because failure injection leaves files allocated.",
+          "suites": "`TS-10`"
+        }
+      ],
+      "principles_steps": [
+        "Capture today's output for every job and transaction in scope before anything changes; an expectation written from the new implementation proves only its own consistency.",
+        "Run the same fixed input on both sides; the nine fixtures below are that input wherever a load or a posting step is exercised.",
+        "Stop the wave at the first mismatch on count, key or sum after each load and posting pass; no later suite can be believed on a bad load.",
+        "Keep test artefacts outside the `AWS.M2` qualifier and take a backup generation before a rehearsal that posts: the load jobs redefine their clusters (`app/jcl/ACCTFILE.jcl`).",
+        "Report a blocked suite, never a pass, when its expected result rests on a fact no document settles, as with the report date window and `COCRDSEC` (`OG-36`, `OG-32`).",
+        "Re-run an earlier suite on whatever a later wave touches, because the suites are cumulative and nothing retires when its own wave closes.",
+        "State the input a suite uses, not the size of production, and hold every unmeasured value as a gap rather than an estimate."
+      ]
+    },
+    "test_suite_catalog": {
+      "table": [
+        {
+          "_group": "Program level"
+        },
+        {
+          "id": "TS-01",
+          "suite": "Batch program characterisation",
+          "purpose": "Prove a rewritten batch program equivalent to today's on the same input before any later suite relies on it.",
+          "scope": "The ten in-house batch programs [[ref|4|workflows|document 4]] holds: nine in eight jobs, including `JOB-POSTTRAN`, and `PGM-CBTRN01C`, which no job runs (evidence `EV-09-001`).",
+          "level": "Program",
+          "waves": "All",
+          "mode": "Automated byte comparison of captured output, with a person reviewing the first capture of each program"
+        },
+        {
+          "id": "TS-02",
+          "suite": "Shared date service and copybook conformance",
+          "purpose": "Prove the shared date service still returns today's verdict for the same input, and that every record and map layout reproduces field for field.",
+          "scope": "`PGM-CSUTLDTC` through `TXN-CT02`, `TXN-CR00` and `TXN-CAUP`, its three callers (evidence `EV-09-006`), against all 45 copybook units of [[ref|1||document 1]] and [[ref|3|data_layouts|document 3]].",
+          "level": "Program",
+          "waves": "`WAVE-B1`",
+          "mode": "Automated, with a person reviewing the date cases that cross a leap year and a month end"
+        },
+        {
+          "_group": "Data level"
+        },
+        {
+          "id": "TS-03",
+          "suite": "Master and reference data load reconciliation",
+          "purpose": "Prove each load writes exactly the records its extract holds, on count, key order and field values, before any reconciliation relies on it.",
+          "scope": "The nine `BS-02` loads and the `BS-01` security load `JOB-DUSRSECJ` in [[ref|4|workflows|document 4]] (evidence `EV-09-002`).",
+          "level": "Data",
+          "waves": "`WAVE-B0`",
+          "mode": "Automated reconciliation by count, key and sum, with a person reviewing the reconciliation report"
+        },
+        {
+          "id": "TS-04",
+          "suite": "Posting, interest and merge reconciliation",
+          "purpose": "Prove posting and interest move both balances by today's amounts, and that an unknown transaction becomes a reject, not a partial update.",
+          "scope": "`JOB-POSTTRAN` with the `JOB-DALYREJS` reject generation, `JOB-INTCALC` and `JOB-COMBTRAN`, the posting, interest and merge steps of [[ref|4|workflows|document 4]] (`app/cbl/CBTRN02C.cbl`).",
+          "level": "Data",
+          "waves": "`WAVE-B4`",
+          "mode": "Automated reconciliation, with a person reviewing the account and category balances of a sample of accounts"
+        },
+        {
+          "id": "TS-05",
+          "suite": "Statement and report output verification",
+          "purpose": "Prove statements and reports match today's content, totals, record lengths and page breaks, so a print rewrite is judged before a customer sees it.",
+          "scope": "`JOB-CREASTMT`, `JOB-TRANREPT` and `JOB-PRTCATBL`, the statement and report steps of [[ref|4|workflows|document 4]] (`app/cbl/CBSTM03A.CBL`, `app/cbl/CBTRN03C.cbl`).",
+          "level": "Data",
+          "waves": "`WAVE-B2`, `WAVE-B4`",
+          "mode": "Automated comparison, with a person reading one whole statement and one whole report page"
+        },
+        {
+          "_group": "Interface level"
+        },
+        {
+          "id": "TS-06",
+          "suite": "File-boundary interface contracts",
+          "purpose": "Prove no file boundary moves a record the other side cannot read: length, key order and handling of an unexpected record all hold.",
+          "scope": "The file boundaries `IFC-01` to `IFC-13` and the generation hand-offs `IFC-14` to `IFC-22`, over the load and posting jobs (evidence `EV-09-003`).",
+          "level": "Interface",
+          "waves": "`WAVE-B0`, `WAVE-B4`",
+          "mode": "Automated, run against test partner directories and a test region's own `IDCAMS` and `SORT` steps"
+        },
+        {
+          "id": "TS-07",
+          "suite": "Job submission and operator console interface",
+          "purpose": "Prove the interface no program controls: the job queue behind a submitted report job, and the close and open commands that bracket the batch window.",
+          "scope": "`TXN-CR00` through `PGM-CORPT00C` submitting a report job through the `JOBS` queue, and the `JOB-CLOSEFIL` and `JOB-OPENFIL` pair, interfaces `IFC-25` and `IFC-26` (`app/cbl/CORPT00C.cbl`).",
+          "level": "Interface",
+          "waves": "`WAVE-B0`, `WAVE-B2`",
+          "mode": "Manual-assisted: the console command's result is not machine-readable, so a person confirms the `CEMT` response for each file"
+        },
+        {
+          "_group": "End-to-end and regression"
+        },
+        {
+          "id": "TS-08",
+          "suite": "End-to-end cycle rehearsal",
+          "purpose": "Prove the cycle still ends where today's ends after either documented order, including the state each file and report is left in.",
+          "scope": "Both documented run orders, the `JOB-CLOSEFIL` and `JOB-OPENFIL` pair included, over nineteen of the twenty-nine jobs of [[ref|4|workflows|document 4]] (evidence `EV-09-004`).",
+          "level": "End-to-end cycle",
+          "waves": "All",
+          "mode": "Automated sequence over a dedicated test environment, with a person watching the first run of each order"
+        },
+        {
+          "id": "TS-09",
+          "suite": "Online transaction regression",
+          "purpose": "Prove all eighteen transactions send the same map, accept and refuse the same fields, return the same message and reach the same next transaction.",
+          "scope": "All eighteen transactions and seventeen mapsets of [[ref|5|workflows|document 5]], from signon `TXN-CC00` to `TXN-CDV1` (evidence `EV-09-005`).",
+          "level": "Online regression",
+          "waves": "`WAVE-B1`, `WAVE-B3`, `WAVE-B4`",
+          "mode": "Scripted 3270 sessions replayed against a test region, with a person walking one path per transaction by hand"
+        },
+        {
+          "_group": "Recovery"
+        },
+        {
+          "id": "TS-10",
+          "suite": "Restart, rerun and abend-path recovery",
+          "purpose": "Prove a failing program ends with the code it sets, a rerun leaves a prior attempt's output intact, and a half-closed region is recognisable.",
+          "scope": "`JOB-POSTTRAN` with its reject generation, `JOB-CREASTMT`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-PRTCATBL` and the `JOB-CLOSEFIL` and `JOB-OPENFIL` pair (`app/jcl/POSTTRAN.jcl`).",
+          "level": "Recovery",
+          "waves": "All",
+          "mode": "Manual: a person injects each failure at a chosen step and records the state the job stream leaves"
+        }
+      ],
+      "text": "**The suites gate every wave**: none reaches sign-off without at least one behind it, and their combined scope covers every job and transaction the plan tests. Level and mode are `Inferred`; every `JOB-`, `TXN-` and `IFC-` unit a suite names is `Observed`."
+    },
+    "test_data": {
+      "text": "Each fixture below is a small sample of its data set, not a production extract.",
+      "table": [
+        {
+          "_group": "The fixed-width fixtures"
+        },
+        {
+          "data_set": "`acctdata.txt`",
+          "contents": "Fifty account records of 300 characters, the extract `JOB-ACCTFILE` copies into the account master (`README.md`).",
+          "used_by": "`TS-01`, `TS-03`, `TS-06`, `TS-08`"
+        },
+        {
+          "data_set": "`carddata.txt`",
+          "contents": "Fifty card records of 150 characters, the extract behind the card master and its account-id alternate index (`README.md`).",
+          "used_by": "`TS-03`, `TS-06`, `TS-08`"
+        },
+        {
+          "data_set": "`cardxref.txt`",
+          "contents": "Fifty cross-reference records of 36 characters read against a 50-byte record; the shortfall is unsettled, gap `OG-17` (`README.md`).",
+          "used_by": "`TS-03`, `TS-06`, `TS-08`"
+        },
+        {
+          "data_set": "`custdata.txt`",
+          "contents": "Fifty customer records of 500 characters, the extract behind the customer master (`README.md`).",
+          "used_by": "`TS-03`, `TS-06`, `TS-08`"
+        },
+        {
+          "data_set": "`dailytran.txt`",
+          "contents": "Three hundred transaction records of 350 characters, the posting input and the only fixture that drives an update path (`README.md`).",
+          "used_by": "`TS-01`, `TS-04`, `TS-06`, `TS-08`"
+        },
+        {
+          "data_set": "`discgrp.txt`",
+          "contents": "Fifty-one disclosure-group records of 50 characters, read by interest accrual (`README.md`).",
+          "used_by": "`TS-03`, `TS-04`, `TS-08`"
+        },
+        {
+          "data_set": "`tcatbal.txt`",
+          "contents": "Fifty transaction-category balance records of 50 characters, the balances posting updates and interest reads (`README.md`).",
+          "used_by": "`TS-03`, `TS-04`, `TS-08`"
+        },
+        {
+          "data_set": "`trancatg.txt`",
+          "contents": "Eighteen transaction-category records of 60 characters, keyed on 6 bytes (`README.md`).",
+          "used_by": "`TS-03`, `TS-08`"
+        },
+        {
+          "data_set": "`trantype.txt`",
+          "contents": "Seven transaction-type records of 60 characters, keyed on 2 bytes, the smallest fixture (`README.md`).",
+          "used_by": "`TS-03`, `TS-08`"
+        },
+        {
+          "_group": "Data the sources supply elsewhere"
+        },
+        {
+          "data_set": "The ten user records `JOB-DUSRSECJ` carries in-stream",
+          "contents": "Ten inline user records, five administrative and five standard, padded to 80 bytes; `DEFUSR01` is named but absent (`OG-24`, `app/jcl/DUSRSECJ.jcl`).",
+          "used_by": "`TS-03`, `TS-08`, `TS-09`"
+        },
+        {
+          "data_set": "The seven generation data groups",
+          "contents": "Seven generation bases from three jobs; the cycle produces their contents, so a suite asserts on record count and key order (`app/jcl/DEFGDGB.jcl`).",
+          "used_by": "`TS-04`, `TS-05`, `TS-06`, `TS-10`"
+        },
+        {
+          "_group": "Data that must be built"
+        },
+        {
+          "data_set": "`FIL-AWS.M2.CARDDEMO.DATEPARM` — **must be built**",
+          "contents": "One 80-byte date-window record for the transaction report, written in three places, so which source governs must be settled first (`OG-13`, `OG-36`).",
+          "used_by": "`TS-05`, `TS-06`, `TS-08`"
+        },
+        {
+          "data_set": "Copies of the masters at production scale — **must be built, owner to be named**",
+          "contents": "Copies of the customer, account and card masters with names, card numbers and security records replaced consistently and irreversibly.",
+          "used_by": "`TS-03`, `TS-09`"
+        },
+        {
+          "data_set": "Edge-case and reject cases — **must be built**",
+          "contents": "Three cases the fixtures lack: an unknown card rejected as `INVALID KEY`, an account over its credit limit, and an expired card (`app/cbl/CBTRN02C.cbl`).",
+          "used_by": "`TS-01`, `TS-04`, `TS-09`"
+        }
+      ],
+      "note": [
+        "The business and the delivery team agree each expected result for a case that must be built before the case is written."
+      ]
+    }
+  }
+}

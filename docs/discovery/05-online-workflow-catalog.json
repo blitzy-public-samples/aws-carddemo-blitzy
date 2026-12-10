@@ -1,0 +1,1554 @@
+{
+  "informs": "Which CardDemo functions move to a modern platform first and what each screen must keep doing: the eighteen transactions, the seventeen screens behind them, the eight CICS file definitions and the one queue they touch, and the conversations that must survive the move.",
+  "intro": [
+    "CardDemo's back-office work runs through the CICS screens this document covers. Each screen keeps doing what it does today, and the conversations that carry a user from one screen to the next must survive the move."
+  ],
+  "sections": {
+    "summary": {
+      "text": "CardDemo's online side is **eighteen CICS transactions over seventeen screens and eight CICS file definitions**, served by seventeen COBOL programs: two menus carry every function, one transaction moves money and one reaches into batch. Sign-on, both menus and user administration — seven of the eighteen — lift onto the target unchanged, which proves the online move before the balance moves ([[ref|8|transition_strategy|the transition plan]]).",
+      "kpis": [
+        {
+          "value": "18",
+          "label": "CICS transactions installed in the `CARDDEMO` group"
+        },
+        {
+          "value": "17",
+          "label": "BMS mapsets and map sources, member for member"
+        },
+        {
+          "value": "17",
+          "label": "online COBOL programs whose source is present"
+        },
+        {
+          "value": "8",
+          "label": "CICS file definitions, every one used by an online program"
+        },
+        {
+          "value": "441",
+          "label": "named screen fields across the seventeen maps"
+        },
+        {
+          "value": "160",
+          "label": "bytes in the base `CARDDEMO-COMMAREA` every screen passes on"
+        }
+      ],
+      "list": [
+        "**The sign-on screen decides which menu a user gets**: `A` in the security record opens user administration, anything else the main menu, so it carries the whole authorization model (`app/cbl/COSGN00C.cbl`).",
+        "**Functions are numbered menu options bound to programs in copybooks**, ten and four respectively, so a new function is a copybook change rather than a system definition change (`app/cpy/COMEN02Y.cpy`, `app/cpy/COADM02Y.cpy`).",
+        "**The main menu's role check cannot fire**: it refuses administrator-only options to a type `U` user, but every option is marked `U`, so the guard never runs (`app/cbl/COMEN01C.cbl`).",
+        "**One transaction is invisible to the inventory**: `TXN-CDV1` is installed with no source member, so a plan built on the seventeen leaves one entry point unassessed (`OG-31`, `OG-32`) (`app/csd/CARDDEMO.CSD`, `README.md`).",
+        "**`CC00` is claimed twice in the system definition**: two programs carry it while the transaction binds it to the sign-on program, so the program attribute is dead metadata (`OG-30`, `app/csd/CARDDEMO.CSD`).",
+        "**A display-only screen takes an update lock on history**: the transaction view reads the master for update and never rewrites it, so a query holds a record lock (`app/cbl/COTRN01C.cbl`).",
+        "**Nothing about volume or timing is measured**: no user count, response time, rate or screen usage exists, so each is a gap (`OG-38`) and sizing needs measurement."
+      ]
+    },
+    "workflows": {
+      "text": "**The seventeen documented transactions follow the path a back-office user walks**: sign-on first, then the menu the security record type opens, then the screens behind it. The disposition each one carries comes from the transition plan ([[ref|8|transition_strategy|document 8]]).",
+      "navigation_and_scenarios_text": "A session starts at `TXN-CC00`, the only transaction that serves the sign-on screen to a task with no `COMMAREA`; five others answer a cold start with their own screen. The security record's type chooses the menu, each option transfers with the session carried forward, and `PF3` returns a user to the screen they came from (evidence `EV-05-048`; `app/cbl/COMEN01C.cbl`, `app/cbl/COADM01C.cbl`).",
+      "navigation_and_scenarios_diagram": {
+        "caption": "How a user reaches a CardDemo function: one sign-on, two menus, and a return path through the program the user came from",
+        "source": "flowchart TD\n    SGN[\"transaction `TXN-CC00` sign on — `PGM-COSGN00C` — mapset `MAP-COSGN00`\"] -->|security record type A| ADM[\"transaction `TXN-CA00` administration menu — `PGM-COADM01C` — mapset `MAP-COADM01`\"]\n    SGN -->|security record type U| MEN[\"transaction `TXN-CM00` main menu — `PGM-COMEN01C` — mapset `MAP-COMEN01`\"]\n    MEN --> ACC[\"Accounts: `TXN-CAVW`, `TXN-CAUP`\"]\n    MEN --> CRD[\"Cards: `TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`\"]\n    MEN --> TRN[\"Transactions: `TXN-CT00`, `TXN-CT01`, `TXN-CT02`\"]\n    MEN --> RPY[\"Reports and payment: `TXN-CR00`, `TXN-CB00`\"]\n    ADM --> USR[\"Users: `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`\"]\n    ACC --> BACK[\"PF3 returns to the program named in `CDEMO-FROM-PROGRAM`, defaulted to `PGM-COMEN01C`\"]\n    CRD --> BACK\n    TRN --> BACK\n    RPY --> BACK\n    USR --> ADMB[\"PF3 returns to `PGM-COADM01C`, whose PF3 returns to `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,ADM,MEN core\n    class ACC,CRD,TRN,RPY,USR good\n    class BACK,ADMB gray"
+      },
+      "navigation_and_scenarios_text_2": "**Seven back-office tasks define the catalog**: four run through two transactions and three through one, each sharing state through the `COMMAREA`. The scenario diagram names the transactions each one uses ([[ref|9||document 9]]).",
+      "navigation_and_scenarios_diagram_2": {
+        "caption": "The seven user scenarios the catalog is built around, and the transactions each one uses",
+        "source": "flowchart LR\n    S1[\"Answer a query about a charge\"] --> S1A[\"transaction `TXN-CT00` list\"] --> S1B[\"transaction `TXN-CT01` one transaction\"]\n    S2[\"Block a lost or stolen card\"] --> S2A[\"transaction `TXN-CCLI` list\"] --> S2B[\"transaction `TXN-CCUP` status and expiry\"]\n    S3[\"Correct a customer's address\"] --> S3A[\"transaction `TXN-CAVW` look first\"] --> S3B[\"transaction `TXN-CAUP` change and save\"]\n    S4[\"Take a payment at the counter\"] --> S4A[\"transaction `TXN-CB00` pay the balance in full\"]\n    S5[\"Print transactions for a period\"] --> S5A[\"transaction `TXN-CR00` submits the report job\"]\n    S6[\"Onboard a new clerk\"] --> S6A[\"transaction `TXN-CU00` check the id is free\"] --> S6B[\"transaction `TXN-CU01` add the record\"]\n    S7[\"Remove a leaver\"] --> S7A[\"transaction `TXN-CU03` delete the record\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class S1,S2,S3,S4,S5,S6,S7 core\n    class S1A,S1B,S2A,S2B,S3A,S3B,S4A,S5A,S6A,S6B,S7A good"
+      },
+      "items": [
+        {
+          "title": "`CC00` sign on — `TXN-CC00`, program `PGM-COSGN00C`, mapset `MAP-COSGN00`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Admit a user**: check the user id and password against the security file, then transfer to the menu their security record type allows (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online; the only transaction that serves the sign-on screen to a task with no `COMMAREA`, restoring every later entry from it (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Two input fields on map `COSGN0A`, the user id upper-cased and the password non-display; `ENTER` submits, `PF3` leaves the application (`app/bms/COSGN00.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "Either the screen again with a message in `ERRMSG`, or control transferred to the menu program the security record type selects (evidence `EV-05-047`; `app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`USRSEC:read` (`TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`): the only file the program touches, read once per sign-on attempt (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COSGN00`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, plus the CICS `DFHAID` and `DFHBMSCA` (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to `PGM-COADM01C` for a type `A` record and `PGM-COMEN01C` otherwise, passing the `COMMAREA`; `PF3` sends the thank-you text and ends the task (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each answered on the message line with the screen resent: a file fault reads as a refusal, never an abend (evidence `EV-05-001`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COSGN00C`'s verbs, the fields of `COSGN0A` and the copybooks; [[ev|Inferred]] for the sign-on purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COSGN00` — map `COSGN0A` in mapset `COSGN00`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COSGN0A` in mapset `COSGN00`: 11 named fields, 26 unnamed static-text fields, symbolic map `CPY-COSGN00` (`app/bms/COSGN00.bms`, `app/cpy-bms/COSGN00.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COSGN00C` sends and receives mapset `COSGN00` in `SEND-SIGNON-SCREEN` and is the only program that uses the map (`app/cbl/COSGN00C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "11 named fields, 2 input and 9 protected, 219 characters in total, on map `COSGN0A` (evidence `EV-05-019`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CC00`: the map has no disposition of its own and is disposed of with the transaction that sends it."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 11 named fields (`app/bms/COSGN00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COSGN00C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CC00` (sign on) and where the conversation breaks",
+            "source": "flowchart LR\n    SGN[\"Sign-on `CC00` — map `COSGN0A`\"] -->|ENTER| INP[\"Check both fields are filled\"]\n    INP -->|read `USRSEC`| TYP{\"Security record type\"}\n    TYP -->|`A`| ADM[\"program `PGM-COADM01C` admin menu\"]\n    TYP -->|`U`| MEN[\"program `PGM-COMEN01C` main menu\"]\n    INP -->|blank, not found, bad password, other response| SGN\n    SGN -->|PF3| END[\"Thank-you text, task ends\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class SGN,INP,TYP core\n    class ADM,MEN good\n    class END gray"
+          }
+        },
+        {
+          "title": "`CM00` main menu — `TXN-CM00`, program `PGM-COMEN01C`, mapset `MAP-COMEN01`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Present the ten back-office functions** to a non-administrative user as numbered options, then transfer to the program bound to the option typed (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online and pseudo-conversational: each screen ends the task with `RETURN TRANSID('CM00')` and is rebuilt from the `COMMAREA` on the next entry (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "One input field on map `COMEN1A`, an option number; `ENTER` transfers to the option's program, `PF3` leaves, and `CPY-COMEN02Y` holds the ten options (`app/bms/COMEN01.bms`, `app/cpy/COMEN02Y.cpy`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The ten option lines, an information or error line in `ERRMSG`, and a transfer to the chosen program with the session carried forward (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "**None.** The program declares a security file name but issues no file verb, so the menu reads no file at all (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COMEN02Y` (the option table), `CPY-COMEN01`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, `DFHAID` and `DFHBMSCA` (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` through the option table to the ten back-office programs, among them `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COTRN00C` and `PGM-COBIL00C`; `PF3` transfers to the sign-on program (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Four conditions, each answered on the message line with the menu resent; two branches are unreachable with the current option table (evidence `EV-05-002`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COMEN01C`'s verbs, the fields of `COMEN1A` and the copybooks; [[ev|Inferred]] for the main-menu purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COMEN01` — map `COMEN1A` in mapset `COMEN01`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COMEN1A` in mapset `COMEN01`: 20 named fields, 8 unnamed static-text fields, symbolic map `CPY-COMEN01` (`app/bms/COMEN01.bms`, `app/cpy-bms/COMEN01.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COMEN01C` sends and receives mapset `COMEN01` in `SEND-MENU-SCREEN` and is the only program that uses the map (`app/cbl/COMEN01C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "20 named fields, 1 input and 19 protected, 668 characters in total, on map `COMEN1A` (evidence `EV-05-020`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CM00`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 20 named fields (`app/bms/COMEN01.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COMEN01C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CM00` (main menu) and where the conversation breaks",
+            "source": "flowchart LR\n    MEN[\"Main menu `CM00` — map `COMEN1A`\"] -->|ENTER with 1-10| CHK[\"Range check against `CDEMO-MENU-OPT-COUNT`\"]\n    CHK -->|valid| XFR[\"XCTL to the option's program\"]\n    CHK -->|out of range| MEN\n    XFR --> AV[\"program `PGM-COACTVWC` `CAVW`\"]\n    XFR --> AU[\"program `PGM-COACTUPC` `CAUP`\"]\n    XFR --> CL[\"program `PGM-COCRDLIC` `CCLI`\"]\n    XFR --> CD[\"program `PGM-COCRDSLC` `CCDL`\"]\n    XFR --> CU[\"program `PGM-COCRDUPC` `CCUP`\"]\n    XFR --> TL[\"program `PGM-COTRN00C` `CT00`\"]\n    XFR --> TV[\"program `PGM-COTRN01C` `CT01`\"]\n    XFR --> TA[\"program `PGM-COTRN02C` `CT02`\"]\n    XFR --> RP[\"program `PGM-CORPT00C` `CR00`\"]\n    XFR --> BP[\"program `PGM-COBIL00C` `CB00`\"]\n    MEN -->|PF3| SGN[\"program `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class MEN,CHK core\n    class XFR,AV,AU,CL,CD,CU,TL,TV,TA,RP,BP,SGN good"
+          }
+        },
+        {
+          "title": "`CA00` administration menu — `TXN-CA00`, program `PGM-COADM01C`, mapset `MAP-COADM01`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Present the four user-administration functions** to an administrator and transfer to the program bound to the option typed (`app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, pseudo-conversational and laid out like the main menu, with user administration as its only subject (`app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "One input field on map `COADM1A`, an option number; `ENTER` transfers to the option's program, `PF3` leaves and `CPY-COADM02Y` holds the four options (`app/bms/COADM01.bms`, `app/cpy/COADM02Y.cpy`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The four option lines, a message in `ERRMSG`, and a transfer to the chosen program; five declared option slots carry no data (`app/cbl/COADM01C.cbl`, `app/cpy/COADM02Y.cpy`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "**None.** The program declares a security file name but never issues a file verb against it, so the administration menu reads nothing (`app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COADM02Y` (the option table), `CPY-COADM01`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, `DFHAID` and `DFHBMSCA` (`app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` through the option table to `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C` and `PGM-COUSR03C`; `PF3` and an entry with no `COMMAREA` both transfer to the sign-on program (`app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Four conditions, each answered on the message line; a sessionless entry returns to sign-on rather than showing a menu with no user (evidence `EV-05-003`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COADM01C`'s verbs, the fields of `COADM1A` and the copybooks; [[ev|Inferred]] for the administration-menu purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COADM01` — map `COADM1A` in mapset `COADM01`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COADM1A` in mapset `COADM01`: 20 named fields, 8 unnamed static-text fields, symbolic map `CPY-COADM01` (`app/bms/COADM01.bms`, `app/cpy-bms/COADM01.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COADM01C` sends and receives mapset `COADM01` in `SEND-MENU-SCREEN` and is the only program that uses the map (`app/cbl/COADM01C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "20 named fields, 1 input and 19 protected, 668 characters in total, on map `COADM1A` (evidence `EV-05-021`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CA00`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 20 named fields (`app/bms/COADM01.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COADM01C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CA00` (administration menu) and where the conversation breaks",
+            "source": "flowchart LR\n    ADM[\"Admin menu `CA00` — map `COADM1A`\"] -->|ENTER with 1-4| CHK[\"Range check against `CDEMO-ADMIN-OPT-COUNT`\"]\n    CHK -->|valid| XFR[\"XCTL to the option's program\"]\n    CHK -->|out of range| ADM\n    XFR --> UL[\"program `PGM-COUSR00C` `CU00`\"]\n    XFR --> UA[\"program `PGM-COUSR01C` `CU01`\"]\n    XFR --> UU[\"program `PGM-COUSR02C` `CU02`\"]\n    XFR --> UD[\"program `PGM-COUSR03C` `CU03`\"]\n    ADM -->|PF3| SGN[\"program `PGM-COSGN00C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class ADM,CHK core\n    class XFR,UL,UA,UU,UD,SGN good"
+          }
+        },
+        {
+          "title": "`CAVW` account view — `TXN-CAVW`, program `PGM-COACTVWC`, mapset `MAP-COACTVW`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Show one account and the customer who holds it** on one screen: balances, limits and dates beside the holder's address and identifiers (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, inquiry only: the program issues reads and no update verb, so nothing it displays can be changed from this screen (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "One input field on map `CACTVWA`, an account id, typed or carried in `CDEMO-ACCT-ID` and validated as non-zero before any read (`app/bms/COACTVW.bms`, `app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The account and holder records mapped onto 37 named screen fields, an information line and an error line in `ERRMSG` (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`CXACAIX:read`, `ACCTDAT:read`, `CUSTDAT:read` (`TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`), three reads that tie an account to its card and customer (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COACTVW`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY`, the record copybooks `CPY-CVACT01Y`, `CPY-CVACT02Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to the program the user came from, defaulted to `PGM-COMEN01C` when the `COMMAREA` names no caller; no other transfer and no `CALL` (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each ending in a message on the screen; an unhandled file response abends the task instead (evidence `EV-05-004`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COACTVWC`'s verbs, the fields of `CACTVWA` and the copybooks; [[ev|Inferred]] for the account-view purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "_group": "`MAP-COACTVW` — map `CACTVWA` in mapset `COACTVW`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `CACTVWA` in mapset `COACTVW`: 37 named fields, 63 unnamed static-text fields, symbolic map `CPY-COACTVW` (`app/bms/COACTVW.bms`, `app/cpy-bms/COACTVW.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COACTVWC` sends and receives mapset `COACTVW` in `LIT-THISMAPSET` and is the only program that uses the map (`app/cbl/COACTVWC.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "37 named fields, 1 input and 36 protected, 684 characters in total, on map `CACTVWA` (evidence `EV-05-022`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAVW`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 37 named fields (`app/bms/COACTVW.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COACTVWC.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CAVW` (account view) and where the conversation breaks",
+            "source": "flowchart LR\n    AV[\"Account view `CAVW` — map `CACTVWA`\"] -->|account id| ED[\"Edit the account id\"]\n    ED -->|valid| XR[\"Read `CXACAIX` by account\"]\n    XR --> AC[\"Read `ACCTDAT`\"]\n    AC --> CU[\"Read `CUSTDAT`\"]\n    CU --> SH[\"Show 37 fields, read only\"]\n    ED -->|blank or bad| AV\n    XR -->|not found| AV\n    AC -->|not found| AV\n    CU -->|not found| AV\n    SH -->|PF3| BK[\"XCTL back to the calling program or `PGM-COMEN01C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class AV,ED,SH core\n    class XR,AC,CU store\n    class BK good"
+          }
+        },
+        {
+          "title": "`CAUP` account update — `TXN-CAUP`, program `PGM-COACTUPC`, mapset `MAP-COACTUP`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Change one account and its cardholder**, validate every accepted field, then rewrite the account and the cardholder in one update step (`app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, and the largest program in the estate at 4,236 lines: a display, edit, confirm and write cycle over two master files (`app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "43 input fields on map `CACTUPA`, the account id plus status, dates, limits, balances, score and contact; `F5` saves, `PF12` abandons (`app/bms/COACTUP.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "Both records on 54 named screen fields with a status line per step, and the amended rows written back to both masters (evidence `EV-05-005`; `app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`CXACAIX:read`, `ACCTDAT:read`, `CUSTDAT:read` (`TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`). `ACCTDAT:update`, `CUSTDAT:update`: both locked and rewritten in one update step (`app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COACTUP`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CVCRD01Y`, `CPY-CSLKPCDY`, `CPY-CSSETATY`, `CPY-CSUTLDPY`, `CPY-CSUTLDWY`, `CPY-CSSTRPFY`, `CPY-CVACT01Y`, `CPY-CVACT03Y`, `CPY-CVCUS01Y` (evidence `EV-05-036`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to the program the user came from, defaulted to `PGM-COMEN01C`; nothing is called and every validation runs in line (`app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Six conditions, each reported on the screen with the record unchanged; an uncompensated second rewrite lets the two records diverge (evidence `EV-05-005`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COACTUPC`'s verbs, the fields of `CACTUPA` and the copybooks; [[ev|Inferred]] for the account-update purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "_group": "`MAP-COACTUP` — map `CACTUPA` in mapset `COACTUP`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `CACTUPA` in mapset `COACTUP`: 54 named fields, 74 unnamed static-text fields, symbolic map `CPY-COACTUP` (`app/bms/COACTUP.bms`, `app/cpy-bms/COACTUP.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COACTUPC` sends and receives mapset `COACTUP` in `LIT-THISMAPSET` and is the only program that uses the map (`app/cbl/COACTUPC.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "54 named fields, 43 input and 11 protected, 705 characters in total, on map `CACTUPA` (evidence `EV-05-023`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CAUP`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 54 named fields (`app/bms/COACTUP.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COACTUPC.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CAUP` (account update) and where the conversation breaks",
+            "source": "flowchart LR\n    AU[\"Account update `CAUP` — map `CACTUPA`\"] -->|account id| FD[\"Read `CXACAIX`, `ACCTDAT`, `CUSTDAT`\"]\n    FD --> SH[\"Show record, open editable fields\"]\n    SH -->|ENTER| ED[\"Edit every accepted field\"]\n    ED -->|invalid| SH\n    ED -->|valid| CF[\"Ask for confirmation\"]\n    CF -->|F5| WR[\"Lock and rewrite `ACCTDAT` then `CUSTDAT`\"]\n    WR --> OK[\"Changes committed to database\"]\n    WR -->|lock or write failure| SH\n    SH -->|PF3| BK[\"XCTL back to the calling program or `PGM-COMEN01C`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class AU,SH,ED,CF core\n    class FD,WR store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CCLI` credit card list — `TXN-CCLI`, program `PGM-COCRDLIC`, mapset `MAP-COCRDLI`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**List the credit cards that belong to an account**, seven to a page, and mark one row for viewing or update (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, browse-based: the card file is browsed, paged forward and backward, and seven rows are shown at a time (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Two input fields on map `CCRDLIA`, an account id and a card number; `PF7`/`PF8` page and a row action selects a card (`app/bms/COCRDLI.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "Up to seven rows of account, card and status, a page number, and information and error lines in `ERRMSG` (evidence `EV-05-006`; `app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`CARDDAT:read` (`TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`), browsed with start, read-next, read-prev and end-browse verbs. The account alternate index is declared but never read (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COCRDLI`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY`, the record copybooks `CPY-CVACT02Y` and `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to `PGM-COCRDSLC` for an `S` row and `PGM-COCRDUPC` for a `U` row, and to the menu when no row is selected (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each reported on the screen, not in the job log; an end of file ends a page cleanly instead of abending (evidence `EV-05-006`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COCRDLIC`'s verbs, the fields of `CCRDLIA` and the copybooks; [[ev|Inferred]] for the card-list purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "_group": "`MAP-COCRDLI` — map `CCRDLIA` in mapset `COCRDLI`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `CCRDLIA` in mapset `COCRDLI`: 45 named fields, 27 unnamed static-text fields, symbolic map `CPY-COCRDLI` (`app/bms/COCRDLI.bms`, `app/cpy-bms/COCRDLI.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COCRDLIC` sends and receives mapset `COCRDLI` in `LIT-THISMAPSET` and is the only program that uses the map (`app/cbl/COCRDLIC.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "45 named fields, 2 input and 43 protected, 470 characters in total, on map `CCRDLIA` (evidence `EV-05-024`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCLI`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 45 named fields (`app/bms/COCRDLI.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COCRDLIC.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CCLI` (credit card list) and where the conversation breaks",
+            "source": "flowchart LR\n    CL[\"Card list `CCLI` — map `CCRDLIA`\"] -->|account, card, or neither| ED[\"Edit the filters\"]\n    ED -->|valid| BR[\"Browse `CARDDAT`, seven rows\"]\n    BR --> SH[\"Show the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`S` beside a row| D[\"program `PGM-COCRDSLC` `CCDL`\"]\n    SH -->|`U` beside a row| U[\"program `PGM-COCRDUPC` `CCUP`\"]\n    ED -->|bad filter| CL\n    SH -->|PF3| BK[\"XCTL to the menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class CL,ED,SH core\n    class BR store\n    class D,U,BK good"
+          }
+        },
+        {
+          "title": "`CCDL` credit card view — `TXN-CCDL`, program `PGM-COCRDSLC`, mapset `MAP-COCRDSL`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Show one credit card**: number, account, CVV, embossed name, expiry and active status, reached from the card list or by typing the keys (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, inquiry only: two reads and no update verb, so the card screen cannot change a card (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Two input fields on map `CCRDSLA`, an account id and an optional card number; without the card number the first card is shown (`app/bms/COCRDSL.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The card fields on 15 named screen fields, an information line and an error line in `ERRMSG` (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`CARDDAT:read` (`TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`). `CARDAIX:read` (`TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`), the account alternate index read when no card number was given (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COCRDSL`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY`, the record copybooks `CPY-CVACT02Y`, `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to the calling program or `PGM-COMEN01C` when the `COMMAREA` names neither (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each answered with a message instead of a read; an unhandled response on either read abends the task (evidence `EV-05-007`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COCRDSLC`'s verbs, the fields of `CCRDSLA` and the copybooks; [[ev|Inferred]] for the card-view purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "_group": "`MAP-COCRDSL` — map `CCRDSLA` in mapset `COCRDSL`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `CCRDSLA` in mapset `COCRDSL`: 15 named fields, 16 unnamed static-text fields, symbolic map `CPY-COCRDSL` (`app/bms/COCRDSL.bms`, `app/cpy-bms/COCRDSL.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COCRDSLC` sends and receives mapset `COCRDSL` in `LIT-THISMAPSET` and is the only program that uses the map (`app/cbl/COCRDSLC.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "15 named fields, 2 input and 13 protected, 387 characters in total, on map `CCRDSLA` (evidence `EV-05-025`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCDL`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 15 named fields (`app/bms/COCRDSL.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COCRDSLC.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CCDL` (credit card view) and where the conversation breaks",
+            "source": "flowchart LR\n    CD[\"Card view `CCDL` — map `CCRDSLA`\"] -->|account, card optional| ED[\"Edit the keys\"]\n    ED -->|card supplied| K1[\"Read `CARDDAT` by account and card\"]\n    ED -->|card blank| K2[\"Read `CARDAIX` by account\"]\n    K1 --> SH[\"Show the card, read only\"]\n    K2 --> SH\n    ED -->|bad key| CD\n    K1 -->|not found| CD\n    K2 -->|not found| CD\n    SH -->|PF3| BK[\"XCTL back to the calling program\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class CD,ED,SH core\n    class K1,K2 store\n    class BK good"
+          }
+        },
+        {
+          "title": "`CCUP` credit card update — `TXN-CCUP`, program `PGM-COCRDUPC`, mapset `MAP-COCRDUP`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Change one card's mutable fields** (embossed name, status, expiry) and write the record back, which is how a lost or stolen card is blocked (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online: display, edit, confirm, update and rewrite; the header calls it a card detail request, which the code contradicts (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Five input fields on map `CCRDUPA`, an account id, a card number and the changeable fields; `F5` saves, `PF3` leaves (`app/bms/COCRDUP.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The card on 17 named screen fields with a status line, and the amended record written back; the owning account stays read-only (evidence `EV-05-008`; `app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`CARDDAT:read` and `CARDDAT:update` (`TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`): the card is read, then locked for update and rewritten in the same paragraph (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COCRDUP`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSMSG02Y`, `CPY-CSUSR01Y`, `CPY-CSSTRPFY`, the record copybooks `CPY-CVACT02Y`, `CPY-CVCUS01Y`, `CPY-CVCRD01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to the calling program or `PGM-COMEN01C` when the `COMMAREA` names neither (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each leaving the card as it was; an empty update is refused, so a form never changed cannot be committed (evidence `EV-05-008`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COCRDUPC`'s verbs, the fields of `CCRDUPA` and the copybooks; [[ev|Inferred]] for the card-update purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "_group": "`MAP-COCRDUP` — map `CCRDUPA` in mapset `COCRDUP`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `CCRDUPA` in mapset `COCRDUP`: 17 named fields, 17 unnamed static-text fields, symbolic map `CPY-COCRDUP` (`app/bms/COCRDUP.bms`, `app/cpy-bms/COCRDUP.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COCRDUPC` sends and receives mapset `COCRDUP` in `LIT-THISMAPSET` and is the only program that uses the map (`app/cbl/COCRDUPC.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "17 named fields, 5 input and 12 protected, 353 characters in total, on map `CCRDUPA` (evidence `EV-05-026`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`, with its transaction `TXN-CCUP`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 17 named fields (`app/bms/COCRDUP.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COCRDUPC.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CCUP` (credit card update) and where the conversation breaks",
+            "source": "flowchart LR\n    CU[\"Card update `CCUP` — map `CCRDUPA`\"] -->|account and card| RD[\"Read `CARDDAT`\"]\n    RD --> SH[\"Show the card, open the mutable fields\"]\n    SH -->|ENTER| ED[\"Edit name, status, expiry\"]\n    ED -->|invalid| SH\n    ED -->|valid| CF[\"Ask for confirmation\"]\n    CF -->|F5| WR[\"Read for update and rewrite `CARDDAT`\"]\n    WR --> OK[\"Changes committed to database\"]\n    WR -->|lock or write failure| SH\n    SH -->|PF3| BK[\"XCTL back to the calling program\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class CU,SH,ED,CF core\n    class RD,WR store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CT00` transaction list — `TXN-CT00`, program `PGM-COTRN00C`, mapset `MAP-COTRN00`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**List the transactions held in the transaction master**, ten to a page from the id the user types, and mark one row for viewing (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, browse-based: the transaction master is browsed by card number and processed date, ten rows to a page (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Eleven input fields on map `COTRN0A`, the transaction id that positions the browse; `ENTER` searches and a row action selects a transaction (`app/bms/COTRN00.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "Ten rows of id, date, description and amount, a page number, and an error line; the paging keys travel in the `COMMAREA` (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`TRANSACT:read` (`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`), browsed with start, read-next, read-prev and end-browse verbs (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COTRN00`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CVTRA05Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to `PGM-COTRN01C` when a row is selected, and to the calling program or the sign-on program (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each reported on the message line: a browse end closes the page cleanly instead of reporting an error (evidence `EV-05-009`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COTRN00C`'s verbs, the fields of `COTRN0A` and the copybooks; [[ev|Inferred]] for the transaction-list purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COTRN00` — map `COTRN0A` in mapset `COTRN00`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COTRN0A` in mapset `COTRN00`: 59 named fields, 30 unnamed static-text fields, symbolic map `CPY-COTRN00` (`app/bms/COTRN00.bms`, `app/cpy-bms/COTRN00.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COTRN00C` sends and receives mapset `COTRN00` in `SEND-TRNLST-SCREEN` and is the only program that uses the map (`app/cbl/COTRN00C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "59 named fields, 11 input and 48 protected, 840 characters in total, on map `COTRN0A` (evidence `EV-05-027`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT00`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 59 named fields (`app/bms/COTRN00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COTRN00C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CT00` (transaction list) and where the conversation breaks",
+            "source": "flowchart LR\n    TL[\"Transaction list `CT00` — map `COTRN0A`\"] -->|card number| BR[\"Browse `TRANSACT` by card and processed date\"]\n    BR --> SH[\"Ten rows on the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`S` beside a row| TV[\"program `PGM-COTRN01C` `CT01`\"]\n    BR -->|end of file| SH\n    SH -->|PF3| BK[\"XCTL back to the calling program\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class TL,SH core\n    class BR store\n    class TV,BK good"
+          }
+        },
+        {
+          "title": "`CT01` transaction view — `TXN-CT01`, program `PGM-COTRN01C`, mapset `MAP-COTRN01`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Show one transaction in full**, so a query about a charge is answered from the original record rather than from a summary (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, single-record read: one read and no write, so the screen cannot change history (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "One input field on map `COTRN1A`, the transaction id, typed or carried from the list screen; `ENTER` reads, `PF3` leaves (`app/bms/COTRN01.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The transaction on 21 named screen fields, and an error line in `ERRMSG` (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`TRANSACT:update` (`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`): read for update but never rewritten, so this display-only screen holds a record lock (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COTRN01`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CVTRA05Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to the list screen on `PF5`, to the calling program on `PF3`, and to the sign-on program when no `COMMAREA` is passed (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Four conditions, each answered on the message line, with the response and reason codes written to the job log for an operator (evidence `EV-05-010`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COTRN01C`'s verbs, the fields of `COTRN1A` and the copybooks; [[ev|Inferred]] for the transaction-view purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COTRN01` — map `COTRN1A` in mapset `COTRN01`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COTRN1A` in mapset `COTRN01`: 21 named fields, 35 unnamed static-text fields, symbolic map `CPY-COTRN01` (`app/bms/COTRN01.bms`, `app/cpy-bms/COTRN01.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COTRN01C` sends and receives mapset `COTRN01` in `SEND-TRNVIEW-SCREEN` and is the only program that uses the map (`app/cbl/COTRN01C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "21 named fields, 1 input and 20 protected, 416 characters in total, on map `COTRN1A` (evidence `EV-05-028`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT01`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 21 named fields (`app/bms/COTRN01.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COTRN01C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CT01` (transaction view) and where the conversation breaks",
+            "source": "flowchart LR\n    TV[\"Transaction view `CT01` — map `COTRN1A`\"] -->|transaction id| RD[\"Read `TRANSACT` with UPDATE\"]\n    RD --> SH[\"Show all 21 fields, no write\"]\n    RD -->|not found| TV\n    SH -->|PF3| BK[\"XCTL to `PGM-COTRN00C`, the menu or signon\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class TL,SH core\n    class RD store\n    class BK good"
+          }
+        },
+        {
+          "title": "`CT02` transaction add — `TXN-CT02`, program `PGM-COTRN02C`, mapset `MAP-COTRN02`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Capture a transaction by hand** when one arrives outside the daily feed, validating the card and the merchant details before writing the record (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online capture: two cross-reference reads, a browse for the highest key already used, and one write to the transaction master (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Fourteen input fields on `COTRN2A`, the confirmation flag among them; `ENTER` validates and adds the transaction, `F5` copies the last transaction, `PF3` leaves (`app/bms/COTRN02.bms`, `app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The form with an information line and an error line, and a new record keyed with the highest existing id plus one (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`CXACAIX:read`, `CCXREF:read`, `TRANSACT:read`, `TRANSACT:write` (`TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`) (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COTRN02`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CVTRA05Y`, `CPY-CVACT01Y`, `CPY-CVACT03Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`CALL 'CSUTLDTC'` twice, for the original and processed dates through `PGM-CSUTLDTC`; `XCTL` to the calling program, defaulted to the sign-on program (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Six conditions, each with the cursor on the field and no write, so no record is added while a reference read fails (evidence `EV-05-011`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COTRN02C`'s verbs, the fields of `COTRN2A` and the copybooks; [[ev|Inferred]] for the transaction-add purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COTRN02` — map `COTRN2A` in mapset `COTRN02`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COTRN2A` in mapset `COTRN02`: 21 named fields, 40 unnamed static-text fields, symbolic map `CPY-COTRN02` (`app/bms/COTRN02.bms`, `app/cpy-bms/COTRN02.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COTRN02C` sends and receives mapset `COTRN02` in `SEND-TRNADD-SCREEN` and is the only program that uses the map (`app/cbl/COTRN02C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "21 named fields, 14 input and 7 protected, 396 characters in total, on map `COTRN2A` (evidence `EV-05-029`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CT02`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 21 named fields (`app/bms/COTRN02.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COTRN02C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CT02` (transaction add) and where the conversation breaks",
+            "source": "flowchart LR\n    TA[\"Transaction add `CT02` — map `COTRN2A`\"] -->|account and card| XR[\"Read `CXACAIX`, `CCXREF`\"]\n    XR --> FM[\"Fill type, category, source, amount, dates, merchant\"]\n    FM -->|ENTER| ED[\"Validate fields and both dates via `PGM-CSUTLDTC`\"]\n    ED -->|invalid| FM\n    ED -->|valid| CF[\"Ask for confirmation\"]\n    CF -->|F5| LW[\"Browse `TRANSACT` for the last key, then write\"]\n    LW --> OK[\"New transaction id returned\"]\n    LW -->|DUPREC or other| FM\n    FM -->|PF3| BK[\"XCTL back to the calling program\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class TA,FM,ED,CF core\n    class XR,LW store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CR00` transaction reports — `TXN-CR00`, program `PGM-CORPT00C`, mapset `MAP-CORPT00`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Ask for the transaction report over a date range** and submit the job to batch, so the output comes from the scheduled program itself (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online; the only transaction that reaches into batch, building the job and writing it to a queue instead of running a report (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Ten input fields on map `CORPT0A`, one of the three report types, the start and end dates and a confirmation; `ENTER` submits, `PF3` returns (`app/bms/CORPT00.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "An information line, an error line, and up to 1,000 80-byte JCL records written to the `JOBS` queue with both report dates inside them (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "**No CICS file is read or written.** `JOBS:write`: the outbound transient-data queue, up to 1,000 80-byte records, one per JCL line (`app/cbl/CORPT00C.cbl`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-CORPT00`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CVTRA05Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`CALL 'CSUTLDTC'` twice for the start and end dates through `PGM-CSUTLDTC`; `XCTL` to the calling program, defaulted to the sign-on program (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each refusing the request before the job is built; a queue write failure leaves a partial job an operator must clear (evidence `EV-05-012`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B2`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-CORPT00C`'s verbs, the fields of `CORPT0A` and the copybooks; [[ev|Inferred]] for the report-request purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "_group": "`MAP-CORPT00` — map `CORPT0A` in mapset `CORPT00`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `CORPT0A` in mapset `CORPT00`: 17 named fields, 25 unnamed static-text fields, symbolic map `CPY-CORPT00` (`app/bms/CORPT00.bms`, `app/cpy-bms/CORPT00.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-CORPT00C` sends and receives mapset `CORPT00` in `SEND-TRNRPT-SCREEN` and is the only program that uses the map (`app/cbl/CORPT00C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "17 named fields, 10 input and 7 protected, 206 characters in total, on map `CORPT0A` (evidence `EV-05-030`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B2`, with its transaction `TXN-CR00`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 17 named fields (`app/bms/CORPT00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CR00` (transaction reports) and where the conversation breaks",
+            "source": "flowchart LR\n    RP[\"Transaction reports `CR00` — map `CORPT0A`\"] -->|report type and date range| ED[\"Validate both dates via `PGM-CSUTLDTC`\"]\n    ED -->|invalid| RP\n    ED -->|valid| CF[\"Ask for confirmation in `CONFIRM`\"]\n    CF -->|`Y`| JW[\"Write the job's JCL line by line to TDQ `JOBS`\"]\n    JW --> JOB[\"JCL lands on `INREADER` for the job entry subsystem\"]\n    JW -->|queue error| RP\n    CF -->|`N`| RP\n    RP -->|PF3| BK[\"XCTL back to the menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class RP,ED,CF core\n    class JW store\n    class JOB,BK good"
+          }
+        },
+        {
+          "title": "`CB00` bill payment — `TXN-CB00`, program `PGM-COBIL00C`, mapset `MAP-COBIL00`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Pay the account balance in full** and record a matching transaction, so the money taken and the spending it settles share one history (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online; the only transaction that moves money, updating the account master and writing a payment transaction in one conversation (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Two input fields on map `COBIL0A`, the account id and a confirmation; `ENTER` reads the account, a confirmation posts, `PF4` clears the screen (`app/bms/COBIL00.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The balance in `CURBAL`, an information line, and the new transaction record with the balance reduced, all in one task (evidence `EV-05-046`; `app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`ACCTDAT:update`, `CXACAIX:read`, `TRANSACT:read`, `TRANSACT:write` (`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`, `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`), four accesses across three files (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COBIL00`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CVACT01Y`, `CPY-CVACT03Y`, `CPY-CVTRA05Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to the calling program, defaulted to `PGM-COMEN01C`, or to the sign-on program when the `COMMAREA` is empty (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Eight conditions; the writes are ordered so the balance and the history disagree when the rewrite fails after the payment write (evidence `EV-05-013`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COBIL00C`'s verbs, the fields of `COBIL0A` and the copybooks; [[ev|Inferred]] for the payment purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COBIL00` — map `COBIL0A` in mapset `COBIL00`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COBIL0A` in mapset `COBIL00`: 10 named fields, 14 unnamed static-text fields, symbolic map `CPY-COBIL00` (`app/bms/COBIL00.bms`, `app/cpy-bms/COBIL00.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COBIL00C` sends and receives mapset `COBIL00` in `SEND-BILLPAY-SCREEN` and is the only program that uses the map (`app/cbl/COBIL00C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "10 named fields, 2 input and 8 protected, 212 characters in total, on map `COBIL0A` (evidence `EV-05-031`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B4`, with its transaction `TXN-CB00`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 10 named fields (`app/bms/COBIL00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COBIL00C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CB00` (bill payment) and where the conversation breaks",
+            "source": "flowchart LR\n    BP[\"Bill payment `CB00` — map `COBIL0A`\"] -->|account id| RA[\"Read `ACCTDAT` for update\"]\n    RA --> SH[\"Show the balance\"]\n    SH -->|confirm| RX[\"Read `CXACAIX` for the card\"]\n    RX --> NU[\"Find the last `TRANSACT` key\"]\n    NU --> WR[\"Write the payment to `TRANSACT`\"]\n    WR --> UA[\"Rewrite `ACCTDAT` with the balance paid\"]\n    UA --> OK[\"Payment successful, transaction id shown\"]\n    RA -->|not found| BP\n    WR -->|duplicate key or error| BP\n    SH -->|PF3| BK[\"XCTL back to the menu or signon\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class BP,SH core\n    class RA,RX,NU,WR,UA store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CU00` list users — `TXN-CU00`, program `PGM-COUSR00C`, mapset `MAP-COUSR00`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**List the security records**, so an administrator sees who may sign on and marks one row to update or delete (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, browse-based over the security file, ten records to a page (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Eleven input fields on map `COUSR0A`, an optional user id filter; `ENTER` searches, `PF7`/`PF8` page and a row action selects a record (`app/bms/COUSR00.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "Ten rows of user id, name and type, a page number and an error line; the paging keys travel in the `COMMAREA` (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`USRSEC:read` (`TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`), browsed with start, read-next, read-prev and end-browse verbs (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COUSR00`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` to `PGM-COUSR02C` for a `U` row, to `PGM-COUSR03C` for a `D` row, and to the administration menu on `PF3` (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Four conditions, each answered on the message line with the list returned: a failed browse reports a message rather than abending (evidence `EV-05-014`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR00C`'s verbs, the fields of `COUSR0A` and the copybooks; [[ev|Inferred]] for the user-list purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COUSR00` — map `COUSR0A` in mapset `COUSR00`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COUSR0A` in mapset `COUSR00`: 59 named fields, 30 unnamed static-text fields, symbolic map `CPY-COUSR00` (`app/bms/COUSR00.bms`, `app/cpy-bms/COUSR00.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COUSR00C` sends and receives mapset `COUSR00` in `SEND-USRLST-SCREEN` and is the only program that uses the map (`app/cbl/COUSR00C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "59 named fields, 11 input and 48 protected, 702 characters in total, on map `COUSR0A` (evidence `EV-05-032`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU00`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 59 named fields (`app/bms/COUSR00.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR00C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CU00` (list users) and where the conversation breaks",
+            "source": "flowchart LR\n    UL[\"User list `CU00` — map `COUSR0A`\"] -->|optional user id| BR[\"Browse `USRSEC`\"]\n    BR --> SH[\"Ten rows on the page\"]\n    SH -->|PF8 / PF7| BR\n    SH -->|`U` beside a row| UU[\"program `PGM-COUSR02C` `CU02`\"]\n    SH -->|`D` beside a row| UD[\"program `PGM-COUSR03C` `CU03`\"]\n    SH -->|PF3| BK[\"XCTL to the admin menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class UL,SH core\n    class BR store\n    class UU,UD,BK good"
+          }
+        },
+        {
+          "title": "`CU01` add user — `TXN-CU01`, program `PGM-COUSR01C`, mapset `MAP-COUSR01`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Add a security record** so a new clerk or administrator can sign on: id, name, password and user type (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online capture into the security file: one write and no read, so a duplicate key is the only file-level refusal (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "The five input fields of map `COUSR1A` — the clerk's name, user id, password and user type — all required; `ENTER` writes (`app/bms/COUSR01.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The form with an information line or an error line naming the missing field, and on success a new 80-byte record (`app/cpy/CSUSR01Y.cpy`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`USRSEC:write` (`TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`): the program reads nothing, so a user id that already exists is caught by the write (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COUSR01`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` back to the administration menu, and to the sign-on program when the `COMMAREA` is empty (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Four conditions, each answered on the form with nothing written: a duplicate id is refused by the write, not by a prior look-up (evidence `EV-05-015`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR01C`'s verbs, the fields of `COUSR1A` and the copybooks; [[ev|Inferred]] for the user-add purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COUSR01` — map `COUSR1A` in mapset `COUSR01`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COUSR1A` in mapset `COUSR01`: 12 named fields, 16 unnamed static-text fields, symbolic map `CPY-COUSR01` (`app/bms/COUSR01.bms`, `app/cpy-bms/COUSR01.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COUSR01C` sends and receives mapset `COUSR01` in `SEND-USRADD-SCREEN` and is the only program that uses the map (`app/cbl/COUSR01C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "12 named fields, 5 input and 7 protected, 243 characters in total, on map `COUSR1A` (evidence `EV-05-033`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU01`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 12 named fields (`app/bms/COUSR01.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR01C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CU01` (add user) and where the conversation breaks",
+            "source": "flowchart LR\n    UA[\"Add user `CU01` — map `COUSR1A`\"] -->|five fields| ED[\"Check that none is empty\"]\n    ED -->|empty| UA\n    ED -->|complete| WR[\"Write a record to `USRSEC`\"]\n    WR --> OK[\"User added\"]\n    WR -->|duplicate key| UA\n    UA -->|PF3| BK[\"XCTL to the admin menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class UA,ED core\n    class WR store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CU02` update user — `TXN-CU02`, program `PGM-COUSR02C`, mapset `MAP-COUSR02`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Change a user's record**: name, password or user type, which is how a password is reset and a user promoted or demoted (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online: read, edit, confirm and rewrite over the security file (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "Five input fields on map `COUSR2A`, a user id to fetch the record plus name, password and user type; `ENTER` validates, `F5` saves (`app/bms/COUSR02.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The record on 12 screen fields with a save prompt, and the amended record written back; paging keys travel in the `COMMAREA` (evidence `EV-05-016`; `app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`USRSEC:update` (`TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`): the record is read for update and rewritten in a later paragraph (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COUSR02`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` back to the administration menu, and to the sign-on program when the `COMMAREA` is empty (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Five conditions, each answered on the form: an unchanged form is refused, so an administrator cannot commit an empty change (evidence `EV-05-016`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR02C`'s verbs, the fields of `COUSR2A` and the copybooks; [[ev|Inferred]] for the user-update purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COUSR02` — map `COUSR2A` in mapset `COUSR02`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COUSR2A` in mapset `COUSR02`: 12 named fields, 17 unnamed static-text fields, symbolic map `CPY-COUSR02` (`app/bms/COUSR02.bms`, `app/cpy-bms/COUSR02.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COUSR02C` sends and receives mapset `COUSR02` in `SEND-USRUPD-SCREEN` and is the only program that uses the map (`app/cbl/COUSR02C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "12 named fields, 5 input and 7 protected, 243 characters in total, on map `COUSR2A` (evidence `EV-05-034`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU02`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 12 named fields (`app/bms/COUSR02.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR02C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CU02` (update user) and where the conversation breaks",
+            "source": "flowchart LR\n    UU[\"Update user `CU02` — map `COUSR2A`\"] -->|user id| RD[\"Read `USRSEC` for update\"]\n    RD --> SH[\"Show the record\"]\n    SH -->|ENTER| ED[\"Check the fields and that something changed\"]\n    ED -->|invalid or unchanged| SH\n    ED -->|valid| CF[\"Press PF5 to save\"]\n    CF --> WR[\"Rewrite `USRSEC`\"]\n    WR --> OK[\"User updated\"]\n    RD -->|not found| UU\n    SH -->|PF3| BK[\"XCTL to the admin menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class UU,SH,ED,CF core\n    class RD,WR store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CU03` delete user — `TXN-CU03`, program `PGM-COUSR03C`, mapset `MAP-COUSR03`",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Remove a security record** so a leaver cannot sign on: read the user, show who it is, confirm and delete (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online: read for update and delete over the security file (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "One input field on map `COUSR3A`, the user id to fetch the record, then a confirmation; `ENTER` reads, `F5` deletes, `PF3` leaves (`app/bms/COUSR03.bms`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "The name and user type in read-only fields with a delete prompt, or an error line; on success the record is gone (evidence `EV-05-017`; `app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "`USRSEC:update` (`TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`): read for update then deleted, and nothing stops an administrator deleting their own signed-on record (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "`CPY-COCOM01Y`, `CPY-COUSR03`, `CPY-COTTL01Y`, `CPY-CSDAT01Y`, `CPY-CSMSG01Y`, `CPY-CSUSR01Y`, and `DFHAID`/`DFHBMSCA` (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "`XCTL` back to the administration menu, and to the sign-on program when the `COMMAREA` is empty (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "Four conditions, each answered on the form: the failure message says update on a delete, a wording defect a replacement should not inherit (evidence `EV-05-017`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the CSD definitions, `PGM-COUSR03C`'s verbs, the fields of `COUSR3A` and the copybooks; [[ev|Inferred]] for the user-delete purpose (`app/csd/CARDDEMO.CSD`, `app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "_group": "`MAP-COUSR03` — map `COUSR3A` in mapset `COUSR03`"
+            },
+            {
+              "element": "Map / mapset",
+              "detail": "Map `COUSR3A` in mapset `COUSR03`: 11 named fields, 15 unnamed static-text fields, symbolic map `CPY-COUSR03` (`app/bms/COUSR03.bms`, `app/cpy-bms/COUSR03.CPY`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Sending program",
+              "detail": "`PGM-COUSR03C` sends and receives mapset `COUSR03` in `SEND-USRDEL-SCREEN` and is the only program that uses the map (`app/cbl/COUSR03C.cbl`)."
+            },
+            {
+              "element": "Fields",
+              "detail": "11 named fields, 1 input and 10 protected, 235 characters in total, on map `COUSR3A` (evidence `EV-05-035`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Rehost]] — `WAVE-B1`, with its transaction `TXN-CU03`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Observed]] for the map, its mapset, the sending program and the 11 named fields (`app/bms/COUSR03.bms`, `app/csd/CARDDEMO.CSD`, `app/cbl/COUSR03C.cbl`)."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CU03` (delete user) and where the conversation breaks",
+            "source": "flowchart LR\n    UD[\"Delete user `CU03` — map `COUSR3A`\"] -->|user id| RD[\"Read `USRSEC` for update\"]\n    RD --> SH[\"Show the record read only\"]\n    SH -->|PF5| DL[\"Delete the record from `USRSEC`\"]\n    DL --> OK[\"User deleted\"]\n    RD -->|not found| UD\n    DL -->|delete failed| UD\n    SH -->|PF3| BK[\"XCTL to the admin menu\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef good fill:#dcfce7,stroke:#16a34a,color:#0f172a\n    class UD,SH core\n    class RD,DL store\n    class OK,BK good"
+          }
+        },
+        {
+          "title": "`CDV1` developer transaction 1 — `TXN-CDV1`, program `COCRDSEC`, with no source member",
+          "table": [
+            {
+              "element": "Purpose",
+              "detail": "**Not established.** The only descriptions are `DEVELOPER TRANSACTION - 1` and `CREDIT CARD SEARCH`, so what it does is open (`OG-32`, `app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Kind",
+              "detail": "CICS online, installed and enabled, with no program source: the CICS definition binds `CDV1` to `COCRDSEC`, a program with no member beside its siblings (`app/csd/CARDDEMO.CSD`)."
+            },
+            {
+              "element": "Inputs",
+              "detail": "**Not established.** No mapset and no transaction id attribute are bound, so neither the keys nor the fields are known (`OG-32`)."
+            },
+            {
+              "element": "Outputs",
+              "detail": "**Not established** (`OG-32`)."
+            },
+            {
+              "element": "Files accessed",
+              "detail": "**Not established** (`OG-32`)."
+            },
+            {
+              "element": "Copybooks",
+              "detail": "**None can be attributed** (`OG-32`) (evidence `EV-05-018`)."
+            },
+            {
+              "element": "Calls",
+              "detail": "**Not established** (`OG-32`)."
+            },
+            {
+              "element": "Error paths",
+              "detail": "No source, so no error path can be stated; two readings of the name stay unresolved (`OG-32`, `OG-31`) (evidence `EV-05-018`)."
+            },
+            {
+              "element": "Disposition",
+              "detail": "[[disp|Refactor]] — `WAVE-B3`."
+            },
+            {
+              "element": "Evidence",
+              "detail": "[[ev|Needs SME]] for everything beyond the CICS definitions, which are [[ev|Observed]]: the program source the rows describe is the gap itself (`OG-32`, [[ref|OG||document 10]])."
+            }
+          ],
+          "diagram": {
+            "caption": "How a user moves through `CDV1` (developer transaction 1) and where the conversation breaks",
+            "source": "flowchart LR\n    T[\"CSD statement `DEFINE TRANSACTION(CDV1)` — DEVELOPER TRANSACTION - 1\"] --> P[\"CSD statement `DEFINE PROGRAM(COCRDSEC)` — CREDIT CARD SEARCH\"]\n    P --> X[\"No source member exists for program `COCRDSEC`\"]\n    X --> Y[\"Inputs, outputs, files and error paths cannot be established\"]\n    Z[\"The card-search program that does exist is `COCRDSLC`, bound to `TXN-CCDL`\"] --> X\n    classDef crit fill:#fee2e2,stroke:#dc2626,color:#0f172a\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class T,P core\n    class X,Y crit\n    class Z gray"
+          }
+        }
+      ]
+    },
+    "state_and_conversation_management": {
+      "text": "**Every conversation is pseudo-conversational**: a program sends a screen, ends the task, and the next entry rebuilds it from the `COMMAREA` it is handed, so no temporary storage queue carries state. Twelve of the seventeen lengthen the `COMMAREA`, seven with a `CDEMO-` group and five with a `WS-THIS-PROGCOMMAREA`, so a program can receive more than it sent (`app/cpy/COCOM01Y.cpy`, `app/cbl/COCRDLIC.cbl`).",
+      "table": [
+        {
+          "state_carrier": "`CARDDEMO-COMMAREA` (`CPY-COCOM01Y`)",
+          "used_by": "Every one of the seventeen online programs passes it on with each transfer and each task end; `TXN-CDV1` cannot be attributed ([[ref|OG||document 10]]).",
+          "size_and_life": "160 bytes, 16 elementary items in 5 groups, created at sign-on by `TXN-CC00` and alive until the user leaves with `PF3` (evidence `EV-05-037`).",
+          "what_it_holds": "The user and type, the programs and transactions they came from and go to, the customer, account and card in hand, and the last map.",
+          "hidden_state": "**Yes.** It is read without validation, every field is writable by any program, and it alone sets the user and account a screen works on."
+        },
+        {
+          "state_carrier": "`CDEMO-CT00-INFO`, appended to the copied commarea in `PGM-COTRN00C`",
+          "used_by": "`TXN-CT00`",
+          "size_and_life": "58 bytes: two 16-byte ids, a page number, two flags and a selected id, living as long as the conversation (evidence `EV-05-038`; `app/cbl/COTRN00C.cbl`).",
+          "what_it_holds": "The first and last transaction id on the page, the page number, whether a next page exists, and the row selected.",
+          "hidden_state": "Yes: losing it puts the user back at the top of the file with no message."
+        },
+        {
+          "state_carrier": "`CDEMO-CT01-INFO`, appended in `PGM-COTRN01C`",
+          "used_by": "`TXN-CT01`",
+          "size_and_life": "58 bytes of the same shape, declared and carried although the view screen pages nothing (`app/cbl/COTRN01C.cbl`).",
+          "what_it_holds": "The same five items as the list screen: two ids, a page number, two flags and a selected id.",
+          "hidden_state": "Yes, and it carries fields the screen never uses, the shape a copied design leaves behind."
+        },
+        {
+          "state_carrier": "`CDEMO-CT02-INFO`, appended in `PGM-COTRN02C`",
+          "used_by": "`TXN-CT02`",
+          "size_and_life": "58 bytes of the same shape, living as long as the conversation (`app/cbl/COTRN02C.cbl`).",
+          "what_it_holds": "Two ids, a page number, two flags and a selected id, used here to seed the key of the transaction being added.",
+          "hidden_state": "Yes: the id of a new transaction comes from state carried in the commarea."
+        },
+        {
+          "state_carrier": "`CDEMO-CB00-INFO`, appended in `PGM-COBIL00C`",
+          "used_by": "`TXN-CB00`",
+          "size_and_life": "58 bytes of the same shape, living as long as the conversation (`app/cbl/COBIL00C.cbl`).",
+          "what_it_holds": "Two ids, a page number, two flags and the selected transaction id the payment screen accepts.",
+          "hidden_state": "Yes: a payment screen can be entered with an account already chosen in the commarea."
+        },
+        {
+          "state_carrier": "`CDEMO-CU00-INFO`, appended in `PGM-COUSR00C`",
+          "used_by": "`TXN-CU00`",
+          "size_and_life": "34 bytes: two 8-byte user ids, a page number, two flags and an 8-byte selected id, living as long as the conversation (`app/cbl/COUSR00C.cbl`).",
+          "what_it_holds": "The first and last user id on the page, the page number, whether a next page exists and the row selected.",
+          "hidden_state": "Yes: the selection that decides which record is deleted travels in the commarea."
+        },
+        {
+          "state_carrier": "`CDEMO-CU02-INFO`, appended in `PGM-COUSR02C`",
+          "used_by": "`TXN-CU02`",
+          "size_and_life": "34 bytes of the same shape, living as long as the conversation (`app/cbl/COUSR02C.cbl`).",
+          "what_it_holds": "First and last user id, page number, two flags and the selected id.",
+          "hidden_state": "Yes: entering from the user list pre-fetches the id from the commarea's selection, so the screen acts on the row the list chose."
+        },
+        {
+          "state_carrier": "`CDEMO-CU03-INFO`, appended in `PGM-COUSR03C`",
+          "used_by": "`TXN-CU03`",
+          "size_and_life": "34 bytes of the same shape, living as long as the conversation (`app/cbl/COUSR03C.cbl`).",
+          "what_it_holds": "First and last user id, page number, two flags and the id of the record about to be deleted.",
+          "hidden_state": "**Yes, and the most consequential of them:** the record to delete comes from the commarea, not from the field the administrator read."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDLIC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CCLI`",
+          "size_and_life": "58 bytes in a 2,000-byte buffer, restored on each entry, living as long as the conversation (evidence `EV-05-039`; `app/cbl/COCRDLIC.cbl`).",
+          "what_it_holds": "The last and first card key on the page, the screen number shown as `PAGENO`, the last-page and next-page flags, and a return flag.",
+          "hidden_state": "**Yes, carried like every other screen's state**: the buffer follows the 160-byte base and the next entry restores it, so paging resumes where it stopped."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COACTVWC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CAVW`",
+          "size_and_life": "12 bytes, initialised on a cold start or a fresh menu entry and restored from `DFHCOMMAREA` on every later one.",
+          "what_it_holds": "Two items: the program and the transaction the user came from.",
+          "hidden_state": "Yes: carried in the commarea and returned on every entry, although the program never tests its two fields (`app/cbl/COACTVWC.cbl`)."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDSLC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CCDL`",
+          "size_and_life": "12 bytes, initialised on a cold start or a fresh menu entry and restored from `DFHCOMMAREA` on every later one.",
+          "what_it_holds": "Two items: the program and the transaction the user came from.",
+          "hidden_state": "Yes: carried in the commarea and returned on every entry, although the program never tests its two fields (`app/cbl/COCRDSLC.cbl`)."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COACTUPC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CAUP`",
+          "size_and_life": "Returned in a 2,000-byte buffer after the 160-byte base on every entry, so it lives as long as the conversation.",
+          "what_it_holds": "Three things: the step the conversation has reached, the account and customer records as fetched, and the same records as changed.",
+          "hidden_state": "Yes: it carries the step reached and the record as fetched, so a later entry acts on state the user did not retype (`app/cbl/COACTUPC.cbl`)."
+        },
+        {
+          "state_carrier": "`WS-THIS-PROGCOMMAREA` in `PGM-COCRDUPC`, appended after the 160-byte base and returned in a 2,000-byte buffer",
+          "used_by": "`TXN-CCUP`",
+          "size_and_life": "329 bytes: a step flag, the old and new card details and the card record, in a 2,000-byte buffer.",
+          "what_it_holds": "The step the card conversation has reached, the card details as fetched and as the user changed them, and the card record to be written.",
+          "hidden_state": "Yes: the fetched and changed card both travel in the commarea, so a later entry confirms changes from state the task no longer holds (`app/cbl/COCRDUPC.cbl`)."
+        },
+        {
+          "state_carrier": "`JOBS` transient data queue",
+          "used_by": "`TXN-CR00` only",
+          "size_and_life": "One 80-byte fixed record per JCL line, external to the region and outliving the task (`app/csd/CARDDEMO.CSD`, `app/cbl/CORPT00C.cbl`).",
+          "what_it_holds": "The job card, `JCLLIB`, the `TRANREPT` step, the control statements carrying the two dates, and `/*EOF`.",
+          "hidden_state": "No: the queue is where the job goes, and whatever reads `INREADER` sees it."
+        }
+      ]
+    },
+    "online_and_batch_interaction_points": {
+      "table": [
+        {
+          "point": "The batch window is two operator commands, not a clock",
+          "what_happens": "`CLCIFIL` closes five of the eight CICS files and `OPCIFIL` reopens them; the card and customer masters are closed by their load jobs (evidence `EV-05-040`).",
+          "when": "Between the two members in the documented run order; no start time, end time or duration is documented anywhere (`README.md`).",
+          "what_the_target_must_keep": "An equivalent way to take the eight CICS files from the online side and give them back, or a store both sides can share."
+        },
+        {
+          "point": "The card master, its alternate-index path and the customer master are closed by their own load jobs",
+          "what_happens": "The card, card-index and customer masters are closed and reopened by the jobs that replace them, and `JOB-DUSRSECJ` also deletes and redefines `USRSEC` (evidence `EV-05-041`).",
+          "when": "Each window is bounded by the member that owns it rather than by the shared pair, inside the documented orders (`README.md`).",
+          "what_the_target_must_keep": "A decision on what a card or account enquiry may see while its master is replaced; today's behaviour is a runtime gap (`OG-41`)."
+        },
+        {
+          "point": "A report is requested online and produced in batch",
+          "what_happens": "`TXN-CR00` writes the job to the `JOBS` queue for `INREADER`, and both report dates travel inside the job's own JCL (evidence `EV-05-042`).",
+          "when": "When the user confirms; the queue's reader then schedules the job, which no source shows (`OG-46`).",
+          "what_the_target_must_keep": "The hand-off and the way the parameters travel: a target expecting dates as job arguments or a scheduler prompt will report the wrong period."
+        },
+        {
+          "point": "Online capture and batch posting write the same transaction master",
+          "what_happens": "`TXN-CT02` and `TXN-CB00` key new records by browsing to the last and adding one; `PGM-CBTRN02C` uses the id its input carries (evidence `EV-05-043`).",
+          "when": "Whenever the region holds the transaction master open; in batch during the closed window.",
+          "what_the_target_must_keep": "One owner of the transaction key sequence: three writers use three rules, so keeping any one of them collides once two run together."
+        },
+        {
+          "point": "The security file the sign-on screen reads is seeded in batch",
+          "what_happens": "A setup job builds the security cluster from ten in-stream records, and the online user transactions then rewrite and delete the same records (evidence `EV-05-044`).",
+          "when": "At installation and whenever a cycle is set up from known data.",
+          "what_the_target_must_keep": "The 80-byte security record and its 8-character key, which every sign-on and user-administration transaction depends on (`app/cpy/CSUSR01Y.cpy`)."
+        }
+      ]
+    },
+    "interfaces": {
+      "text": "**The region and the batch cycle share eight VSAM data sets that the register counts as one interface**, `IFC-24`, so both sides share the record layouts and key spaces behind it. The screen, the job queue and the operator commands are the remaining crossings, whose identifiers the register owns ([[ref|2|interface_register|the interface register]]).",
+      "table": [
+        {
+          "id": "`IFC-23`",
+          "direction": "Two-way",
+          "what": "`3270` terminal session: keystrokes and field values in, a formatted map and a message out, across seventeen mapsets and 441 named fields",
+          "used_by": "Seventeen transactions, each against its documented mapset, plus `TXN-CDV1`, whose program has no mapset (`OG-32`)",
+          "coupling": "Tight: the field positions are the interface, and a screen-scraped consumer depends on them field by field (`app/bms/COSGN00.bms`, `app/bms/COCRDLI.bms`)."
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Two-way",
+          "what": "`USRSEC`, the security master: read at sign-on and by the user list, written by add, rewritten by update and deleted",
+          "used_by": "`TXN-CC00`, `TXN-CU00`, `TXN-CU01`, `TXN-CU02`, `TXN-CU03`",
+          "coupling": "Tight"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Two-way",
+          "what": "`ACCTDAT`, the account master: read for inquiry and for update, rewritten by account update and by bill payment",
+          "used_by": "`TXN-CAVW`, `TXN-CAUP`, `TXN-CB00`",
+          "coupling": "Tight"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Two-way",
+          "what": "`CUSTDAT`, the customer master: read by account view and account update, rewritten by account update alone",
+          "used_by": "`TXN-CAVW`, `TXN-CAUP`",
+          "coupling": "Tight"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Two-way",
+          "what": "`CARDDAT`, the card master: browsed for the list, read for view, read for update and rewritten by card update",
+          "used_by": "`TXN-CCLI`, `TXN-CCDL`, `TXN-CCUP`",
+          "coupling": "Tight"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Inbound",
+          "what": "`CARDAIX`, the card alternate index by account key, read when the user gives an account but no card number",
+          "used_by": "`TXN-CCDL`",
+          "coupling": "Loose: a read-only path over data the card master already holds"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Inbound",
+          "what": "`CXACAIX`, the cross-reference alternate index by account key, read to find the card tying an account to its customer",
+          "used_by": "`TXN-CAVW`, `TXN-CAUP`, `TXN-CB00`, `TXN-CT02`",
+          "coupling": "Loose"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Inbound",
+          "what": "`CCXREF`, the card-to-account cross reference by card number, read to check a card belongs to the account",
+          "used_by": "`TXN-CT02`",
+          "coupling": "Loose"
+        },
+        {
+          "id": "`IFC-24`",
+          "direction": "Two-way",
+          "what": "`TRANSACT`, the transaction master: browsed and read by the three transaction screens, and added to by capture and bill payment",
+          "used_by": "`TXN-CT00`, `TXN-CT01`, `TXN-CT02`, `TXN-CB00`",
+          "coupling": "Tight: an added transaction's key is derived by browsing the transaction master, so online and batch share its key space"
+        },
+        {
+          "id": "`IFC-25`",
+          "direction": "Outbound",
+          "what": "`JOBS` transient data queue to `INREADER`: 80-byte JCL records written one at a time, ending with `/*EOF`",
+          "used_by": "`TXN-CR00`",
+          "coupling": "Loose: a queue write with no reply, so a failure is only reported on the screen"
+        },
+        {
+          "id": "`IFC-26`",
+          "direction": "Inbound",
+          "what": "The operator command boundary: CICS files taken from the online side and given back, by console command and by load job (evidence `EV-05-045`)",
+          "used_by": "`JOB-CLOSEFIL`, `JOB-OPENFIL`, `JOB-CARDFILE`, `JOB-CUSTFILE`, `JOB-TRANFILE`",
+          "coupling": "Loose: a console command to the region's command queue, so either side can be replaced without the other's code changing"
+        }
+      ],
+      "text_2": "**What a target must preserve here.** Seven of the eight VSAM crossings are plain record interfaces any store keeping the keys can replace. The transaction master is not: its key sequence has more than one writer, so the target must decide which owns it ([[ref|5|online_and_batch_interaction_points|the interaction point on the transaction master]]). Screen positions are the easiest thing to miss."
+    }
+  }
+}

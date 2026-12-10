@@ -1,0 +1,2047 @@
+{
+  "informs": "Which jobs must move together, what each reads and writes, which steps cannot be re-run, which programs have no entry point, and where the documented run order fails.",
+  "intro": [
+    "The batch side carries the work that cannot run as a single online transaction. **Its jobs depend on each other's files**, and the order that satisfies those dependencies is not scheduled.",
+    "The cycle exists to post a day's card transactions. Nine jobs rebuild the account, card, customer and cross-reference masters, create the empty transaction master and load the four reference files first, so the batch side is a rebuild cycle rather than an incremental one, and a load run out of turn discards posted work."
+  ],
+  "sections": {
+    "summary": {
+      "text": "The batch estate is **29 jobs and 79 steps, and only eight steps run in-house code**; IBM utilities do the rest. Seven streams rebuild, post, price and report a day's card transactions, so migration is mostly job control and file definition. Two of the ten batch programs have no entry point.",
+      "kpis": [
+        {
+          "value": "29",
+          "label": "`JOB-` units, one per job member",
+          "tone": "ok"
+        },
+        {
+          "value": "10",
+          "label": "batch COBOL programs, 8 of them run by a job",
+          "tone": "md"
+        },
+        {
+          "value": "79",
+          "label": "program steps across those 29 jobs"
+        },
+        {
+          "value": "7",
+          "label": "generation data groups defined by 8 `DEFINE GENERATIONDATAGROUP` statements"
+        },
+        {
+          "value": "0",
+          "label": "scheduler definitions, run books or job histories (`OG-01`)",
+          "tone": "hi"
+        }
+      ],
+      "list": [
+        "**The run order is a manual list, not a definition.** Two tables are its only statement, so migration must configure the sequencing the platform does not enforce (`README.md`).",
+        "**The load stream is destructive, not incremental.** Nine jobs delete and redefine the cluster they load, so a load replaces the master file rather than updating it (`app/jcl/ACCTFILE.jcl`).",
+        "**One job cannot run as the run order is written.** `JOB-POSTTRAN` writes a generation whose base only `JOB-DALYREJS` defines, and no documented order runs that job (`app/jcl/POSTTRAN.jcl`).",
+        "**Interest is posted but fees are not.** `PGM-CBACT04C` computes interest and writes a system transaction per account, while its fee paragraph carries only `To be implemented` (`app/cbl/CBACT04C.cbl`).",
+        "**The resource installation member installs a different application than the CSD does**, defining no file and programs that exist nowhere, so the CSD remains the only usable definition (`app/jcl/CBADMCDJ.jcl`).",
+        "**The build is three sample members, not a pipeline.** One compiles a batch program, one assembles and link-edits a map, one compiles CICS code, and nothing chains them (`samples/jcl/BATCMP.jcl`)."
+      ]
+    },
+    "batch_landscape": {
+      "text": "**No documented order states a frequency**, so the first column names which run order lists the job. The four groups are disjoint and total 29 jobs; the last row is the total.",
+      "table": [
+        {
+          "frequency": "In both run orders (`README.md`)",
+          "jobs": "10",
+          "streams": "`BS-01`, `BS-02`, `BS-06`",
+          "defined_but_not_scheduled": "—"
+        },
+        {
+          "frequency": "In the setup order only: 13 rows name 13 jobs, three of them nowhere else",
+          "jobs": "3",
+          "streams": "`BS-01`, `BS-02`",
+          "defined_but_not_scheduled": "—"
+        },
+        {
+          "frequency": "In the full-batch order only: 17 rows name 16 jobs, six in no other list",
+          "jobs": "6",
+          "streams": "`BS-01`, `BS-03`, `BS-04`, `BS-05`, `BS-06`",
+          "defined_but_not_scheduled": "—"
+        },
+        {
+          "frequency": "In neither order: on request, or not at all",
+          "jobs": "10",
+          "streams": "`BS-05`, `BS-07`",
+          "defined_but_not_scheduled": "10"
+        },
+        {
+          "frequency": "**Total**",
+          "jobs": "**29**",
+          "streams": "**7**",
+          "defined_but_not_scheduled": "**10**"
+        }
+      ],
+      "stream_catalog_table": [
+        {
+          "id": "`BS-01`",
+          "stream": "Setup and definition",
+          "when": "Setup order rows 1 and 13; `JOB-TRANIDX` is in the full-batch order only, at row 16 (`README.md`)",
+          "jobs": "3",
+          "waits_for": "Nothing. `JOB-ACCTFILE` and `JOB-CARDFILE` in `BS-02` need clusters this stream does not define, and rely on `JOB-OPENFIL` in `BS-06`.",
+          "estate_ref": "(new)"
+        },
+        {
+          "id": "`BS-02`",
+          "stream": "Master and reference data load",
+          "when": "Setup order rows 3 to 11; full-batch order rows 2 to 9 (`README.md`)",
+          "jobs": "9",
+          "waits_for": "The CICS files `JOB-CLOSEFIL` closes first. Each member then deletes and redefines its own cluster",
+          "estate_ref": "(new)"
+        },
+        {
+          "id": "`BS-03`",
+          "stream": "Daily transaction posting",
+          "when": "Full-batch order row 11, after the loads and after `JOB-DUSRSECJ` (`README.md`)",
+          "jobs": "1",
+          "waits_for": "The daily transaction file, and the `DALYREJS` base that no documented order defines (`OG-26`)",
+          "estate_ref": "(new)"
+        },
+        {
+          "id": "`BS-04`",
+          "stream": "Interest and fees",
+          "when": "Full-batch order row 12, after `JOB-POSTTRAN`",
+          "jobs": "1",
+          "waits_for": "The category balances posting updates, and the `PARM` date on the `EXEC` statement (`README.md`, `app/jcl/INTCALC.jcl`)",
+          "estate_ref": "(new)"
+        },
+        {
+          "id": "`BS-05`",
+          "stream": "Statements and reports",
+          "when": "Full-batch order rows 14 and 15; `JOB-TRANREPT` is in neither order and starts from the online screen",
+          "jobs": "2",
+          "waits_for": "The transaction backup `JOB-TRANBKP` creates, which `JOB-TRANREPT` reads as `TRANSACT.BKUP(+1)` (`README.md`, `app/jcl/TRANREPT.jcl`)",
+          "estate_ref": "(new)"
+        },
+        {
+          "id": "`BS-06`",
+          "stream": "Backup, combination and the batch window",
+          "when": "Setup order rows 2 and 12; full-batch rows 1, 6, 13 and 17 (`README.md`)",
+          "jobs": "4",
+          "waits_for": "Nothing upstream. `JOB-CLOSEFIL` must finish before any load or posting step, and `JOB-OPENFIL` only after the transaction work",
+          "estate_ref": "(new)"
+        },
+        {
+          "id": "`BS-07`",
+          "stream": "On-demand read, print and definition",
+          "when": "In neither order; no source states when any of these nine jobs runs (`OG-01`)",
+          "jobs": "9",
+          "waits_for": "The file the individual member names, allocated `DISP=SHR` and read by one program or utility (`app/jcl/READACCT.jcl`)",
+          "estate_ref": "(new)"
+        }
+      ]
+    },
+    "workflows": {
+      "streams": [
+        {
+          "title": "`BS-01` Setup and definition — the security file, the generation data groups and the transaction alternate index",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "Three jobs create what every other stream assumes: the user security file, seven generation data groups and the transaction alternate index. **They are one stream by dependency, not by schedule**, and no other stream runs until they have."
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-01`: the three definition jobs and the objects they create",
+              "source": "flowchart LR\n    USR[\"job `JOB-DUSRSECJ`\"] --> USRPS[\"data set `USRSEC.PS`\"]\n    USRPS --> USRVS[\"cluster `USRSEC.VSAM.KSDS`\"]\n    GDG[\"job `JOB-DEFGDGB`\"] --> BKUP[\"data set `TRANSACT.BKUP`\"]\n    GDG --> DALY[\"data set `TRANSACT.DALY`\"]\n    GDG --> RPT[\"data set `TRANREPT` LIMIT 5\"]\n    GDG --> TBK[\"data set `TCATBALF.BKUP`\"]\n    GDG --> SYS[\"data set `SYSTRAN`\"]\n    GDG --> CMB[\"data set `TRANSACT.COMBINED`\"]\n    IDX[\"job `JOB-TRANIDX`\"] --> AIX[\"alternate index `TRANSACT.VSAM.AIX` + `.AIX.PATH`\"]\n    AIX --> TR[\"cluster `TRANSACT.VSAM.KSDS`\"]\n    USRVS --> SIGNON[\"sign-on `TXN-CC00`\"]\n    BKUP --> T5[\"job `JOB-TRANBKP`, `JOB-TRANREPT` write (+1)\"]\n    GATE[\"no step in these three jobs carries `COND=`: the run order is the only gate\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class USR,GDG,IDX core\n    class USRPS,USRVS,BKUP,DALY,RPT,TBK,SYS,CMB,AIX,TR store\n    class T5 warn\n    class SIGNON,GATE gray"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-DUSRSECJ — build the user security file from records held inside the member"
+                },
+                [
+                  "What it does",
+                  "**Creates every account that can sign on**: five administrators `ADMIN001`–`ADMIN005` and five ordinary users `USER0001`–`USER0005`, sharing one password (`app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "4 steps, 1 data set read and 2 written or updated."
+                ],
+                [
+                  "Step",
+                  "`PREDEL` `EXEC PGM=IEFBR14` deletes `AWS.M2.CARDDEMO.USRSEC.PS`, so a rerun starts from nothing rather than appending (`app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP01` `EXEC PGM=IEBGENER` writes ten user records held inline in the member to the sequential file, with the record attributes (evidence `EV-04-001`; `app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP02` `EXEC PGM=IDCAMS` deletes and defines the VSAM cluster; its key, record size and space values (evidence `EV-04-001`; `app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Step 4",
+                  "`STEP03` `EXEC PGM=IDCAMS` copies the sequential file into the cluster, completing the rebuild (`app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.USRSEC.PS`, written two steps earlier and read back by `STEP03`, and the ten inline records (`app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.USRSEC.PS` and `TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "`PREDEL` runs unconditionally, so a failure after it leaves no security file, and no `COND=` stops a later step (`app/jcl/DUSRSECJ.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 1 and full-batch order row 10 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation; [[ev|Needs SME]] on the sample data, since the documented `DEFUSR01.jcl` does not exist (`OG-24`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Rehost]] — `WAVE-B1`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-DEFGDGB — define the generation data groups the rest of the cycle writes into"
+                },
+                [
+                  "What it does",
+                  "**Creates the buckets the cycle fills**: six bases at five generations each, so the oldest rolls off and every `(+1)` reference resolves against them."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 6 data sets written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=IDCAMS` issues six `DEFINE GENERATIONDATAGROUP` statements, one per base, with the limits (evidence `EV-04-002`; `app/jcl/DEFGDGB.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "None. The member allocates only `SYSPRINT` and an inline `SYSIN` (`app/jcl/DEFGDGB.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "Six bases, one per generation the cycle fills; the stores are defined in [[ref|3|data_stores|document 3]] (`app/jcl/DEFGDGB.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "Every `DEFINE` tolerates an existing base by resetting the condition code, so the job is rerunnable; a real error still fails the step unchecked (`app/jcl/DEFGDGB.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 13, the last row of that order; it appears in no full-batch row (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. Three members define the same base set, and `JOB-REPTFILE` redefines `TRANREPT` at a different limit with the opposite roll-off, `OG-20` (evidence `EV-04-002`; `app/jcl/DEFGDGB.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TRANIDX — define and build the alternate index on the transaction master"
+                },
+                [
+                  "What it does",
+                  "**Makes the transaction master readable in processed-timestamp order**, which is the index key. The interest job allocates the path when it wants the index (`app/jcl/INTCALC.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 2 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP20` defines `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` as a non-unique-key upgrading alternate index over the master (evidence `EV-04-003`; `app/jcl/TRANIDX.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP25` defines the path `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH` over that index (`app/jcl/TRANIDX.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP30` builds the index from the cluster with `BLDINDEX` (`app/jcl/TRANIDX.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, read whole by the index build (`app/jcl/TRANIDX.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "The alternate index cluster `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` and its path `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`."
+                ],
+                [
+                  "If it fails",
+                  "**The job is not rerunnable**: nothing deletes the index first, so a second run fails at `STEP20`, and no CICS file exposes the path (`app/jcl/TRANIDX.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Full-batch order row 16, after the statement job and before the files reopen; no setup row names it (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. The same index and path are defined a second time inside `JOB-TRANFILE`, so a cycle running both fails in the second member (`OG-28`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**Setup is not idempotent and not complete, so it must be rebuilt before migration.** `JOB-TRANIDX` cannot run twice, and `JOB-DUSRSECJ` resets the security file to fixed literals, losing any password changed online (`OG-42`; `app/jcl/DUSRSECJ.jcl`)."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "`BS-02` Master and reference data load — nine jobs that rebuild every file from fixed-width input",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "Nine jobs rebuild the account, card, customer and cross-reference masters, create the empty transaction master and load four reference files, and **every one is a refresh that deletes the cluster it then loads.** Three also take the CICS files from the region themselves, duplicating the close and open jobs around them."
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-02`: the nine load jobs, the input files they read and the clusters they replace",
+              "source": "flowchart LR\n    PS1[\"data set `ACCTDATA.PS`\"] --> A[\"job `JOB-ACCTFILE`\"]\n    PS2[\"data set `CARDDATA.PS`\"] --> B[\"job `JOB-CARDFILE`\"]\n    PS3[\"data set `CUSTDATA.PS`\"] --> C[\"job `JOB-CUSTFILE`\"]\n    PS4[\"data set `CARDXREF.PS`\"] --> D[\"job `JOB-XREFFILE`\"]\n    PS5[\"data set `DALYTRAN.PS.INIT`\"] --> E[\"job `JOB-TRANFILE`\"]\n    PS6[\"data set `DISCGRP.PS`\"] --> F[\"job `JOB-DISCGRP`\"]\n    PS7[\"data set `TCATBALF.PS`\"] --> G[\"job `JOB-TCATBALF`\"]\n    PS8[\"data set `TRANCATG.PS`\"] --> H[\"job `JOB-TRANCATG`\"]\n    PS9[\"data set `TRANTYPE.PS`\"] --> I[\"job `JOB-TRANTYPE`\"]\n    A --> AV[\"cluster `ACCTDATA.VSAM.KSDS`\"]\n    B --> BV[\"cluster `CARDDATA.VSAM.KSDS` + AIX\"]\n    C --> CV[\"cluster `CUSTDATA.VSAM.KSDS`\"]\n    D --> DV[\"cluster `CARDXREF.VSAM.KSDS` + AIX\"]\n    E --> EV[\"cluster `TRANSACT.VSAM.KSDS`\"]\n    F --> FV[\"cluster `DISCGRP.VSAM.KSDS`\"]\n    G --> GV[\"cluster `TCATBALF.VSAM.KSDS`\"]\n    H --> HV[\"cluster `TRANCATG.VSAM.KSDS`\"]\n    I --> IV[\"cluster `TRANTYPE.VSAM.KSDS`\"]\n    GATE[\"no step in these nine jobs carries `COND=`: the run order is the only gate\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f3f4f6,stroke:#6b7280,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    class A,B,C,D,E,F,G,H,I core\n    class AV,BV,CV,DV,EV,FV,GV,HV,IV store\n    class PS1,PS2,PS3,PS4,PS5,PS6,PS7,PS8,PS9,GATE ext\n    class E crit"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-ACCTFILE — rebuild the account master"
+                },
+                [
+                  "What it does",
+                  "**Replaces the account master with the 300-byte input records**, restoring balances, credit limits, cycle totals and the account group interest calculation reads (`app/data/ASCII/acctdata.txt`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster and tolerates its absence with a condition-code reset (`app/jcl/ACCTFILE.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP10` defines the cluster again; its cylinders, volume, key, record size and share options (evidence `EV-04-004`; `app/jcl/ACCTFILE.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP15` allocates the input file and the cluster and copies one into the other with `REPRO` (`app/jcl/ACCTFILE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.ACCTDATA.PS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, deleted and recreated here, so every account record not in the input file is lost."
+                ],
+                [
+                  "If it fails",
+                  "A failed delete is tolerated, but a failed define leaves the copy running into a missing cluster, and no `COND=` stops the job (`app/jcl/ACCTFILE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 3 and full-batch order row 2 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] from the member and the account sample data (`README.md`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-CARDFILE — rebuild the card master and its account-id alternate index"
+                },
+                [
+                  "What it does",
+                  "**Replaces the card master and adds the account-id index** the card list screen needs, since the primary key is the card number (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "8 steps, 2 data sets read and 3 written or updated."
+                ],
+                [
+                  "Step",
+                  "`CLCIFIL` `EXEC PGM=SDSF` closes the card data and card index files to region `CICSAWSA` through `CEMT` (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP05` deletes the cluster and the alternate index `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX` (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP10` defines the cluster; its key and record size (evidence `EV-04-005`; `app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Step 4",
+                  "`STEP15` copies the sequential card file into the cluster (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Step 5",
+                  "`STEP40`, `STEP50` and `STEP60` define the alternate index, then its path, then build it (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Step 6",
+                  "`OPCIFIL` `EXEC PGM=SDSF` reopens the two files (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.CARDDATA.PS`, and `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, read whole by the index build."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`, its alternate index and `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH`."
+                ],
+                [
+                  "If it fails",
+                  "**Nothing checks the console steps**, so a refused `CEMT` leaves the files open and the delete fails; the index build is unchecked (`app/jcl/CARDFILE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 4 and full-batch order row 3 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. The member closes and reopens the CICS files itself, duplicating `JOB-CLOSEFIL` and `JOB-OPENFIL` around it."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-CUSTFILE — rebuild the customer master"
+                },
+                [
+                  "What it does",
+                  "**Replaces the customer master**, discarding anything a clerk changed online; no other batch job writes it (`app/jcl/CUSTFILE.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "5 steps, 1 data set read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`CLCIFIL` closes the customer file to CICS, then `STEP05`, `STEP10` and `STEP15` delete, define and load the cluster, and `OPCIFIL` reopens it (evidence `EV-04-006`; `app/jcl/CUSTFILE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.CUSTDATA.PS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "As `JOB-ACCTFILE`: no `COND=`, and the `CEMT` result is never examined (`app/jcl/CUSTFILE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 5 and full-batch order row 5 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/CUSTFILE.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-XREFFILE — rebuild the card-to-account cross reference and its account-id index"
+                },
+                [
+                  "What it does",
+                  "**Rebuilds the table that ties a card number to an account and a customer**, indexed both ways; posting reads it to find an account (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "6 steps, 2 data sets read and 3 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05` to `STEP30` delete the cluster, define and load it, then define and build its alternate index and path (evidence `EV-04-007`; `app/jcl/XREFFILE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.CARDXREF.PS`, and `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, read whole by the index build."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, its alternate index and `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`."
+                ],
+                [
+                  "If it fails",
+                  "The index delete is tolerated but its define is not, so a partial delete stops `STEP20` and leaves the path over nothing (`app/jcl/XREFFILE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 6 and full-batch order row 4 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/XREFFILE.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TRANFILE — create the transaction master from the initialisation record, then index it"
+                },
+                [
+                  "What it does",
+                  "**Creates an empty transaction master and indexes it by processed date**, which the interest and statement steps need before the first posting (`app/jcl/TRANFILE.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "8 steps, 2 data sets read and 3 written or updated."
+                ],
+                [
+                  "Step",
+                  "`CLCIFIL` closes `TRANSACT` and `CXACAIX` to CICS; the member then rebuilds the cluster and its alternate index, and `OPCIFIL` reopens them (evidence `EV-04-008`; `app/jcl/TRANFILE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT`, one initialisation record, and `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, read whole by the index build (`README.md`, `app/jcl/TRANFILE.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, the alternate index `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` and `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH`."
+                ],
+                [
+                  "If it fails",
+                  "As `JOB-XREFFILE`, and it defines the same alternate index `JOB-TRANIDX` does, so a cycle running both fails in the second (`app/jcl/TRANFILE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 7; no full-batch row names it, because that order creates the master with `JOB-TRANBKP` (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/TRANFILE.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-DISCGRP — rebuild the disclosure-group file"
+                },
+                [
+                  "What it does",
+                  "**Loads the table that gives each account group its interest rate**, which the interest program reads to decide whether an account earns interest (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-009`; `app/jcl/DISCGRP.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.DISCGRP.PS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "The delete tolerates the cluster's absence, making the member rerunnable; the define and the copy are unchecked (`app/jcl/DISCGRP.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 8 and full-batch order row 7 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/DISCGRP.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TCATBALF — rebuild the transaction-category balance file"
+                },
+                [
+                  "What it does",
+                  "**Loads the per-account, per-category balances that posting increments and interest accrues on**; every posting creates or updates a record here (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-010`; `app/jcl/TCATBALF.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.TCATBALF.PS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "The delete tolerates the cluster's absence, making it rerunnable; the remaining steps are unchecked (`app/jcl/TCATBALF.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 9 and full-batch order row 8 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/TCATBALF.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TRANCATG — rebuild the transaction-category reference file"
+                },
+                [
+                  "What it does",
+                  "**Loads the names and descriptions of the transaction categories** that the report and the transaction screens print, keyed by type code and category code (`README.md`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-011`; `app/jcl/TRANCATG.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.TRANCATG.PS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "As `JOB-TCATBALF`, except that the copy output is allocated `DISP=OLD`, so the copy fails outright if the define did not succeed (`app/jcl/TRANCATG.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 10; no full-batch row names it (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/TRANCATG.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TRANTYPE — rebuild the transaction-type reference file"
+                },
+                [
+                  "What it does",
+                  "**Loads the two-character transaction-type codes** that posting validates against and the report prints; one of two clusters allowing one writer and four readers (`app/jcl/TRANTYPE.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05`, `STEP10` and `STEP15` delete the cluster, define it and copy the input into it (evidence `EV-04-012`; `app/jcl/TRANTYPE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.TRANTYPE.PS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "The delete tolerates absence and the copy output is `DISP=OLD`, with no `COND=` anywhere (`app/jcl/TRANTYPE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 11 and full-batch order row 9 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every step and allocation (`app/jcl/TRANTYPE.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**Running this stream out of turn costs the day's posting.** Each of the nine members destroys the file it rebuilds, so a load after posting discards the balances, and `JOB-TRANFILE` after `JOB-POSTTRAN` empties the transaction master (`README.md`)."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "`BS-03` Daily transaction posting — the one job that moves money onto the account balance",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "`JOB-POSTTRAN` is the point the cycle exists for: it validates each transaction, applies it to the account and category balances, writes it to the transaction master, and rejects what it cannot post. **Everything before it prepares its input; everything after reads its output.**"
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-03`: what the posting step reads and what it changes",
+              "source": "flowchart LR\n    DT[\"data set `DALYTRAN.PS`\"] --> POST[\"job `JOB-POSTTRAN` — `STEP15` `PGM-CBTRN02C`\"]\n    XR[\"cluster `CARDXREF.VSAM.KSDS`\"] --> POST\n    POST --> TR[\"cluster `TRANSACT.VSAM.KSDS`\"]\n    POST --> AC[\"cluster `ACCTDATA.VSAM.KSDS`\"]\n    POST --> TB[\"cluster `TCATBALF.VSAM.KSDS`\"]\n    POST --> RJ[\"data set `AWS.M2.CARDDEMO.DALYREJS(+1)`\"]\n    GDG[\"job `JOB-DALYREJS` defines the base\"] -.->|needed first| RJ\n    GATE[\"step `STEP15` carries no `COND=`: the run order is the only gate\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    class POST core\n    class DT,XR,TR,AC,TB store\n    class RJ crit\n    class GDG,GATE warn"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-POSTTRAN — post the day's transactions"
+                },
+                [
+                  "What it does",
+                  "**Turns a day of card transactions into balances.** Each record is matched to card and account, then posted to both balances and the master (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 5 data sets read and 4 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP15` `EXEC PGM=CBTRN02C`, the only step, with `STEPLIB` at the application load library (`app/jcl/POSTTRAN.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "Five files: `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.DALYTRAN.PS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS` (`app/jcl/POSTTRAN.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "The reject generation `AWS.M2.CARDDEMO.DALYREJS(+1)` and the three clusters it read, written back in update mode (evidence `EV-04-013`; `app/jcl/POSTTRAN.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "An abend leaves balances partly updated: updates run one transaction at a time with no commit boundary, so **a rerun double-posts everything already applied** (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Documented run",
+                  "Full-batch order row 11, after the loads and the security rebuild and before `JOB-INTCALC` (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the step and the allocations; [[ev|Needs SME]] for the run itself, since the `DALYREJS` base is defined only by `JOB-DALYREJS` (`OG-26`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBTRN02C — the posting program"
+                },
+                [
+                  "Purpose",
+                  "**Post the day's transactions onto the account and category balances and into the transaction master**, and reject with a reason anything unpostable (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, one of two batch programs that write the transaction master through a `DD`; the others write it through CICS (evidence `EV-04-014`; `app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`DALYTRAN-FILE` read sequentially; `XREF-FILE`, `ACCOUNT-FILE` and `TCATBAL-FILE` read at random; `TRANSACT-FILE` and `DALYREJS-FILE` opened for output (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "One transaction record per post with a clock-derived timestamp, one 430-byte reject record per unpostable transaction, and the rewritten account and category records (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`DALYTRAN-FILE:read`, `TRANSACT-FILE:write`, `XREF-FILE:read`, `DALYREJS-FILE:write`, `ACCOUNT-FILE:update`, `TCATBAL-FILE:update`. Six distinct files, one mode each (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVTRA06Y`, `CPY-CVTRA05Y`, `CPY-CVACT03Y`, `CPY-CVACT01Y` and `CPY-CVTRA01Y`, one per record the program reads or writes (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in the common abend paragraph; no `XCTL`, no `LINK`, no application call (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Six conditions**: four write the record and its trailer to the reject file, one is recorded then ignored, one cancels the task (evidence `EV-04-015`; `app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the kind, files, calls and error paths; [[ev|Observed]] for the purpose, which paragraph names and reject texts state, with no header comment (`app/cbl/CBTRN02C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**Rejects are recorded, not resolved.** No batch member reads the reject generation back, so a rejected transaction stays invisible unless an operator inspects the generation. `WAVE-B4` refactors the posting work, whose pattern and back-out are in [[ref|8|transition_strategy|document 8]], and the rework must carry the reject trail into the target (`app/jcl/POSTTRAN.jcl`).",
+                "**The posting key is the transaction id from the daily file**, not a value the program generates, so two transactions sharing an id overwrite each other (`app/cbl/CBTRN02C.cbl`). In `WAVE-B4` the balance moves behind an account service, whose pattern and back-out are in [[ref|8|transition_strategy|document 8]], so the key has to be settled first."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "`BS-04` Interest and fees — one job that accrues interest into system transactions",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "`JOB-INTCALC` accrues one month of interest on every category balance, adds it to the account, and writes the result as **a system transaction that `JOB-COMBTRAN` later merges into the master.** It is the only job that passes its program a parameter, and that parameter is a date literal."
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-04`: the interest job and the four files it reads",
+              "source": "flowchart LR\n    TB[\"cluster `TCATBALF.VSAM.KSDS`\"] --> INT[\"job `JOB-INTCALC` — `STEP15` `PGM-CBACT04C` `PARM=2022071800`\"]\n    XR[\"cluster `CARDXREF.VSAM.KSDS`\"] --> INT\n    XA[\"alternate index `CARDXREF.VSAM.AIX.PATH`\"] -.->|allocated, never opened| INT\n    DG[\"cluster `DISCGRP.VSAM.KSDS`\"] --> INT\n    AC[\"cluster `ACCTDATA.VSAM.KSDS`\"] --> INT\n    INT --> SY[\"data set `AWS.M2.CARDDEMO.SYSTRAN(+1)`\"]\n    INT --> AC\n    GATE[\"the single step carries no `COND=`: nothing gates it\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class INT core\n    class TB,XR,DG,AC,SY store\n    class XA warn\n    class DG,GATE gray"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-INTCALC — accrue interest and fees for every account"
+                },
+                [
+                  "What it does",
+                  "**Charges interest monthly and posts it as a transaction**: the balance times its rate over 1200, added to the account (evidence `EV-04-037`; `app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 4 data sets read and 2 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP15` `EXEC PGM=CBACT04C,PARM='2022071800'`, the only step, with `STEPLIB` at the application load library (`app/jcl/INTCALC.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`TCATBALF`, `XREFFILE`, `ACCTFILE` and `DISCGRP`, four files with the assignment names (evidence `EV-04-016`; `app/jcl/INTCALC.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.SYSTRAN(+1)`, the generation `JOB-COMBTRAN` reads as `SYSTRAN(0)`, and the account master rewritten in place (`app/jcl/INTCALC.jcl`)."
+                ],
+                [
+                  "Allocated but never opened",
+                  "`XREFFIL1` = `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH`; the program has no `SELECT` for it, so the allocation is dead weight on the job row (`app/jcl/INTCALC.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "An abend after some accounts are rewritten leaves the cycle half-accrued, and a rerun accrues them twice under the old `PARM` date (`app/jcl/INTCALC.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Full-batch order row 12, immediately after `JOB-POSTTRAN` (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] from the member and from the interest program (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBACT04C — the interest calculation program"
+                },
+                [
+                  "Purpose",
+                  "**Accrue one month of interest on every category balance at the disclosure-group rate and record it as a system transaction** (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, the only batch program the job passes a parameter, a four-byte length followed by a ten-byte date (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`TCATBAL-FILE` read sequentially as the loop driver; `XREF-FILE`, `DISCGRP-FILE` and `ACCOUNT-FILE` read at random; the `PARM` date (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "One system transaction per category balance with a non-zero rate, of type `01`, category `05`, source `System`, and the rewritten account (evidence `EV-04-037`; `app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`TCATBAL-FILE:read`, `XREF-FILE:read`, `DISCGRP-FILE:read`, `ACCOUNT-FILE:update`, `TRANSACT-FILE:write`. Five distinct files, five `SELECT` clauses (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVTRA01Y`, `CPY-CVACT03Y`, `CPY-CVTRA02Y`, `CPY-CVACT01Y` and `CPY-CVTRA05Y`, one per record the program reads or writes (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in the abend paragraph only; no `XCTL`, no `LINK`, no application call (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Five conditions**: four cancel the task through the shared abend paragraph, and a missing disclosure-group record retries with the default group (evidence `EV-04-017`; `app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the kind, inputs, outputs, files and error paths; [[ev|Inferred]] for the purpose, which the paragraph names and the transaction it builds state (`app/cbl/CBACT04C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**The interest transaction is dated from a literal, not from the clock.** The `PARM` on the `EXEC` statement builds the transaction id, the description carries a fixed prefix and the account id, and the timestamps come from the system clock. `WAVE-B4` refactors the job, and the literal must become an input; the pattern and back-out are in [[ref|8|transition_strategy|document 8]] (`app/jcl/INTCALC.jcl`).",
+                "**Rates are looked up twice from the same file.** A missing key falls back to the default group and a zero rate skips the account, so no interest is posted where the rate is zero (`app/cbl/CBACT04C.cbl`). The rework in `WAVE-B4` must keep that fallback, and its pattern and back-out are in [[ref|8|transition_strategy|document 8]]."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "`BS-05` Statements and reports — the statement build and the transaction detail report",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "Two jobs produce the customer statement and the transaction detail report. **`JOB-TRANREPT` is the only batch job an online transaction can start**, and it is in neither documented run order; three programs behind the pair read more than two files at once."
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-05`: the statement and report paths, including the one an online user starts",
+              "source": "flowchart LR\n    TR[\"cluster `TRANSACT.VSAM.KSDS`\"] --> SORT1[\"job `JOB-CREASTMT` `STEP010` `SORT`\"]\n    SORT1 -->|\"`COND=(0,NE)`\"| TRX[\"cluster `TRXFL.VSAM.KSDS`, repro'd by `STEP020`\"]\n    TRX -->|\"`COND=(0,NE)`\"| S3[\"gated `STEP030` `IEFBR14` — deletes yesterday's `STATEMNT.PS` and `.HTML`\"]\n    S3 -->|\"`COND=(0,NE)`\"| A[\"step `STEP040` runs program `PGM-CBSTM03A`\"]\n    B[\"program `PGM-CBSTM03B`\"] --> A\n    XR[\"cluster `CARDXREF.VSAM.KSDS`\"] --> B\n    CU[\"cluster `CUSTDATA.VSAM.KSDS`\"] --> B\n    AC[\"cluster `ACCTDATA.VSAM.KSDS`\"] --> B\n    A --> PS[\"data set `STATEMNT.PS`\"]\n    A --> HT[\"data set `STATEMNT.HTML`\"]\n    TR --> BK[\"data set `TRANSACT.BKUP(+1)`\"]\n    BK --> R[\"job `JOB-TRANREPT` `SORT`\"]\n    R --> DY[\"data set `TRANSACT.DALY(+1)`\"]\n    DY --> C[\"program `PGM-CBTRN03C`\"]\n    C --> RP[\"data set `TRANREPT(+1)`\"]\n    CR[\"transaction `TXN-CR00` writes job `TRNRPT00`\"] -.->|submits| R\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef ext fill:#f3f4f6,stroke:#6b7280,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class A,B,C,SORT1,S3,R core\n    class TR,TRX,XR,CU,AC,PS,HT,BK,DY,RP store\n    class CR gray"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-CREASTMT — build the customer statement"
+                },
+                [
+                  "What it does",
+                  "**Produces the statement a customer receives**, in a text file and an HTML file, joining the transaction master to three masters (`app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "5 steps, 6 data sets read and 4 written or updated."
+                ],
+                [
+                  "Step",
+                  "`DELDEF01` `EXEC PGM=IDCAMS` deletes the intermediate sequential file and cluster, resets the condition code, then defines the cluster (evidence `EV-04-018`; `app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP010` `EXEC PGM=SORT` reads the transaction master, sorts on processed timestamp and card number, and writes the intermediate sequential file (`app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP020` `EXEC PGM=IDCAMS,COND=(0,NE)` copies the sequential file into the intermediate cluster (`app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Step 4",
+                  "`STEP030` `EXEC PGM=IEFBR14,COND=(0,NE)` deletes yesterday's HTML and text statement files (`app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Step 5",
+                  "`STEP040` `EXEC PGM=CBSTM03A,COND=(0,NE)` runs the statement program against the intermediate cluster and three masters (evidence `EV-04-018`; `app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Data sets read",
+                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` and `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`, plus the intermediate `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ` the sort writes and the cluster it is copied into."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS`, `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ`, `FIL-AWS.M2.CARDDEMO.STATEMNT.PS` and `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML`."
+                ],
+                [
+                  "If it fails",
+                  "Every step after the first carries `COND=(0,NE)`, so a failed delete stops the run rather than appending to yesterday's statement (`app/jcl/CREASTMT.JCL`)."
+                ],
+                [
+                  "Documented run",
+                  "Full-batch order row 15, after `JOB-COMBTRAN` (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. [[ev|Needs SME]] on the corrupted continuation line in the statement allocation: the member cannot be submitted unedited (`OG-27`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TRANREPT — transaction detail report for a date window"
+                },
+                [
+                  "What it does",
+                  "**Prints every transaction in a date window, sorted by card**, with page, account and grand totals; the only reconciling report in the estate (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 7 data sets read and 3 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05R` `EXEC PROC=REPROC` unloads the transaction master into the backup generation at `LRECL=350` (evidence `EV-04-019`; `app/jcl/TRANREPT.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "A second step **also labelled `STEP05R`** sorts the backup by card number, filtered by two `SYMNAMES` date literals, into the daily generation (`app/jcl/TRANREPT.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP10R` `EXEC PGM=CBTRN03C` reads the daily generation with four reference files and writes the report generation at `LRECL=133` (evidence `EV-04-019`; `app/jcl/TRANREPT.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`, the two generations it derives, `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS`, `TBL-AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS` and `FIL-AWS.M2.CARDDEMO.DATEPARM`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` generation `(+1)`, `FIL-AWS.M2.CARDDEMO.TRANSACT.DALY` generation `(+1)` and `FIL-AWS.M2.CARDDEMO.TRANREPT` generation `(+1)`."
+                ],
+                [
+                  "If it fails",
+                  "Two steps share the label `STEP05R`, which JCL does not allow, and no member creates the `DATEPARM` file the report allocates (`app/jcl/TRANREPT.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither order; `TXN-CR00` builds a job named `TRNRPT00` that overrides the date literals and supplies `DATEPARM` inline (`app/cbl/CORPT00C.cbl`; `OG-46`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the steps and data sets. [[ev|Needs SME]] on the invocation: two JCL sources call the report and the procedure library decides which (`OG-23`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B2`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBSTM03A — the statement driver"
+                },
+                [
+                  "Purpose",
+                  "**Build the customer statement, one text file and one HTML file, from the day's transactions, the cardholder's details and the account balance** (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, the only program that rewrites its own control flow: four `ALTER` statements retarget a `GO TO` before it is performed (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Inputs",
+                  "Four inputs, all reached by `CALL` rather than by a `SELECT` of its own: `TRNXFILE` sequentially, then `XREFFILE`, `CUSTFILE` and `ACCTFILE` by key (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Outputs",
+                  "`STMTFILE` 80-byte text lines and `HTMLFILE` 100-byte HTML lines, both opened for output (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Files accessed",
+                  "`STMT-FILE:write` and `HTML-FILE:write`. **Two files of its own**; the four inputs belong to `PGM-CBSTM03B`, which opens them on request (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-COSTM01`, `CPY-CVACT03Y`, `CPY-CUSTREC` and `CPY-CVACT01Y` (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CBSTM03B' USING WS-M03B-AREA` at thirteen sites, and `CALL 'CEE3ABD'` in the abend paragraph (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Error paths",
+                  "**Three conditions**: a bad module return code abends, a `'04'` open of `TRNXFILE` passes as success, and a failed write is invisible (evidence `EV-04-020`; `app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the calls, files and error paths; [[ev|Inferred]] for the purpose, which the statement and HTML line names it writes state (`app/cbl/CBSTM03A.CBL`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBSTM03B — the callable file-access module the statement uses"
+                },
+                [
+                  "Purpose",
+                  "**Open, read and close the four statement input files on behalf of a caller**, passing back the record and the two-byte file status (`app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL subroutine. **No job runs it**: no job, procedure or sample member contains `PGM=CBSTM03B`, so only the `CALL` from `PGM-CBSTM03A` reaches it."
+                ],
+                [
+                  "Inputs",
+                  "A 1,000-byte linkage area carrying a DD name, a one-byte operation code, a 25-byte key with its length, and the record field (`app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Outputs",
+                  "The record in the linkage area, and the file status in `LK-M03B-RC`, moved from the file status at each exit paragraph (`app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Files accessed",
+                  "`TRNX-FILE:read`, `XREF-FILE:read`, `CUST-FILE:read`, `ACCT-FILE:read`. **Four files, all read** (`app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Copybooks",
+                  "None. The member has **no `COPY` statement at all**: its four record areas are declared inline, so it validates no record it returns (`app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Calls",
+                  "None. It calls nothing, abends nothing, and returns everything through the linkage area (`app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Error paths",
+                  "**No abend path exists**: an unrecognised DD name falls through, and a failure only moves the status into the caller's return code (evidence `EV-04-021`; `app/cbl/CBSTM03B.CBL`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the member's facts; [[ev|Observed]] on the absence from every job, which leaves `PGM-CBSTM03B` with no entry point (`app/cbl/CBSTM03B.CBL`; `OG-25`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBTRN03C — the transaction detail report"
+                },
+                [
+                  "Purpose",
+                  "**Print every transaction whose processed date falls inside a start and end date, sorted by card number, with page, account and grand totals** (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, compiled by the sample batch procedure and reading three reference files at random (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`TRANSACT-FILE` read sequentially and filtered on the processed date, `DATE-PARMS-FILE` for the two dates, and `XREF-FILE`, `TRANTYPE-FILE` and `TRANCATG-FILE` at random (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "`REPORT-FILE`, 133-byte print lines with headers, page totals, account totals and a grand total (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`TRANSACT-FILE:read`, `XREF-FILE:read`, `TRANTYPE-FILE:read`, `TRANCATG-FILE:read`, `DATE-PARMS-FILE:read`, `REPORT-FILE:write`. Six distinct files (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVTRA05Y`, `CPY-CVACT03Y`, `CPY-CVTRA03Y`, `CPY-CVTRA04Y` and `CPY-CVTRA07Y`, the last holding the seven report line layouts (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in `9999-ABEND-PROGRAM` only (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Four conditions**: an empty date file ends the report, and any other date status or unknown key abends it (evidence `EV-04-022`; `app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for the six files and the error paths; [[ev|Inferred]] for the purpose, which the report paragraphs and the `DATEPARM` filter state (`app/cbl/CBTRN03C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B2`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**Two JCL sources call the report and only one writes it the same way**, though both run the same sort and report program; the batch member hard-codes the window, while the online job overrides it from the typed dates (`app/jcl/TRANREPT.jcl`). `WAVE-B2` settles which of the three date-window sources governs the report before either output is compared ([[ref|7|per_wave_profile|document 7]]; `OG-36`).",
+                "**The procedure the online job invokes is ambiguous.** `TRANREPT` names a procedure member whose own `PROC` statement says `REPROC`, and the library that serves it decides whether the online path runs the report or an `IDCAMS` copy (`app/proc/TRANREPT.prc`). The report is the `WAVE-B2` comparison baseline, so the resolution comes first, as [[ref|8|transition_strategy|document 8]] sets it out."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "`BS-06` Backup, combination and the batch window — taking the files away from CICS and giving them back",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "**Neither the close nor the open checks its result.** The window is where the batch cycle takes the online application's files: it takes the five files from the region, backs up and empties the transaction master, merges the day's own transactions with the system ones, and hands them back (`app/jcl/CLOSEFIL.jcl`, `app/jcl/OPENFIL.jcl`). `WAVE-B0` replaces them with an availability contract ([[ref|8|bridges_and_coexistence|document 8]])."
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-06`: the window, in the order the run order fixes",
+              "source": "flowchart LR\n    CICS[\"CICS region `CICSAWSA`\"] -->|`CEMT SET FIL ... CLO`| CL[\"job `JOB-CLOSEFIL`\"]\n    CL --> TR[\"cluster `TRANSACT.VSAM.KSDS`\"]\n    TR --> BK[\"job `JOB-TRANBKP` — unload, delete, redefine\"]\n    BK --> GEN[\"data set `TRANSACT.BKUP(+1)`\"]\n    BK -->|\"step `STEP10` `COND=(4,LT)` gates the redefine\"| EMPTY[\"step `STEP10` redefines `TRANSACT.VSAM.KSDS` empty\"]\n    GEN --> CB[\"job `JOB-COMBTRAN`\"]\n    SYS[\"data set `SYSTRAN(0)`\"] --> CB\n    CB --> CMB[\"data set `TRANSACT.COMBINED(+1)`\"]\n    CMB --> TR\n    OP[\"job `JOB-OPENFIL`\"] -->|`CEMT SET FIL ... OPE`| CICS\n    TR -.->|AIX deleted, rebuilt by `JOB-TRANIDX`| IDX[\"job `JOB-TRANIDX`\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class CL,BK,CB,OP core\n    class TR,GEN,SYS,CMB,EMPTY store\n    class IDX warn\n    class CICS gray"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-CLOSEFIL — close the five VSAM files to CICS"
+                },
+                [
+                  "What it does",
+                  "**Takes the five files batch needs out of CICS's hands**, so the load and posting steps can delete and redefine them without a file-in-use failure."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, no data sets read or written."
+                ],
+                [
+                  "Step",
+                  "`CLCIFIL` `EXEC PGM=SDSF` takes the five VSAM files from the CICS region with inline close commands (evidence `EV-04-023`; `app/jcl/CLOSEFIL.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "None. `ISFOUT`, `CMDOUT` and `ISFIN` are the only allocations (`app/jcl/CLOSEFIL.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "None directly. The effect is on the region: five CICS files close (`app/jcl/CLOSEFIL.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "Nothing checks the result: the step ends with the console session's condition code, so a refused close shows up later as a delete error (`app/jcl/CLOSEFIL.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 2 and full-batch order row 1 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. The documented inventory disagrees with the member, listing this job's program as `IEFBR14` while the member runs `SDSF` (`README.md`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-TRANBKP — unload the transaction master, then clear it"
+                },
+                [
+                  "What it does",
+                  "**Preserves the day's transactions and hands the online side an empty master**, because redefining the cluster also resets the file the transaction-add screen writes to."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 1 data set read and 2 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05R` `EXEC PROC=REPROC` copies the transaction master to the backup generation at `LRECL=350` (evidence `EV-04-024`; `app/jcl/TRANBKP.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes the cluster and the alternate index, tolerating absence (`app/jcl/TRANBKP.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP10` `EXEC PGM=IDCAMS,COND=(4,LT)` defines the cluster again, empty, with its key and record size (evidence `EV-04-024`; `app/jcl/TRANBKP.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` generation `(+1)`, and the transaction master is deleted and recreated empty."
+                ],
+                [
+                  "If it fails",
+                  "**It deletes the alternate index and never rebuilds it**, so the path points at nothing until `JOB-TRANIDX` runs, and no CICS file is affected (`app/jcl/TRANBKP.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Full-batch order rows 6 and 13, **the same job twice**, once to create the master and once to back it up (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. `EXEC PROC=REPROC` runs `IDCAMS` with the copy read from a control member, so the member cannot be read without the procedure (evidence `EV-04-024`; `app/jcl/TRANBKP.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-COMBTRAN — merge the system transactions with the day's own"
+                },
+                [
+                  "What it does",
+                  "**Puts the day's transactions and the interest charged into one transaction master**, which is what makes the statement and the inquiry screens show both."
+                ],
+                [
+                  "Steps and data sets",
+                  "2 steps, 3 data sets read and 2 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05R` `EXEC PGM=SORT` merges the backup and system generations, sorts on the transaction id, and writes the combined generation (evidence `EV-04-025`; `app/jcl/COMBTRAN.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP10` `EXEC PGM=IDCAMS` copies the combined generation into the transaction master (`app/jcl/COMBTRAN.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP` generation `(0)`, `FIL-AWS.M2.CARDDEMO.SYSTRAN` generation `(0)`, and the combined generation `FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED` generation `(+1)` the reload reads back."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED` generation `(+1)` and `TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`."
+                ],
+                [
+                  "If it fails",
+                  "**A duplicate transaction id in the two inputs produces two records**, and the reload lets the second overwrite the first; no step carries `COND=` (`app/jcl/COMBTRAN.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Full-batch order row 14, after `JOB-TRANBKP` and `JOB-INTCALC` (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]; [[ev|Needs SME]] on `SYSTRAN`, which `JOB-INTCALC` alone writes: without that job the generation is empty and the merge yields the backup alone (`app/jcl/COMBTRAN.jcl`; `OG-01`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-OPENFIL — give the five VSAM files back to CICS"
+                },
+                [
+                  "What it does",
+                  "**Reopens the files the cycle closed** and ends both run orders; it creates nothing, so a missing cluster or path leaves that file refused (`app/jcl/OPENFIL.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, no data sets read or written."
+                ],
+                [
+                  "Step",
+                  "`OPCIFIL` `EXEC PGM=SDSF` issues a `CEMT SET FIL` open command for each of the five files (evidence `EV-04-026`; `app/jcl/OPENFIL.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "None (`app/jcl/OPENFIL.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "None directly. The effect is that the five CICS file definitions become usable again."
+                ],
+                [
+                  "If it fails",
+                  "As `JOB-CLOSEFIL`: the condition code says nothing about the `CEMT` result, so a user discovers a refused open (`app/jcl/OPENFIL.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "Setup order row 12 and full-batch order row 17 (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. **The job card disagrees with the member name**: both run orders call the job `OPENFIL` while the `JOB` statement names it `OEPNFIL` (`OG-22`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**The window is the only concurrency control the estate has.** Nothing else stops CICS reading a file while a copy loads it: no share option permits concurrent update, and there is no `ENQ`, so the two `SDSF` steps are load-bearing (evidence `EV-04-023`; `app/jcl/CLOSEFIL.jcl`).",
+                "**`JOB-TRANBKP` twice in one order is two different jobs' worth of work.** The full-batch table lists it at row 6 to create the transaction master and at row 13 to back it up, and it is one `JOB-` unit because it is one member (`README.md`)."
+              ]
+            }
+          ]
+        },
+        {
+          "title": "`BS-07` On-demand read, print and definition — nine of the ten jobs no run order schedules",
+          "blocks": [
+            {
+              "type": "p",
+              "text": "Nine of the 29 jobs appear in neither documented run order and nothing starts them; the tenth, `JOB-TRANREPT`, sits in `BS-05` beside the transaction report it produces. Four print one master file each, one prints the category balances, three define data sets other members assume exist, and one installs CICS resources."
+            },
+            {
+              "type": "diagram",
+              "caption": "`BS-07`: nine members, each a single read or a single definition",
+              "source": "flowchart LR\n    AC[\"cluster `ACCTDATA.VSAM.KSDS`\"] --> RA[\"job `JOB-READACCT`\"]\n    CD[\"cluster `CARDDATA.VSAM.KSDS`\"] --> RC[\"job `JOB-READCARD`\"]\n    CU[\"cluster `CUSTDATA.VSAM.KSDS`\"] --> RU[\"job `JOB-READCUST`\"]\n    XR[\"cluster `CARDXREF.VSAM.KSDS`\"] --> RX[\"job `JOB-READXREF`\"]\n    TB[\"cluster `TCATBALF.VSAM.KSDS`\"] --> PC[\"job `JOB-PRTCATBL`\"]\n    PC --> RP[\"data set `TCATBALF.REPT`\"]\n    DF[\"job `JOB-DEFCUST`\"] --> CL[\"cluster `AWS.CUSTDATA.CLUSTER`\"]\n    DG[\"job `JOB-DALYREJS`\"] --> G1[\"data set `DALYREJS` GDG\"]\n    RF[\"job `JOB-REPTFILE`\"] --> G2[\"data set `TRANREPT` GDG\"]\n    AD[\"job `JOB-CBADMCDJ`\"] --> CSD[\"CICS CSD\"]\n    RA --> SY1[sysout]\n    RC --> SY1\n    RU --> SY1\n    RX --> SY1\n    GATE[\"no step in these nine members carries `COND=`: nothing gates anything\"]\n    classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n    classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n    classDef warn fill:#fef3c7,stroke:#d97706,color:#0f172a\n    classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n    class RA,RC,RU,RX,PC,DF,DG,RF,AD core\n    class AC,CD,CU,XR,TB,RP,CL,G1,G2 store\n    class CSD warn\n    class SY1,GATE gray"
+            },
+            {
+              "type": "table",
+              "headers": [
+                "Element",
+                "Detail"
+              ],
+              "rows": [
+                {
+                  "_group": "JOB-READACCT — print every account record"
+                },
+                [
+                  "What it does",
+                  "**Lists every account in the master**, the batch equivalent of the account-view screen (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=CBACT01C` with `STEPLIB` at the application load library and one input allocation (`app/jcl/READACCT.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`ACCTFILE` = `TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`, allocated `DISP=SHR` (`app/jcl/READACCT.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "None. The program's only output is display text sent to `SYSOUT` and `SYSPRINT` (`app/jcl/READACCT.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "An open, read or close error prints the status and abends the program, ending the step; nothing is left half written (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/jcl/READACCT.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the account master supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-READCARD — print every card record"
+                },
+                [
+                  "What it does",
+                  "**Lists every card in the master**, read sequentially from the primary path, so the account-id alternate index is not used (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=CBACT02C` with `CARDFILE` allocated `DISP=SHR` (`app/jcl/READCARD.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`CARDFILE` = `TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "None. Display output to `SYSOUT` and `SYSPRINT` (`app/jcl/READCARD.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "As `JOB-READACCT`: a status display, then `CEE3ABD` (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the card master supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-READCUST — print every customer record"
+                },
+                [
+                  "What it does",
+                  "**Lists every customer record**, the only way to see the customer master outside the online screens, in a fifteen-line member (`app/jcl/READCUST.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=CBCUS01C` with `CUSTFILE` allocated `DISP=SHR` (`app/jcl/READCUST.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`CUSTFILE` = `TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "None. Display output to `SYSOUT` and `SYSPRINT` (`app/jcl/READCUST.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "A status display, then `Z-ABEND-PROGRAM`, which sets `ABCODE` to 999 and calls `CEE3ABD` (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the customer master supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-READXREF — print every card-to-account cross-reference record"
+                },
+                [
+                  "What it does",
+                  "**Lists every cross-reference record**, the table that decides whether a transaction can be posted at all (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set read."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=CBACT03C` with `XREFFILE` allocated `DISP=SHR` (`app/jcl/READXREF.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`XREFFILE` = `TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "None. Display output to `SYSOUT` and `SYSPRINT` (`app/jcl/READXREF.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "As the other three readers: a status display, then `CEE3ABD` (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the cross reference supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-PRTCATBL — print the transaction-category balances"
+                },
+                [
+                  "What it does",
+                  "**Prints the category balances that posting maintains and interest accrues on**, the only report of that file in the estate (`app/jcl/PRTCATBL.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "3 steps, 2 data sets read and 2 written or updated."
+                ],
+                [
+                  "Step",
+                  "`DELDEF` `EXEC PGM=IEFBR14` deletes the previous category-balance report file (`app/jcl/PRTCATBL.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "`STEP05R` `EXEC PROC=REPROC` unloads the category balance file into the backup generation at `LRECL=50` (evidence `EV-04-031`; `app/jcl/PRTCATBL.jcl`)."
+                ],
+                [
+                  "Step 3",
+                  "`STEP10R` `EXEC PGM=SORT` sorts the backup by account, type and category and reformats the balance as a printed decimal (`app/jcl/PRTCATBL.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS` and `AWS.M2.CARDDEMO.TCATBALF.BKUP(+1)`."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.TCATBALF.BKUP` generation `(+1)` and `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`."
+                ],
+                [
+                  "If it fails",
+                  "A second run in the same cycle fails at `STEP05R`: the output generation must not exist, and the delete step removes only the report (`app/jcl/PRTCATBL.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/jcl/PRTCATBL.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B2`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-DEFCUST — define a customer cluster outside the application's qualifier"
+                },
+                [
+                  "What it does",
+                  "**Nothing the application uses**: it is not the customer master `JOB-CUSTFILE` builds, and its key is one byte longer than the master's."
+                ],
+                [
+                  "Steps and data sets",
+                  "2 steps, 1 data set written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=IDCAMS` deletes `AWS.CCDA.CUSTDATA.CLUSTER`, a name it never defines (`app/jcl/DEFCUST.jcl`)."
+                ],
+                [
+                  "Step 2",
+                  "A second step **also labelled `STEP05`** defines `AWS.CUSTDATA.CLUSTER` with its key, record size and share options (evidence `EV-04-032`; `app/jcl/DEFCUST.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "None. Both steps carry only `SYSPRINT` and an inline `SYSIN` (`app/jcl/DEFCUST.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`TBL-AWS.CUSTDATA.CLUSTER`, a cluster **outside the application qualifier** that no CICS file, program or other job names."
+                ],
+                [
+                  "If it fails",
+                  "The delete names a different cluster, so it never removes what the define creates, and **a second run fails at `STEP05`** (`app/jcl/DEFCUST.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]; the two step labels are the same and the two cluster names are not (`OG-18`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B0`, because it leaves behind the object it was meant to replace; the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-DALYREJS — define the reject generation data group"
+                },
+                [
+                  "What it does",
+                  "**Defines the generation `JOB-POSTTRAN` writes its rejects into**, and is the only source in the estate that creates the base (`app/jcl/DALYREJS.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=IDCAMS` issues one `DEFINE GENERATIONDATAGROUP` for the reject base, with the limit and roll-off (evidence `EV-04-033`; `app/jcl/DALYREJS.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "None (`app/jcl/DALYREJS.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.DALYREJS`."
+                ],
+                [
+                  "If it fails",
+                  "There is no tolerance for an existing base, so a second run fails and nothing reads the step's condition code (`app/jcl/DALYREJS.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither order, **which is the defect**: the full-batch order runs `JOB-POSTTRAN` at row 11 and never runs this job (`README.md`; `OG-26`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] from the member and from the posting job's allocation (`app/jcl/POSTTRAN.jcl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Refactor]] — `WAVE-B4`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-REPTFILE — define the report generation data group a second time"
+                },
+                [
+                  "What it does",
+                  "**Re-defines a base `JOB-DEFGDGB` already defines**, so whichever member runs last decides how many report generations are kept (`app/jcl/REPTFILE.jcl`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 1 data set written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP05` `EXEC PGM=IDCAMS` defines the report base at twice the generation limit and with the opposite roll-off (evidence `EV-04-034`; `app/jcl/REPTFILE.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "None (`app/jcl/REPTFILE.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "`FIL-AWS.M2.CARDDEMO.TRANREPT`."
+                ],
+                [
+                  "If it fails",
+                  "A second run fails on the existing base, and it fails immediately against one `JOB-DEFGDGB` created, so **both members cannot have run** (`app/jcl/REPTFILE.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither run order (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. [[ev|Needs SME]] on which definition is in force at any time: the two `DEFINE` statements disagree and no source says which ran last (`OG-20`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`, because it is a second definition of the report base at a different limit; the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "JOB-CBADMCDJ — upload a CICS resource definition to the CSD"
+                },
+                [
+                  "What it does",
+                  "**Installs CICS resources from a batch job rather than from `CEDA`**, the option the project notes call preferred (`README.md`)."
+                ],
+                [
+                  "Steps and data sets",
+                  "1 step, 2 data sets read and 1 written or updated."
+                ],
+                [
+                  "Step",
+                  "`STEP1` `EXEC PGM=DFHCSDUP,REGION=0M` with `STEPLIB` at the CICS load library, a system CSD, and `SYSIN` inline with JCL-only symbol substitution (evidence `EV-04-035`; `app/jcl/CBADMCDJ.jcl`)."
+                ],
+                [
+                  "Data sets read",
+                  "`OEM.CICSTS.DFHCSD`, the system CSD the definitions are added to, and the CICS load library named in `STEPLIB` (`app/jcl/CBADMCDJ.jcl`)."
+                ],
+                [
+                  "Data sets written or updated",
+                  "The CSD: one group holding `LIBRARY(COM2DOLL)`, twenty mapset and nineteen program definitions covering fifteen each, and five transactions (`app/jcl/CBADMCDJ.jcl`)."
+                ],
+                [
+                  "If it fails",
+                  "The member sets its library qualifier itself, and the rerun hazard is the `DELETE GROUP` line it leaves commented for the operator (`app/jcl/CBADMCDJ.jcl`)."
+                ],
+                [
+                  "Documented run",
+                  "In neither order; it is a one-off resource installation described in prose (`README.md`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]]. It defines no file and names programs no compile library holds, so it installs a resource set the documented transactions cannot use (`app/csd/CARDDEMO.CSD`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retain]] — `WAVE-B0`; the pattern, the bridge and the back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBACT01C — the account listing program"
+                },
+                [
+                  "Purpose",
+                  "**Read the account master from beginning to end and print one block of fields per account** (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, compiled by the sample batch procedure, with no CICS, SQL or DLI call (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`ACCTFILE-FILE`, the account master, indexed and read sequentially (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "Display lines only: a start banner, eleven field lines per account and an end banner; nothing is written to a file (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`ACCTFILE-FILE:read`. **One distinct file** (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVACT01Y`, the account record, copied in working storage (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in `9999-ABEND-PROGRAM`, called from each of the three I/O error paths (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Three conditions**: a read, open and close failure, each printing a message and then abending (evidence `EV-04-027`; `app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/cbl/CBACT01C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the account master supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBACT02C — the card listing program"
+                },
+                [
+                  "Purpose",
+                  "**Read the card master from beginning to end and print one block of fields per card** (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, compiled by the sample batch procedure (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`CARDFILE-FILE`, the card master, read sequentially (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "Display lines only, one block per card, with no file output (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`CARDFILE-FILE:read`. **One distinct file** (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVACT02Y`, the card record (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in `9999-ABEND-PROGRAM` (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Three conditions**: a read, open or close failure, each printing a message and then abending (evidence `EV-04-028`; `app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] for every fact (`app/cbl/CBACT02C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the card master supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBACT03C — the cross-reference listing program"
+                },
+                [
+                  "Purpose",
+                  "**Read the card-to-account cross reference from beginning to end and print the card, customer and account ids** (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, compiled by the sample batch procedure (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`XREFFILE-FILE`, the cross reference, read sequentially (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "Display lines only (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`XREFFILE-FILE:read`. **One distinct file** (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVACT03Y`, the cross-reference record (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in `9999-ABEND-PROGRAM` (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Three conditions**: a read, open or close failure, each printing a message and then abending (evidence `EV-04-030`; `app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] from the program (`app/cbl/CBACT03C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the cross reference supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBCUS01C — the customer listing program"
+                },
+                [
+                  "Purpose",
+                  "**Read the customer master from beginning to end and print every field of every customer** (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL, compiled by the same procedure as its three sibling listing programs; one of two whose abend paragraph is named `Z-ABEND-PROGRAM` (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Inputs",
+                  "`CUSTFILE-FILE`, the customer master, read sequentially (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "Display lines only (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`CUSTFILE-FILE:read`. **One distinct file** (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVCUS01Y`, the customer record (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in `Z-ABEND-PROGRAM`, after setting `ABCODE` to 999 (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Three conditions**: a read, open or close failure, each printing a message and then entering `Z-ABEND-PROGRAM` (evidence `EV-04-029`; `app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] from the program (`app/cbl/CBCUS01C.cbl`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`; a target query on the customer master supersedes it, and the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ],
+                {
+                  "_group": "PGM-CBTRN01C — the transaction verification program no job runs"
+                },
+                [
+                  "Purpose",
+                  "**Check the day's transactions against every master they refer to and report the ones that do not resolve, without changing anything** (`app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Kind",
+                  "Batch COBOL that **no job in the estate executes**: no job, procedure or sample member contains `PGM=CBTRN01C` (`OG-25`)."
+                ],
+                [
+                  "Inputs",
+                  "Six files, all read: the daily file as the driver, then the customer, cross-reference, card, account and transaction masters (`app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Outputs",
+                  "Display lines only, naming the account or card that did not resolve; it writes no file and updates no record (`app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Files accessed",
+                  "`DALYTRAN-FILE:read`, `CUSTOMER-FILE:read`, `XREF-FILE:read`, `CARD-FILE:read`, `ACCOUNT-FILE:read`, `TRANSACT-FILE:read`. Six files, every one read-only (`app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Copybooks",
+                  "`CPY-CVTRA06Y`, `CPY-CVCUS01Y`, `CPY-CVACT03Y`, `CPY-CVACT02Y`, `CPY-CVACT01Y` and `CPY-CVTRA05Y` (`app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Calls",
+                  "`CALL 'CEE3ABD'` in `Z-ABEND-PROGRAM` (`app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Error paths",
+                  "**Four conditions**: two end the step through the shared abend paragraph, and two print a message and let processing continue (evidence `EV-04-036`; `app/cbl/CBTRN01C.cbl`)."
+                ],
+                [
+                  "Evidence",
+                  "[[ev|Observed]] from the program; [[ev|Needs SME]] on whether it ever ran, since nothing calls it and an operator may have run it by hand (`OG-25`)."
+                ],
+                [
+                  "Disposition",
+                  "[[disp|Retire]] — `WAVE-B2`, because no job in the estate runs it, so nothing depends on it; the write-off and back-out are in [[ref|8|transition_strategy|document 8]]."
+                ]
+              ]
+            },
+            {
+              "type": "note",
+              "paras": [
+                "**Three of the nine are load-bearing.** `JOB-DALYREJS` defines a base posting writes to, `JOB-PRTCATBL` is the only report of the category balances, and the four reader jobs are the only way to see a master file's raw records (`README.md`). The reject base becomes an explicit prerequisite of posting, and the four readers are retirement candidates in `WAVE-B2` ([[ref|7|per_wave_profile|document 7]]).",
+                "**Two members define an object another member also defines, with different attributes**: the report base at two different limits, and a customer cluster outside the application qualifier; both retire only if a run history says they are unused, and no run history exists (`OG-18`, `OG-20`)."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "dead_and_redundant_jobs": {
+      "text": "**Nothing here is proven dead**; each row lists candidates with the evidence that put it there. Two counts are facts: the ten jobs in neither run order and the two programs with no entry point. Confirming retirement needs run history no source holds (`OG-29`, `OG-25`), so this is a review list, not a retirement plan.",
+      "table": [
+        {
+          "category": "Jobs in neither run order, started by no program",
+          "jobs": "10",
+          "evidence": "Ten members are named in neither order; no CICS transaction submits nine of them, and `TXN-CR00` submits the tenth (`app/cbl/CORPT00C.cbl`)",
+          "action": "**Keep all ten.** `JOB-DALYREJS`, `JOB-PRTCATBL` and `JOB-REPTFILE` define or print what nothing else does; none retires without a run history"
+        },
+        {
+          "category": "Programs with no entry point",
+          "jobs": "—",
+          "evidence": "No `EXEC PGM=CBTRN01C` appears in any job or procedure member; `PGM-CBSTM03B` is reached only by `CALL` from `PGM-CBSTM03A` (`app/cbl/CBSTM03A.CBL`)",
+          "action": "Keep `PGM-CBSTM03B`, the file-access half of the statement job. `PGM-CBTRN01C` is a **retirement candidate**: it reads six files and changes nothing"
+        },
+        {
+          "category": "Objects defined twice by different jobs",
+          "jobs": "5",
+          "evidence": "Three objects: the transaction alternate index, the `TRANREPT` base with two limits, and a customer cluster nothing else names (`app/jcl/TRANFILE.jcl`; `OG-18`, `OG-20`, `OG-28`)",
+          "action": "Retire the duplicate definition, not the job: drop one alternate-index definition, settle the `TRANREPT` limit, and delete `JOB-DEFCUST`"
+        },
+        {
+          "category": "Steps that cannot run as the run order is written",
+          "jobs": "4",
+          "evidence": "`JOB-POSTTRAN` writes a generation no scheduled job defines, `JOB-CREASTMT` has a corrupted allocation line, and `JOB-DEFCUST` deletes a name it never defines (`app/jcl/POSTTRAN.jcl`; `OG-26`, `OG-27`)",
+          "action": "**Fix before any migration rehearsal**: add `JOB-DALYREJS` to the run order, repair the corrupted line, and align the `JOB-DEFCUST` names"
+        },
+        {
+          "category": "**Total** (distinct jobs; the categories overlap)",
+          "jobs": "**15**",
+          "evidence": "The ten unscheduled jobs plus `JOB-TRANFILE`, `JOB-TRANIDX`, `JOB-DEFGDGB`, `JOB-POSTTRAN` and `JOB-CREASTMT`. `JOB-INTCALC` stays off the list",
+          "action": "Review list for the modernization team: nothing on it is proven dead"
+        }
+      ],
+      "text_2": "`JOB-INTCALC` stays off the list: its step allocates `XREFFIL1` and the program never opens it, but the same step writes the `SYSTRAN` generation `JOB-COMBTRAN` reads, so the job is load-bearing (`app/jcl/INTCALC.jcl`)."
+    }
+  }
+}

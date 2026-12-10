@@ -1,0 +1,7 @@
+{
+  "name": "CardDemo -- Mainframe CardDemo Application",
+  "code": "CardDemo",
+  "estate": "A single sample z/OS environment: CICS serves the online transactions while batch jobs read and write the VSAM clusters.",
+  "completed": "2026-12-08",
+  "scope": "The `AWS.M2` high-level qualifier with its five `CARDDEMO` source libraries and the VSAM and sequential data sets beneath it; the CICS group `CARDDEMO` with 18 transactions, 17 mapsets, 18 programs and 8 files; and the load library `AWS.M2.CARDDEMO.LOADLIB`. No LPAR or CICS region name is documented (`OG-33`)."
+}

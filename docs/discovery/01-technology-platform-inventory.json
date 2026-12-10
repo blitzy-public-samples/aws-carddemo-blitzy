@@ -1,0 +1,599 @@
+{
+  "informs": "What a target environment must reproduce: the COBOL compiler level, CICS over VSAM for the online half, JCL and the IBM utilities for the batch half, and the shared members and in-house routines a rewrite has to replace.",
+  "intro": [
+    "This document sets out the estate's technology — the compiler dialects, the runtime and vendor products, and the library units a rewrite must replace or carry — and gives each unit's reach and size, so a reader can judge what a rewrite displaces.",
+    "Programs, jobs, transactions and data stores are defined by the documents that own them — [[ref|4|workflows|document 4]] for the batch side, [[ref|5|workflows|document 5]] for the online side and [[ref|3|data_stores|document 3]] for the stores — and this document holds the technology facts those units share (`app/cbl`, `app/csd/CARDDEMO.CSD`)."
+  ],
+  "sections": {
+    "summary": {
+      "text": "**Modernization is a platform exercise, not a language conversion.** Every program is COBOL, the online half is CICS over VSAM and the batch half is JCL; no database, message broker or scheduler is in use. The data definitions and the file control live in IBM utilities outside the code, and a small set of COBOL dialect features must be absorbed (`app/jcl`, `samples/proc/BUILDONL.prc`).",
+      "kpis": [
+        {
+          "value": "28",
+          "label": "COBOL programs: 17 online, 10 batch, 1 callable utility"
+        },
+        {
+          "value": "19,254",
+          "label": "lines of COBOL across those 28 programs"
+        },
+        {
+          "value": "17",
+          "label": "BMS maps, each with a generated map copybook"
+        },
+        {
+          "value": "33",
+          "label": "copybook units defined here: 16 non-record and 17 map layouts"
+        },
+        {
+          "value": "83",
+          "label": "`EXEC` statements in 29 JCL members and 2 procedures"
+        },
+        {
+          "value": "8",
+          "label": "CICS file definitions: 6 VSAM clusters, 2 alternate-index paths"
+        }
+      ],
+      "list": [
+        "**One compiler level across the estate.** `IGYCRCTL` at `COBLIB=IGY.SIGYCOMP.V63` compiles every program, so a single compiler upgrade covers the whole estate (`samples/proc/BUILDBAT.prc`).",
+        "**Navigation is data.** 170 `EXEC CICS` commands run in 17 programs, and the `XCTL` split in [[ref|1|languages_and_dialects|the dialect table]] shows why a target needs a dispatcher (`app/cbl`, `app/cbl/COMEN01C.cbl`).",
+        "**`CBSTM03B` has no entry point.** `CBSTM03A` calls it and no job runs it, so its place in the estate is a call, not a schedule (`app/cbl/CBSTM03A.CBL`).",
+        "**`UNUSED1Y` is the only member no program copies.** It repeats `CSUSR01Y`'s security record, so a conversion carries no dependency on it, and its retirement is open (`app/cpy/UNUSED1Y.cpy`; `OG-03`).",
+        "**The resource definitions exist twice.** A second copy of the CSD definitions sits inline in one job, and which set is installed in the region is unestablished (`OG-06`) (`app/jcl/CBADMCDJ.jcl`).",
+        "**No production volume, timing or cost is measured.** A point-in-time count per cluster is not a volume; `OG-38`, `OG-39` and `OG-40` cover the gaps in [[ref|6||document 6]]."
+      ]
+    },
+    "languages_and_dialects": {
+      "text": "COBOL is the only language, and all 28 programs fall into two dialects: a CICS dialect for the 17 online programs and a batch dialect for the rest. The counts below cover programs only; source that no compiler sees is counted in the second table (`app/cbl`).",
+      "table": [
+        {
+          "_group": "COBOL is the only language in the estate, split by the compiler dialect each kind is built with"
+        },
+        {
+          "language": "COBOL",
+          "compiler_or_dialect": "Enterprise COBOL, online CICS dialect: `IGYCRCTL` with a four-option `PARM` that turns each `EXEC CICS` command into a CICS API call (`samples/proc/BUILDONL.prc`) (evidence `EV-01-001`)",
+          "programs": "17",
+          "lines_of_code": "14,693",
+          "share": "76.3%",
+          "evidence": "Observed"
+        },
+        {
+          "language": "COBOL",
+          "compiler_or_dialect": "Enterprise COBOL, batch dialect: `IGYCRCTL` with a five-option `PARM`, quoted literals and no CICS translation (`samples/proc/BUILDBAT.prc`) (evidence `EV-01-002`)",
+          "programs": "10",
+          "lines_of_code": "4,404",
+          "share": "22.9%",
+          "evidence": "Observed"
+        },
+        {
+          "language": "COBOL",
+          "compiler_or_dialect": "Enterprise COBOL, callable subprogram: `PROCEDURE DIVISION USING` three character parameters, no CICS command and no file of its own; build procedure unestablished (`OG-08`)",
+          "programs": "1",
+          "lines_of_code": "157",
+          "share": "0.8%",
+          "evidence": "Observed"
+        },
+        {
+          "language": "**Total**",
+          "compiler_or_dialect": "One compiler level in both compile procedures, `COBLIB=IGY.SIGYCOMP.V63` (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
+          "programs": "28",
+          "lines_of_code": "19,254",
+          "share": "100%",
+          "evidence": "Observed"
+        }
+      ],
+      "source_that_is_not_a_program_table": [
+        {
+          "type": "BMS map source",
+          "count": "17",
+          "notes": "4,472 lines, one per mapset. BMS is assembled rather than compiled, so the screens reach a target only as generated copybooks (`app/bms`) (evidence `EV-01-006`)"
+        },
+        {
+          "type": "BMS map copybooks",
+          "count": "17",
+          "notes": "5,632 lines, one member per map source, and each length reconciles with its map source (`app/cpy-bms`)"
+        },
+        {
+          "type": "COBOL copybooks",
+          "count": "28",
+          "notes": "2,614 lines: 12 store records held by [[ref|3|data_layouts|document 3]] and 16 shared members held here (`app/cpy`)"
+        },
+        {
+          "type": "JCL members",
+          "count": "29",
+          "notes": "1,894 lines holding 79 of the estate's 83 `EXEC` statements, 51 of them `IDCAMS` (`app/jcl`) (evidence `EV-01-004`)"
+        },
+        {
+          "type": "JCL procedures",
+          "count": "2",
+          "notes": "114 lines and 4 `EXEC` statements. **Both members declare the procedure name `REPROC`**, so a job that invokes `TRANREPT` matches no procedure (`app/proc`)"
+        },
+        {
+          "type": "Build JCL",
+          "count": "3",
+          "notes": "139 lines, one member per build; these are samples to adapt to a local environment, not the production build (`samples/jcl`) (evidence `EV-01-005`)"
+        },
+        {
+          "type": "Build procedures",
+          "count": "3",
+          "notes": "297 lines. Two members' procedure names differ from their member names, and the compile parameters carry the compiler level (`samples/proc`) (evidence `EV-01-003`)"
+        },
+        {
+          "type": "CICS resource definitions (CSD)",
+          "count": "1",
+          "notes": "18 transactions, 17 mapsets, 18 programs, 8 files, 2 libraries and 1 queue, held as definitions rather than an installation script (`app/csd/CARDDEMO.CSD`) (evidence `EV-01-007`)"
+        },
+        {
+          "type": "IDCAMS control statements",
+          "count": "52 steps",
+          "notes": "The only definition of the VSAM and GDG estate outside the catalog, and it sits inline in the job members (`app/jcl/CREASTMT.JCL`) (evidence `EV-01-008`)"
+        },
+        {
+          "type": "SORT control cards",
+          "count": "5 steps",
+          "notes": "Control cards that declare record layouts and reformat output, so part of the batch logic sits in the sort (`app/jcl/COMBTRAN.jcl`) (evidence `EV-01-009`)"
+        },
+        {
+          "type": "CICS operator commands",
+          "count": "20",
+          "notes": "`CEMT SET FIL` commands fed to `SDSF`, the only way the batch cycle stops and restarts CICS files (`app/jcl/CLOSEFIL.jcl`) (evidence `EV-01-010`)"
+        },
+        {
+          "type": "IDCAMS control member",
+          "count": "1",
+          "notes": "One `REPRO` statement included by the steps that invoke the `REPROC` procedure (`app/ctl/REPROCT.ctl`)"
+        },
+        {
+          "type": "VSAM catalog snapshot",
+          "count": "1",
+          "notes": "3,956 lines of `LISTCAT` output with anonymized catalog and volume names, so it corroborates the cluster set but not the high-level qualifier (`app/catlg/LISTCAT.txt`)"
+        },
+        {
+          "type": "Fixed-width ASCII fixtures",
+          "count": "9",
+          "notes": "626 records across nine files with no header, sized to the record copybooks; they load the master files (`app/data/ASCII`) (evidence `EV-01-011`)"
+        },
+        {
+          "type": "Binary EBCDIC fixtures",
+          "count": "12",
+          "notes": "Twelve binary members whose EBCDIC contents are not established, registered as a gap (`OG-12`) rather than described (`app/data/EBCDIC`) (evidence `EV-01-012`)"
+        }
+      ],
+      "dialect_features_that_need_attention_table": [
+        {
+          "feature": "`ALTER` followed by `GO TO`",
+          "programs": "1 program (`CBSTM03A`), 4 statements",
+          "why_it_matters": "The branch target is rewritten at run time, so no static tool sees the edge and a rewrite needs an explicit dispatch (`app/cbl/CBSTM03A.CBL`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "`GO TO` out of `PERFORM` ranges",
+          "programs": "8 programs, 135 statements",
+          "why_it_matters": "Paragraphs are entered and left with `GO TO`, so each must be recovered with its caller before it can be restructured (`app/cpy/CSUTLDPY.cpy`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "`EXEC CICS XCTL` with the next program in working storage",
+          "programs": "16 programs, 23 of 25 `XCTL` commands",
+          "why_it_matters": "The next program is data, so a literal-built call graph understates the online estate and the target needs a dispatcher (`app/cbl/COMEN01C.cbl`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "`OCCURS ... DEPENDING ON` COMMAREA",
+          "programs": "17 programs",
+          "why_it_matters": "Session state is variable-length and capped at 32K, so a fixed-size conversion truncates or over-reads it (`app/cbl/COSGN00C.cbl`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "`COPY ... REPLACING` template expansion",
+          "programs": "1 program, 39 expansions",
+          "why_it_matters": "The rule exists only after expansion, so the source alone does not say which screen field it marks (`app/cbl/COACTUPC.cbl`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "Packed decimal (`COMP-3`) amounts",
+          "programs": "5 programs, 10 declarations",
+          "why_it_matters": "Amounts are packed decimal with an implied scale, so binary floating point is not equivalent and rounding must be proven equal (`app/cbl/CBSTM03A.CBL`) (evidence `EV-01-015`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "Edited numeric pictures in record definitions",
+          "programs": "15 declarations: 11 in 7 programs, 4 in 1 copybook",
+          "why_it_matters": "Statement and report formatting is part of the record definition, so a target must reproduce those pictures exactly (`app/cpy/CVTRA07Y.cpy`) (evidence `EV-01-013`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "`CALL 'CEE3ABD'` as the abend path",
+          "programs": "9 batch programs",
+          "why_it_matters": "A failed run ends through the Language Environment abend service with a chosen code, so the operator contract is those codes (`app/cbl/CBACT01C.cbl`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "`EXEC CICS HANDLE ABEND` with `EXEC CICS ABEND`",
+          "programs": "4 programs, 8 handlers",
+          "why_it_matters": "Error handling is written out in each program and differs between the four, so one target model must be derived from the code (`app/cbl/COACTUPC.cbl`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "Level-88 condition names holding code lists",
+          "programs": "1 program, 1,276 values",
+          "why_it_matters": "Validation data lives in the program as 88-level values, so it must be extracted before it can be maintained as data (`app/cpy/CSLKPCDY.cpy`)",
+          "evidence": "Observed"
+        },
+        {
+          "feature": "Two fixed-format copybooks beside free-format source",
+          "programs": "3 members: 2 fixed and 1 in part. The other 25 copybooks and all 28 programs are free-format.",
+          "why_it_matters": "Fixed-format members carry sequence numbers and code from column 8, so reformatting must be a deliberate step (`app/cpy/CVCRD01Y.cpy`) (evidence `EV-01-014`)",
+          "evidence": "Observed"
+        }
+      ]
+    },
+    "runtime_middleware_and_vendor_products": {
+      "platform_and_middleware_table": [
+        {
+          "component": "z/OS with JES2",
+          "used_for": "The operating system and job entry for the batch estate: allocation, generation data groups and the catalog",
+          "features_actually_used": "83 `EXEC` statements, with generation data groups defined by `DEFINE GENERATIONDATAGROUP` and generations referenced by relative number; no release is stated (`app/jcl/DEFGDGB.jcl`)",
+          "evidence": "Observed"
+        },
+        {
+          "component": "CICS transaction server",
+          "used_for": "The online half: the online estate's transactions, mapsets, programs, files, libraries and queue; the sources table of the languages section gives the counts",
+          "features_actually_used": "`CONCURRENCY(QUASIRENT)`, `EXECKEY(USER)` and `API(CICSAPI)` on the programs; no record-level sharing, journaling or forward recovery; the installed release is unconfirmed (`OG-07`) (`app/csd/CARDDEMO.CSD`) (evidence `EV-01-016`)",
+          "evidence": "Inferred"
+        },
+        {
+          "component": "VSAM (KSDS clusters, alternate indexes, paths)",
+          "used_for": "Every master, reference and transaction file: 6 clusters and 2 alternate-index paths exposed to CICS",
+          "features_actually_used": "`BROWSE`, `ADD`, `DELETE`, `READ` and `UPDATE` on every file, paged with `STARTBR` and `READNEXT`; keys and record sizes are in [[ref|3|data_stores|document 3]] (`app/csd/CARDDEMO.CSD`) (evidence `EV-01-017`)",
+          "evidence": "Observed"
+        },
+        {
+          "component": "Language Environment",
+          "used_for": "The run-time services the programs call: abend, date conversion and the linked run-time libraries",
+          "features_actually_used": "`CSUTLDTC` converts a date through the `CEEDAYS` service, and the link-edit steps bind `CEE.SCEELKED` and `CEE.SCEELKEX` (`samples/proc/BUILDBAT.prc`)",
+          "evidence": "Observed"
+        },
+        {
+          "component": "BMS (3270 screen maps)",
+          "used_for": "The screens of 17 of the 18 transactions; the eighteenth, `TXN-CDV1`, has no source (`OG-32`)",
+          "features_actually_used": "`DFHMSD` with `CTRL=(ALARM,FREEKB)` and `LANG=COBOL`; 24 to 128 `DFHMDF` fields per map, of which 10 to 59 are named (`app/bms/COSGN00.bms`) (evidence `EV-01-018`)",
+          "evidence": "Observed"
+        },
+        {
+          "component": "JES2 internal reader, reached through a CICS transient data queue",
+          "used_for": "Submitting a batch job from a screen: the report request writes JCL records to a queue that feeds the reader",
+          "features_actually_used": "`DEFINE TDQUEUE(JOBS)` carries the report request's JCL to the internal reader; **it is the only queuing mechanism in the estate** (`app/csd/CARDDEMO.CSD`) (evidence `EV-01-019`)",
+          "evidence": "Observed"
+        },
+        {
+          "component": "SDSF console interface",
+          "used_for": "Stopping and restarting CICS files around a batch load, and issuing `NEWCOPY` after a build",
+          "features_actually_used": "8 steps run `SDSF` with `CEMT SET FIL` commands; the region named, `CICSAWSA`, appears in no other member (`app/jcl/CLOSEFIL.jcl`) (evidence `EV-01-010`)",
+          "evidence": "Observed"
+        },
+        {
+          "component": "Absent components",
+          "used_for": "The boundaries of the estate: what a target does not have to carry",
+          "features_actually_used": "No `EXEC SQL`, `EXEC DLI` or MQ call, no database, no message broker, no scheduler and no automated test suite (`app/cbl`, `README.md`)",
+          "evidence": "Observed"
+        }
+      ],
+      "vendor_products_and_utilities_text": "All the software below is IBM, invoked from JCL or the build procedures, and the estate embeds no third-party module. **Four utilities decide how the estate behaves**: `IDCAMS` states the data definition, `SORT` holds record layouts in its control cards, `SDSF` stops and restarts CICS files, and `DFHCSDUP` installs resources (`app/jcl`).",
+      "vendor_products_and_utilities_table": [
+        {
+          "product": "IDCAMS",
+          "vendor": "IBM",
+          "role": "Define, delete, copy and print VSAM clusters, alternate indexes, paths and generation data groups",
+          "depends_on_it": "52 of the 83 `EXEC` statements, and the only definition of the data estate outside the catalog (`app/jcl`)",
+          "replace_or_retain": "Replaced by target data-store tooling; every `DEFINE CLUSTER` parameter is a requirement on the target schema"
+        },
+        {
+          "product": "DFSORT (`SORT`)",
+          "vendor": "IBM",
+          "role": "Sort, merge, copy and reformat records, with `SYMNAMES` declaring record fields and `OUTREC` reformatting them",
+          "depends_on_it": "5 steps whose control cards carry record layouts and output formats, so they are code (`app/jcl/COMBTRAN.jcl`)",
+          "replace_or_retain": "Needs a target sort that reproduces the EBCDIC collating order and the `OUTREC` formats"
+        },
+        {
+          "product": "SDSF",
+          "vendor": "IBM",
+          "role": "Run CICS operator commands from a batch job through the console interface",
+          "depends_on_it": "8 steps in 5 members that stop and restart the files the batch loads replace (`app/jcl/CLOSEFIL.jcl`)",
+          "replace_or_retain": "Replaced by a target control interface, but the close/open handshake it performs must be preserved"
+        },
+        {
+          "product": "DFHCSDUP",
+          "vendor": "IBM (CICS)",
+          "role": "Install resource definitions into the CICS CSD from an inline stream of `DEFINE` statements",
+          "depends_on_it": "1 step, `JOB-CBADMCDJ`, which carries a second copy of the definitions the CSD holds (`app/jcl/CBADMCDJ.jcl`)",
+          "replace_or_retain": "Replaced by the target's resource-definition and deployment tooling"
+        },
+        {
+          "product": "High Level Assembler (`ASMA90`)",
+          "vendor": "IBM",
+          "role": "Assemble each BMS map source twice: once to the physical map, once to the symbolic copybook",
+          "depends_on_it": "2 assembly steps per map, so the 17 map copybooks exist only as build output (`samples/proc/BUILDBMS.prc`)",
+          "replace_or_retain": "Replaced by the target's screen technology; the copybooks are regenerated, not migrated"
+        },
+        {
+          "product": "Binder (`HEWL`)",
+          "vendor": "IBM",
+          "role": "Link-edit a compiled program into the load library",
+          "depends_on_it": "Every build, in both compile procedures (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
+          "replace_or_retain": "Replaced by the target build; the parameters record which run-time libraries each program was bound against"
+        },
+        {
+          "product": "IEBGENER",
+          "vendor": "IBM",
+          "role": "Copy a sequential data set or a listing to SYSOUT",
+          "depends_on_it": "1 application step in `JOB-DUSRSECJ`, which copies the seeded security file, plus 5 build steps (`app/jcl/DUSRSECJ.jcl`) (evidence `EV-01-020`)",
+          "replace_or_retain": "Trivial; replaced by a target file copy or a scheduler file action"
+        },
+        {
+          "product": "IEFBR14",
+          "vendor": "IBM",
+          "role": "Allocate and delete data sets with no program of its own",
+          "depends_on_it": "3 steps (`app/jcl/CREASTMT.JCL`, `app/jcl/DUSRSECJ.jcl`, `app/jcl/PRTCATBL.jcl`)",
+          "replace_or_retain": "Trivial; replaced by target data set or object-store operations"
+        },
+        {
+          "product": "IBM Enterprise COBOL compiler (`IGYCRCTL`)",
+          "vendor": "IBM",
+          "role": "Compile every program, in a CICS dialect for the online half and a batch dialect for the rest",
+          "depends_on_it": "Every build, at `COBLIB=IGY.SIGYCOMP.V63` (`samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
+          "replace_or_retain": "Replaced by the target compiler or translated code; the dialect features above are what it must absorb"
+        }
+      ]
+    },
+    "third_party_and_in_house_libraries": {
+      "text": "**A rewrite retires the copybooks with the programs that copy them and carries `PGM-CSUTLDTC` forward.** The table's 35 rows hold 34 estate units — one callable utility, sixteen copybooks that are not record layouts and seventeen generated screen maps — beside one row for the two CICS-supplied members. Store-record copybooks are in [[ref|3|data_layouts|document 3]] (`app/cpy`).",
+      "table": [
+        {
+          "name": "`PGM-CSUTLDTC` — `CSUTLDTC`",
+          "kind": "Callable utility: date validation through the Language Environment `CEEDAYS` service",
+          "owner": "CardDemo (in-house)",
+          "used_by": "`PGM-CORPT00C`, `PGM-COTRN02C` and `PGM-COACTUPC` (through `CSUTLDPY`) — the only shared program in the estate, with 5 `CALL` statements from 3 programs",
+          "notes": "Validates a date string against a format mask and returns a severity and message; only a `CALL` reaches it (`app/cbl/CSUTLDTC.cbl`) (evidence `EV-01-021`)"
+        },
+        {
+          "name": "`CPY-COADM02Y` — `COADM02Y`",
+          "kind": "Menu option table (administration menu)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "1 01-level, 4 fields. Used by: `PGM-COADM01C`. Length: 182. Nine reserved slots are never read (`app/cpy/COADM02Y.cpy`) (evidence `EV-01-022`)"
+        },
+        {
+          "name": "`CPY-COCOM01Y` — `COCOM01Y`",
+          "kind": "Commarea (screen-to-screen state)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "17 programs",
+          "notes": "1 01-level, 16 fields. Used by: 17 programs. Length: 160. One structure carries the state of all 17 online programs (`app/cpy/COCOM01Y.cpy`) (evidence `EV-01-023`)"
+        },
+        {
+          "name": "`CPY-COMEN02Y` — `COMEN02Y`",
+          "kind": "Menu option table (main menu)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "1 01-level, 5 fields. Used by: `PGM-COMEN01C`. Length: 462. Twelve slots are reserved against ten options (`app/cpy/COMEN02Y.cpy`) (evidence `EV-01-024`)"
+        },
+        {
+          "name": "`CPY-COSTM01` — `COSTM01`",
+          "kind": "Report record layout (the statement's transaction record)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "1 01-level, 13 fields. Used by: `PGM-CBSTM03A`. Length: 350. The record the statement prints, not a store record (`app/cpy/COSTM01.CPY`) (evidence `EV-01-025`)"
+        },
+        {
+          "name": "`CPY-COTTL01Y` — `COTTL01Y`",
+          "kind": "Screen title literals",
+          "owner": "CardDemo (in-house)",
+          "used_by": "17 programs",
+          "notes": "1 01-level, 3 fields. Used by: 17 programs. Length: 120. Every screen carries the same two title lines (`app/cpy/COTTL01Y.cpy`) (evidence `EV-01-026`)"
+        },
+        {
+          "name": "`CPY-CSDAT01Y` — `CSDAT01Y`",
+          "kind": "Date and time working storage",
+          "owner": "CardDemo (in-house)",
+          "used_by": "17 programs",
+          "notes": "1 01-level, 22 fields. Used by: 17 programs. Length: 58. Every online program reads its date and time here (`app/cpy/CSDAT01Y.cpy`) (evidence `EV-01-027`)"
+        },
+        {
+          "name": "`CPY-CSLKPCDY` — `CSLKPCDY`",
+          "kind": "Edit-pattern code lists",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "3 01-levels, 4 fields. Used by: `PGM-COACTUPC`. Length: 12. Five embedded code lists a target must hold as data (`app/cpy/CSLKPCDY.cpy`) (evidence `EV-01-028`)"
+        },
+        {
+          "name": "`CPY-CSMSG01Y` — `CSMSG01Y`",
+          "kind": "Screen messages",
+          "owner": "CardDemo (in-house)",
+          "used_by": "17 programs",
+          "notes": "1 01-level, 2 fields. Used by: 17 programs. Length: 100. Two common messages every screen can show (`app/cpy/CSMSG01Y.cpy`) (evidence `EV-01-029`)"
+        },
+        {
+          "name": "`CPY-CSMSG02Y` — `CSMSG02Y`",
+          "kind": "Abend work area",
+          "owner": "CardDemo (in-house)",
+          "used_by": "4 programs",
+          "notes": "1 01-level, 4 fields. Used by: 4 programs. Length: 134. The abend detail four online programs share, in fixed format (`app/cpy/CSMSG02Y.cpy`) (evidence `EV-01-030`)"
+        },
+        {
+          "name": "`CPY-CSSETATY` — `CSSETATY`",
+          "kind": "Procedure snippet template (screen field error marking)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "No 01-levels, no fields. Used by: `PGM-COACTUPC`. Length: 0. A ten-line snippet used only through `COPY ... REPLACING`, 39 times (`app/cpy/CSSETATY.cpy`) (evidence `EV-01-031`)"
+        },
+        {
+          "name": "`CPY-CSSTRPFY` — `CSSTRPFY`",
+          "kind": "Procedure snippet (AID key to PF key mapping)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "5 programs",
+          "notes": "No 01-levels, no fields. Used by: 5 programs. Length: 0. One paragraph maps every AID key, performed by name (`app/cpy/CSSTRPFY.cpy`) (evidence `EV-01-032`)"
+        },
+        {
+          "name": "`CPY-CSUTLDPY` — `CSUTLDPY`",
+          "kind": "Procedure copybook (date editing)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "No 01-levels, no fields. Used by: `PGM-COACTUPC`. Length: 0. Seven date-editing paragraphs that call the date utility (`app/cpy/CSUTLDPY.cpy`) (evidence `EV-01-033`)"
+        },
+        {
+          "name": "`CPY-CSUTLDWY` — `CSUTLDWY`",
+          "kind": "Working storage for the date-editing paragraphs",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "No 01-levels, 25 fields. Used by: `PGM-COACTUPC`. Length: 115. Seven level-10 areas a program copies into its storage (`app/cpy/CSUTLDWY.cpy`) (evidence `EV-01-034`)"
+        },
+        {
+          "name": "`CPY-CVCRD01Y` — `CVCRD01Y`",
+          "kind": "Commarea work area (AID key, next program, ids and messages)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "5 programs",
+          "notes": "1 01-level, 12 fields. Used by: 5 programs. Length: 213. Fixed format, with three fields commented out (`app/cpy/CVCRD01Y.cpy`) (evidence `EV-01-035`)"
+        },
+        {
+          "name": "`CPY-CVTRA07Y` — `CVTRA07Y`",
+          "kind": "Report structure for the statement",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "7 01-levels, 17 fields. Used by: `PGM-CBTRN03C`. Length: 812. The printed statement's layout, which a target must reproduce (`app/cpy/CVTRA07Y.cpy`) (evidence `EV-01-036`)"
+        },
+        {
+          "name": "`CPY-UNUSED1Y` — `UNUSED1Y`",
+          "kind": "Unused member (a second copy of the security user record)",
+          "owner": "CardDemo (in-house)",
+          "used_by": "0 programs",
+          "notes": "1 01-level, 6 fields. Used by: none. Length: 80. It repeats the eighty-byte security record and no program copies it (`app/cpy/UNUSED1Y.cpy`) (evidence `EV-01-037`) (`OG-03`)"
+        },
+        {
+          "name": "`CPY-COACTUP` — `COACTUP.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 54 fields. Used by: `PGM-COACTUPC`. Length: 1095. The `COACTUP` screen's input and output views, which a target must reproduce (`app/cpy-bms/COACTUP.CPY`) (evidence `EV-01-038`)"
+        },
+        {
+          "name": "`CPY-COACTVW` — `COACTVW.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 37 fields. Used by: `PGM-COACTVWC`. Length: 955. The `COACTVW` screen's input and output views, which a target must reproduce (`app/cpy-bms/COACTVW.CPY`) (evidence `EV-01-039`)"
+        },
+        {
+          "name": "`CPY-COADM01` — `COADM01.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 20 fields. Used by: `PGM-COADM01C`. Length: 820. The `COADM01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COADM01.CPY`) (evidence `EV-01-040`)"
+        },
+        {
+          "name": "`CPY-COBIL00` — `COBIL00.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 10 fields. Used by: `PGM-COBIL00C`. Length: 294. The `COBIL00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COBIL00.CPY`) (evidence `EV-01-041`)"
+        },
+        {
+          "name": "`CPY-COCRDLI` — `COCRDLI.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 45 fields. Used by: `PGM-COCRDLIC`. Length: 797. The `COCRDLI` screen's input and output views, which a target must reproduce (`app/cpy-bms/COCRDLI.CPY`) (evidence `EV-01-042`)"
+        },
+        {
+          "name": "`CPY-COCRDSL` — `COCRDSL.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 15 fields. Used by: `PGM-COCRDSLC`. Length: 504. The `COCRDSL` screen's input and output views, which a target must reproduce (`app/cpy-bms/COCRDSL.CPY`) (evidence `EV-01-043`)"
+        },
+        {
+          "name": "`CPY-COCRDUP` — `COCRDUP.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 17 fields. Used by: `PGM-COCRDUPC`. Length: 484. The `COCRDUP` screen's input and output views, which a target must reproduce (`app/cpy-bms/COCRDUP.CPY`) (evidence `EV-01-044`)"
+        },
+        {
+          "name": "`CPY-COMEN01` — `COMEN01.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 20 fields. Used by: `PGM-COMEN01C`. Length: 820. The `COMEN01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COMEN01.CPY`) (evidence `EV-01-045`)"
+        },
+        {
+          "name": "`CPY-CORPT00` — `CORPT00.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 17 fields. Used by: `PGM-CORPT00C`. Length: 337. The `CORPT00` screen's input and output views, which a target must reproduce (`app/cpy-bms/CORPT00.CPY`) (evidence `EV-01-046`)"
+        },
+        {
+          "name": "`CPY-COSGN00` — `COSGN00.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 11 fields. Used by: `PGM-COSGN00C`. Length: 308. The `COSGN00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COSGN00.CPY`) (evidence `EV-01-047`)"
+        },
+        {
+          "name": "`CPY-COTRN00` — `COTRN00.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 59 fields. Used by: `PGM-COTRN00C`. Length: 1265. The `COTRN00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COTRN00.CPY`) (evidence `EV-01-048`)"
+        },
+        {
+          "name": "`CPY-COTRN01` — `COTRN01.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 21 fields. Used by: `PGM-COTRN01C`. Length: 575. The `COTRN01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COTRN01.CPY`) (evidence `EV-01-049`)"
+        },
+        {
+          "name": "`CPY-COTRN02` — `COTRN02.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 21 fields. Used by: `PGM-COTRN02C`. Length: 555. The `COTRN02` screen's input and output views, which a target must reproduce (`app/cpy-bms/COTRN02.CPY`) (evidence `EV-01-050`)"
+        },
+        {
+          "name": "`CPY-COUSR00` — `COUSR00.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 59 fields. Used by: `PGM-COUSR00C`. Length: 1127. The `COUSR00` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR00.CPY`) (evidence `EV-01-051`)"
+        },
+        {
+          "name": "`CPY-COUSR01` — `COUSR01.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 12 fields. Used by: `PGM-COUSR01C`. Length: 339. The `COUSR01` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR01.CPY`) (evidence `EV-01-052`)"
+        },
+        {
+          "name": "`CPY-COUSR02` — `COUSR02.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 12 fields. Used by: `PGM-COUSR02C`. Length: 339. The `COUSR02` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR02.CPY`) (evidence `EV-01-053`)"
+        },
+        {
+          "name": "`CPY-COUSR03` — `COUSR03.CPY`",
+          "kind": "Map layout",
+          "owner": "CardDemo (in-house)",
+          "used_by": "1 program",
+          "notes": "2 01-levels, 11 fields. Used by: `PGM-COUSR03C`. Length: 324. The `COUSR03` screen's input and output views, which a target must reproduce (`app/cpy-bms/COUSR03.CPY`) (evidence `EV-01-054`)"
+        },
+        {
+          "name": "`DFHAID` / `DFHBMSCA` (CICS-supplied)",
+          "kind": "Vendor copybooks: attention-identifier and screen-attribute constants",
+          "owner": "IBM (CICS)",
+          "used_by": "all 17 online programs, one `COPY` each",
+          "notes": "Neither member is in the estate, and no online program compiles without them: they supply the AID and attribute constants (`samples/proc/BUILDONL.prc`, `app/cbl/COSGN00C.cbl`) (evidence `EV-01-055`) (`OG-05`)"
+        }
+      ]
+    }
+  }
+}

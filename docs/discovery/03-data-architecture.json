@@ -1,0 +1,1920 @@
+{
+  "informs": "Whether CardDemo's data can move as it stands, and what a target schema, a conversion and a retention design must preserve: every data store, the record it holds, the programs that change it, how values are encoded and what removes data.",
+  "intro": [
+    "**Every store, record layout and record model in the estate is defined here once**, so a target data model can be checked against it store by store. Each store's shape and length traces to the COBOL copybook, the program declaration or the job control card it comes from, except `AWS.M2.CARDDEMO.SECURITY.PS`, which no source describes (`OG-19`).",
+    "Two inventories disagree and both readings stand: the catalog holds 10 clusters, 3 alternate-index paths and 7 generation data group bases, while CICS exposes 8 files, so four clusters are reachable from batch alone (`OG-09`)."
+  ],
+  "areas": [
+    "Customer",
+    "Account",
+    "Card",
+    "Transaction",
+    "Reference data",
+    "Security",
+    "Work, report and load files"
+  ],
+  "stores": [
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Customer",
+      "layout": "R-CVCUS01Y",
+      "size": "500-byte records, 9-byte key, 50 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 1,
+      "cls": "PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The customer master: one record per person with name, addresses, SSN and score. `PGM-COACTUPC` alone changes it. [[ev|Observed]] (evidence `EV-03-001`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.CUSTDATA.PS",
+      "name": "AWS.M2.CARDDEMO.CUSTDATA.PS",
+      "kind": "Sequential (PS)",
+      "area": "Customer",
+      "layout": "R-CVCUS01Y",
+      "size": "50 records of 500 characters, 25,050 bytes in all (`app/data/ASCII/custdata.txt`).",
+      "writers": 0,
+      "cls": "PII",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the customer master. `JOB-CUSTFILE` copies it into the cluster; no program writes it. [[ev|Observed]] (evidence `EV-03-002`)."
+    },
+    {
+      "id": "TBL-AWS.CUSTDATA.CLUSTER",
+      "name": "AWS.CUSTDATA.CLUSTER",
+      "kind": "VSAM KSDS",
+      "area": "Customer",
+      "layout": "R-CUSTDATA-CLUSTER",
+      "size": "500-byte records, 10-byte key, no catalogued entry (`app/jcl/DEFCUST.jcl`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retire]] — `WAVE-B0`. **A stray cluster outside the application's qualifier**, keyed at 10 bytes where the master uses 9 (`OG-18`). [[ev|Needs SME]] (evidence `EV-03-003`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Account",
+      "layout": "R-CVACT01Y",
+      "size": "300-byte records, 11-byte key, 50 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 4,
+      "cls": "PII, financial",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The account master: balance, limits, dates and group. **Four programs rewrite it and nothing coordinates them.** [[ev|Observed]] (evidence `EV-03-004`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.ACCTDATA.PS",
+      "name": "AWS.M2.CARDDEMO.ACCTDATA.PS",
+      "kind": "Sequential (PS)",
+      "area": "Account",
+      "layout": "R-CVACT01Y",
+      "size": "50 records of 300 characters, 15,050 bytes in all (`app/data/ASCII/acctdata.txt`).",
+      "writers": 0,
+      "cls": "PII, financial",
+      "what": "[[disp|Retain]] — `WAVE-B0`. A load input no program writes; `JOB-ACCTFILE` copies it into the cluster. A conversion from the cluster can skip it. [[ev|Observed]] (evidence `EV-03-005`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Card",
+      "layout": "R-CVACT02Y",
+      "size": "150-byte records, 16-byte key, 50 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 1,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B3`. The card master. **`PGM-COCRDUPC` alone changes it**, which is how a card is blocked or reissued. [[ev|Observed]] (evidence `EV-03-006`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH",
+      "name": "AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH",
+      "kind": "VSAM alternate-index path",
+      "area": "Card",
+      "layout": "R-CVACT02Y",
+      "size": "A non-unique index of 11 bytes at offset 16, 50 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B3`. An account id resolves to its cards through this path. `PGM-COCRDSLC` alone reads it and `UPGRADE` maintains it. [[ev|Observed]] (evidence `EV-03-007`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.CARDDATA.PS",
+      "name": "AWS.M2.CARDDEMO.CARDDATA.PS",
+      "kind": "Sequential (PS)",
+      "area": "Card",
+      "layout": "R-CVACT02Y",
+      "size": "50 records of 150 characters, 7,550 bytes in all (`app/data/ASCII/carddata.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the card master. `JOB-CARDFILE` copies it; its card numbers and CVVs are production-shaped. [[ev|Observed]] (evidence `EV-03-008`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Card",
+      "layout": "R-CVACT03Y",
+      "size": "50-byte records, 16-byte key, 50 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B3`. **The only link between card, customer and account.** No program writes it, so a target needs another source. [[ev|Observed]] (evidence `EV-03-009`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH",
+      "name": "AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH",
+      "kind": "VSAM alternate-index path",
+      "area": "Card",
+      "layout": "R-CVACT03Y",
+      "size": "A non-unique index of 11 bytes at offset 25, 50 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B3`. The account-first way into the cross-reference: an account id lists its cards. Three online programs browse it, nothing writes it. [[ev|Observed]] (evidence `EV-03-010`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.CARDXREF.PS",
+      "name": "AWS.M2.CARDDEMO.CARDXREF.PS",
+      "kind": "Sequential (PS)",
+      "area": "Card",
+      "layout": "R-CVACT03Y",
+      "size": "50 records of 36 characters against a 50-byte record, 1,850 bytes in all (`app/data/ASCII/cardxref.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the cross-reference, **the one image narrower than its record**: 36 characters against 50 (`OG-17`). [[ev|Inferred]] (evidence `EV-03-011`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Transaction",
+      "layout": "R-CVTRA05Y",
+      "size": "350-byte records, 16-byte key, 311 catalogued against a 300-record image (`app/catlg/LISTCAT.txt`).",
+      "writers": 3,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The transaction master. **Three programs write it and a job clears it every cycle**, so it holds one cycle. [[ev|Observed]] (evidence `EV-03-012`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH",
+      "name": "AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH",
+      "kind": "VSAM alternate-index path",
+      "area": "Transaction",
+      "layout": "R-CVTRA05Y",
+      "size": "A non-unique index of 26 bytes at offset 304, 39 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. An index by processed timestamp. Nothing names it, so whether anything reads it is open (`OG-09`, `OG-28`). [[ev|Inferred]] (evidence `EV-03-013`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP",
+      "name": "AWS.M2.CARDDEMO.TRANSACT.BKUP",
+      "kind": "GDG base",
+      "area": "Transaction",
+      "layout": "R-CVTRA05Y",
+      "size": "350-byte records, a limit of five generations against 76 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Retain]] — `WAVE-B0`. **The only place a posted transaction survives its cycle.** A `REPRO` writes it; the five-generation limit ends it. [[ev|Observed]] (evidence `EV-03-014`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED",
+      "name": "AWS.M2.CARDDEMO.TRANSACT.COMBINED",
+      "kind": "GDG base",
+      "area": "Transaction",
+      "layout": "R-CVTRA05Y",
+      "size": "350-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Retain]] — `WAVE-B0`. **A target that takes over posting must reproduce two sources**, since the file merges the network's transactions with batch-computed interest. [[ev|Observed]] (evidence `EV-03-015`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRANSACT.DALY",
+      "name": "AWS.M2.CARDDEMO.TRANSACT.DALY",
+      "kind": "GDG base",
+      "area": "Transaction",
+      "layout": "R-CVTRA05Y",
+      "size": "350-byte records, a limit of five generations, 30 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The date-filtered, card-number-sorted extract the report prints: a full copy of the reported transactions, from a `DFSORT` step. [[ev|Observed]] (evidence `EV-03-016`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.SYSTRAN",
+      "name": "AWS.M2.CARDDEMO.SYSTRAN",
+      "kind": "GDG base",
+      "area": "Transaction",
+      "layout": "R-CVTRA05Y",
+      "size": "350-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 1,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **The only transaction store a program creates**: `PGM-CBACT04C` writes the interest and fees it computes for each account. [[ev|Observed]] (evidence `EV-03-017`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.DALYREJS",
+      "name": "AWS.M2.CARDDEMO.DALYREJS",
+      "kind": "GDG base",
+      "area": "Transaction",
+      "layout": "R-DALYREJS",
+      "size": "430-byte records, a limit of five generations, 5 catalogued (`app/jcl/DALYREJS.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 1,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **Where a refused transaction goes with its reason.** Nothing reads it back, so the transaction becomes invisible (`OG-16`). [[ev|Observed]] (evidence `EV-03-018`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.DALYTRAN.PS",
+      "name": "AWS.M2.CARDDEMO.DALYTRAN.PS",
+      "kind": "Sequential (PS)",
+      "area": "Transaction",
+      "layout": "R-CVTRA06Y",
+      "size": "300 records of 350 characters, 105,300 bytes in all (`app/data/ASCII/dailytran.txt`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **The card network's daily feed and the input to posting.** Nothing writes it, so its producer sits outside the estate. [[ev|Observed]] (evidence `EV-03-019`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.DALYTRAN.PS.INIT",
+      "name": "AWS.M2.CARDDEMO.DALYTRAN.PS.INIT",
+      "kind": "Sequential (PS)",
+      "area": "Transaction",
+      "layout": "R-CVTRA06Y",
+      "size": "One record of 350 bytes (`README.md`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. A one-record skeleton that gives the master's key space a start. Nothing writes it; its content is unread (`OG-12`). [[ev|Needs SME]] (evidence `EV-03-020`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Transaction",
+      "layout": "R-TRXFL",
+      "size": "350-byte records, 32-byte key, no catalogued entry (`app/jcl/CREASTMT.JCL`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The statement's master, keyed card number then transaction id. The job recreates it every run, so it keeps no history. [[ev|Observed]] (evidence `EV-03-021`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRXFL.SEQ",
+      "name": "AWS.M2.CARDDEMO.TRXFL.SEQ",
+      "kind": "Sequential (PS)",
+      "area": "Transaction",
+      "layout": "R-TRXFL",
+      "size": "328 bytes defined inside a 350-byte record (`app/jcl/CREASTMT.JCL`).",
+      "writers": 0,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The sort output feeding the statement cluster. **Its order and field placement live in the job, not COBOL.** [[ev|Inferred]] (evidence `EV-03-022`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Reference data",
+      "layout": "R-CVTRA02Y",
+      "size": "50-byte records, 16-byte key, 51 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. **The pricing table**: account group, type and category give the rate. A missing group charges no interest. [[ev|Observed]] (evidence `EV-03-023`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.DISCGRP.PS",
+      "name": "AWS.M2.CARDDEMO.DISCGRP.PS",
+      "kind": "Sequential (PS)",
+      "area": "Reference data",
+      "layout": "R-CVTRA02Y",
+      "size": "51 records of 50 characters, 2,601 bytes in all (`app/data/ASCII/discgrp.txt`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the pricing table. Its 51 records carry no duplicate key, so the extra one is real. [[ev|Inferred]] (evidence `EV-03-024`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Reference data",
+      "layout": "R-CVTRA04Y",
+      "size": "60-byte records, 6-byte key, 18 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The category descriptions the report prints. A transaction whose pair is absent prints with no description. [[ev|Observed]] (evidence `EV-03-025`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRANCATG.PS",
+      "name": "AWS.M2.CARDDEMO.TRANCATG.PS",
+      "kind": "Sequential (PS)",
+      "area": "Reference data",
+      "layout": "R-CVTRA04Y",
+      "size": "18 records of 60 characters, 1,098 bytes in all (`app/data/ASCII/trancatg.txt`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the categories, 18 records. Posting ignores it, so a short file shows only in the report. [[ev|Observed]] (evidence `EV-03-026`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Reference data",
+      "layout": "R-CVTRA03Y",
+      "size": "60-byte records, 2-byte key, 7 catalogued records (`app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The type descriptions on a two-byte key: **the smallest keyed store in the estate**, read by one program. [[ev|Observed]] (evidence `EV-03-027`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRANTYPE.PS",
+      "name": "AWS.M2.CARDDEMO.TRANTYPE.PS",
+      "kind": "Sequential (PS)",
+      "area": "Reference data",
+      "layout": "R-CVTRA03Y",
+      "size": "7 records of 60 characters, 427 bytes in all (`app/data/ASCII/trantype.txt`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The upload image of the types, 7 records. Posting never checks them, so an unknown type prints undescribed. [[ev|Observed]] (evidence `EV-03-028`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Reference data",
+      "layout": "R-CVTRA01Y",
+      "size": "50-byte records, 17-byte key, 100 catalogued against the image's 50 (`app/catlg/LISTCAT.txt`).",
+      "writers": 1,
+      "cls": "financial",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The running balance per account, type and category. **`PGM-CBTRN02C` alone changes it** and creates a balance for a new pair. [[ev|Inferred]] (evidence `EV-03-029`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.PS",
+      "name": "AWS.M2.CARDDEMO.TCATBALF.PS",
+      "kind": "Sequential (PS)",
+      "area": "Reference data",
+      "layout": "R-CVTRA01Y",
+      "size": "50 records of 50 characters, 2,550 bytes in all (`app/data/ASCII/tcatbal.txt`).",
+      "writers": 0,
+      "cls": "financial",
+      "what": "[[disp|Retain]] — `WAVE-B0`. The balance image and **a snapshot of a derived quantity**: a target that starts here cannot recompute the total. [[ev|Inferred]] (evidence `EV-03-030`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.BKUP",
+      "name": "AWS.M2.CARDDEMO.TCATBALF.BKUP",
+      "kind": "GDG base",
+      "area": "Reference data",
+      "layout": "R-CVTRA01Y",
+      "size": "50-byte records, a limit of five generations, 5 catalogued (`app/jcl/DEFGDGB.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 0,
+      "cls": "financial",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **The only history of a balance overwritten in place.** A `REPRO` writes it before each report. [[ev|Observed]] (evidence `EV-03-031`)."
+    },
+    {
+      "id": "TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS",
+      "name": "AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS",
+      "kind": "VSAM KSDS",
+      "area": "Security",
+      "layout": "R-CSUSR01Y",
+      "size": "80-byte records, 8-byte key, 10 catalogued records (`app/jcl/DUSRSECJ.jcl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 3,
+      "cls": "PII, credential",
+      "what": "[[disp|Rehost]] — `WAVE-B1`. The user security file: who can work at all. **Three programs change it, and the password is clear text.** [[ev|Observed]] (evidence `EV-03-032`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.USRSEC.PS",
+      "name": "AWS.M2.CARDDEMO.USRSEC.PS",
+      "kind": "Sequential (PS)",
+      "area": "Security",
+      "layout": "R-CSUSR01Y",
+      "size": "10 records of 57 characters padded to 80 by `IEBGENER`; no ASCII sample (`app/jcl/DUSRSECJ.jcl`).",
+      "writers": 0,
+      "cls": "PII, credential",
+      "what": "[[disp|Rehost]] — `WAVE-B1`. The source of the security master. **Every run rebuilds it, so a user added online is lost.** [[ev|Observed]] (evidence `EV-03-033`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.SECURITY.PS",
+      "name": "AWS.M2.CARDDEMO.SECURITY.PS",
+      "kind": "Sequential (PS)",
+      "area": "Security",
+      "layout": "R-SECURITY-PS",
+      "size": "Not established (`OG-19`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Rehost]] — `WAVE-B1`. **A data set the catalog holds and nothing else names**, so its content and owner stay unknown. [[ev|Needs SME]] (evidence `EV-03-034`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.DATEPARM",
+      "name": "AWS.M2.CARDDEMO.DATEPARM",
+      "kind": "Sequential (PS)",
+      "area": "Work, report and load files",
+      "layout": "R-DATEPARM",
+      "size": "One 80-byte record, a single data set with no generations (`app/cbl/CBTRN03C.cbl`).",
+      "writers": 0,
+      "cls": "",
+      "what": "[[disp|Refactor]] — `WAVE-B2`. **Dates set by hand.** The sort filters on its own literals, so header and rows can disagree (`OG-13`). [[ev|Observed]] (evidence `EV-03-035`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TCATBALF.REPT",
+      "name": "AWS.M2.CARDDEMO.TCATBALF.REPT",
+      "kind": "Sequential (PS)",
+      "area": "Work, report and load files",
+      "layout": "R-TCATBALF-REPT",
+      "size": "40-byte records set by the sort step; no ASCII sample (`app/jcl/PRTCATBL.jcl`).",
+      "writers": 0,
+      "cls": "financial",
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The category-balance report, 40 bytes from a 50-byte record. **Its format lives in the job, not COBOL.** [[ev|Observed]] (evidence `EV-03-036`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.TRANREPT",
+      "name": "AWS.M2.CARDDEMO.TRANREPT",
+      "kind": "GDG base",
+      "area": "Work, report and load files",
+      "layout": "R-TRANREPT",
+      "size": "133-byte print lines from `FD-REPTFILE-REC`, 5 generations catalogued (`app/cbl/CBTRN03C.cbl`, `app/catlg/LISTCAT.txt`).",
+      "writers": 1,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B2`. The transaction detail report. **Two members set its limit at five and at ten**; the catalog holds five (`OG-20`). [[ev|Observed]] (evidence `EV-03-037`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.STATEMNT.PS",
+      "name": "AWS.M2.CARDDEMO.STATEMNT.PS",
+      "kind": "Sequential (PS)",
+      "area": "Work, report and load files",
+      "layout": "R-STATEMNT-PS",
+      "size": "80-byte records; the count tracks the cards in the cross-reference (`app/jcl/CREASTMT.JCL`).",
+      "writers": 1,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. **The estate's principal outbound document, and nothing delivers it.** The job writes it and deletes it before every run. [[ev|Observed]] (evidence `EV-03-038`)."
+    },
+    {
+      "id": "FIL-AWS.M2.CARDDEMO.STATEMNT.HTML",
+      "name": "AWS.M2.CARDDEMO.STATEMNT.HTML",
+      "kind": "Sequential (PS)",
+      "area": "Work, report and load files",
+      "layout": "R-STATEMNT-HTML",
+      "size": "100-byte records; the count matches the text statement's (`app/jcl/CREASTMT.JCL`).",
+      "writers": 1,
+      "cls": "PCI, PII",
+      "what": "[[disp|Refactor]] — `WAVE-B4`. The same statement as markup, written in the same pass. **Two renderings are a requirement the target must keep.** [[ev|Observed]] (evidence `EV-03-039`)."
+    }
+  ],
+  "layouts": {
+    "R-CVACT01Y": {
+      "area": "Account",
+      "kind": "rec",
+      "title": "CPY-CVACT01Y — account master record",
+      "source": "app/cpy/CVACT01Y.cpy",
+      "note": "Length: 300, the sum of the pictures. Used by: `PGM-CBACT01C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-ACCTFILE`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-READACCT`, `JOB-CREASTMT`. **`ACCT-EXPIRAION-DATE` is spelled that way in the copybook**, so a rename has to reach every user. `Observed` (evidence `EV-03-040`)",
+      "fields": [
+        {
+          "name": "ACCT-ID",
+          "picture": "9(11)",
+          "key": true,
+          "note": "Primary key of 11 bytes. Accounts are numbered rather than encoded, so the key carries identity only (`app/jcl/ACCTFILE.jcl`)."
+        },
+        {
+          "name": "ACCT-ACTIVE-STATUS",
+          "picture": "X(01)",
+          "key": false,
+          "note": "One character, `Y` or `N`. The account screens show it and no program derives it from a date."
+        },
+        {
+          "name": "ACCT-CURR-BAL",
+          "picture": "S9(10)V99",
+          "key": false,
+          "note": "The balance posting adds to and bill payment settles. 12 bytes, the sign overpunched into the last digit, two implied decimals."
+        },
+        {
+          "name": "ACCT-CREDIT-LIMIT",
+          "picture": "S9(10)V99",
+          "key": false,
+          "note": "The credit limit the account-update screen lets a service call change."
+        },
+        {
+          "name": "ACCT-CASH-CREDIT-LIMIT",
+          "picture": "S9(10)V99",
+          "key": false,
+          "note": "The cash-advance limit, displayed beside the credit limit and used by no batch calculation."
+        },
+        {
+          "name": "ACCT-OPEN-DATE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The date the account opened, as ten characters of text in `YYYY-MM-DD` form, not a packed or binary date."
+        },
+        {
+          "name": "ACCT-EXPIRAION-DATE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The card expiry date as ten characters of text. **The copybook misspells the name**, so correcting it means renaming it everywhere at once."
+        },
+        {
+          "name": "ACCT-REISSUE-DATE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The date the card for this account is next reissued, as ten characters of text."
+        },
+        {
+          "name": "ACCT-CURR-CYC-CREDIT",
+          "picture": "S9(10)V99",
+          "key": false,
+          "note": "Credit posted in the current cycle. **Nothing resets it**, so a target must define the cycle boundary rather than inherit one."
+        },
+        {
+          "name": "ACCT-CURR-CYC-DEBIT",
+          "picture": "S9(10)V99",
+          "key": false,
+          "note": "Debit posted in the current cycle, on the same terms as the cycle credit: nothing resets it."
+        },
+        {
+          "name": "ACCT-ADDR-ZIP",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The account's ZIP, duplicated on the customer record; the account-update screen validates the customer's copy and writes both."
+        },
+        {
+          "name": "ACCT-GROUP-ID",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The account group: first part of the pricing key, so it decides the interest rate the account pays."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(178)",
+          "key": false,
+          "note": "**Unused space, and not padding to drop**: every program reads and rewrites the whole 300-byte record, so a conversion carries it."
+        }
+      ]
+    },
+    "R-CVACT02Y": {
+      "area": "Card",
+      "kind": "rec",
+      "title": "CPY-CVACT02Y — card master record",
+      "source": "app/cpy/CVACT02Y.cpy",
+      "note": "Length: 150, the sum of the pictures. Used by: `PGM-CBACT02C`, `PGM-CBTRN01C`, `PGM-COACTVWC`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CARDFILE`, `JOB-READCARD`. **The card number is text, not a number**, so leading zeros survive. `Observed` (evidence `EV-03-041`)",
+      "fields": [
+        {
+          "name": "CARD-NUM",
+          "picture": "X(16)",
+          "key": true,
+          "note": "Primary key of 16 bytes, held as text so leading zeros survive; the alternate index over the account starts at offset 16."
+        },
+        {
+          "name": "CARD-ACCT-ID",
+          "picture": "9(11)",
+          "key": false,
+          "note": "The account the card belongs to. **The alternate index keys on it**, which is how a card is found from an account."
+        },
+        {
+          "name": "CARD-CVV-CD",
+          "picture": "9(03)",
+          "key": false,
+          "note": "The card verification value, held in clear. This field alone puts the store inside card-data scope and nothing masks it."
+        },
+        {
+          "name": "CARD-EMBOSSED-NAME",
+          "picture": "X(50)",
+          "key": false,
+          "note": "The name printed on the card, maintained on the card-update screen independently of the customer master."
+        },
+        {
+          "name": "CARD-EXPIRAION-DATE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The card expiry date as ten characters of text. **The copybook misspells the name and the account record repeats the misspelling**."
+        },
+        {
+          "name": "CARD-ACTIVE-STATUS",
+          "picture": "X(01)",
+          "key": false,
+          "note": "One character: clearing it blocks a lost or stolen card, which is what the card-update screen exists to do."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(59)",
+          "key": false,
+          "note": "Unused space to the 150-byte record length, carried through every read and rewrite."
+        }
+      ]
+    },
+    "R-CVACT03Y": {
+      "area": "Card",
+      "kind": "rec",
+      "title": "CPY-CVACT03Y — card-to-customer-to-account cross-reference record",
+      "source": "app/cpy/CVACT03Y.cpy",
+      "note": "Length: 50, the sum of the pictures. Used by: `PGM-CBACT03C`, `PGM-CBACT04C`, `PGM-CBSTM03A`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COBIL00C`, `PGM-COTRN02C`, `JOB-XREFFILE`, `JOB-READXREF`. **The load file is 36 characters wide** because the trailing filler is absent (`OG-17`). `Observed` (evidence `EV-03-042`)",
+      "fields": [
+        {
+          "name": "XREF-CARD-NUM",
+          "picture": "X(16)",
+          "key": true,
+          "note": "Primary key of 16 bytes, text, matching `CARD-NUM` on the card master."
+        },
+        {
+          "name": "XREF-CUST-ID",
+          "picture": "9(09)",
+          "key": false,
+          "note": "The customer the card belongs to. **The only place card and customer are joined**, because neither master holds the other's key."
+        },
+        {
+          "name": "XREF-ACCT-ID",
+          "picture": "9(11)",
+          "key": false,
+          "note": "The account the card belongs to and the key of the alternate index at offset 25, which serves an account-first lookup."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(14)",
+          "key": false,
+          "note": "Unused space to the 50-byte record length: the 36-character load file omits it, so a 50-byte read runs into the next record."
+        }
+      ]
+    },
+    "R-CVCUS01Y": {
+      "area": "Customer",
+      "kind": "rec",
+      "title": "CPY-CVCUS01Y — customer master record",
+      "source": "app/cpy/CVCUS01Y.cpy",
+      "note": "Length: 500, the sum of the pictures. Used by: `PGM-CBCUS01C`, `PGM-CBTRN01C`, `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `JOB-CUSTFILE`, `JOB-READCUST`. **`CUSTREC` declares the same `CUSTOMER-RECORD` name in the same 500 bytes**, so the estate holds two copybooks for one record and both are kept (`OG-10`). `Observed` (evidence `EV-03-043`)",
+      "fields": [
+        {
+          "name": "CUST-ID",
+          "picture": "9(09)",
+          "key": true,
+          "note": "Primary key of 9 bytes, matched by `XREF-CUST-ID` on the cross-reference record."
+        },
+        {
+          "name": "CUST-FIRST-NAME",
+          "picture": "X(25)",
+          "key": false,
+          "note": "Given name as typed by a service call: 25 fixed characters with trailing blanks, not variable length."
+        },
+        {
+          "name": "CUST-MIDDLE-NAME",
+          "picture": "X(25)",
+          "key": false,
+          "note": "Middle name or initial, at the same fixed 25 characters."
+        },
+        {
+          "name": "CUST-LAST-NAME",
+          "picture": "X(25)",
+          "key": false,
+          "note": "Family name at the same width; the three name fields occupy 75 bytes whether or not they are filled."
+        },
+        {
+          "name": "CUST-ADDR-LINE-1",
+          "picture": "X(50)",
+          "key": false,
+          "note": "First address line. The update screen validates state, ZIP and phone on the customer record, so an address change reaches the customer master."
+        },
+        {
+          "name": "CUST-ADDR-LINE-2",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Second address line at the same 50 characters."
+        },
+        {
+          "name": "CUST-ADDR-LINE-3",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Third address line at the same width; all three are always present and usually blank after the first."
+        },
+        {
+          "name": "CUST-ADDR-STATE-CD",
+          "picture": "X(02)",
+          "key": false,
+          "note": "Two-character state code, checked online against the 56 codes the lookup copybook holds."
+        },
+        {
+          "name": "CUST-ADDR-COUNTRY-CD",
+          "picture": "X(03)",
+          "key": false,
+          "note": "Three-character country code, unvalidated: **no list of accepted countries exists**."
+        },
+        {
+          "name": "CUST-ADDR-ZIP",
+          "picture": "X(10)",
+          "key": false,
+          "note": "ZIP as text, checked against the state-plus-ZIP combination list rather than against a numeric rule."
+        },
+        {
+          "name": "CUST-PHONE-NUM-1",
+          "picture": "X(15)",
+          "key": false,
+          "note": "Primary telephone as text; the area code is checked against a 490-entry list compiled into the code."
+        },
+        {
+          "name": "CUST-PHONE-NUM-2",
+          "picture": "X(15)",
+          "key": false,
+          "note": "Second telephone, at the same width and under the same validation."
+        },
+        {
+          "name": "CUST-SSN",
+          "picture": "9(09)",
+          "key": false,
+          "note": "Social security number as nine digits with no formatting: **the record's clearest personal-data exposure, masked nowhere in the application**."
+        },
+        {
+          "name": "CUST-GOVT-ISSUED-ID",
+          "picture": "X(20)",
+          "key": false,
+          "note": "A government-issued identifier separate from the SSN, held as 20 characters of free text."
+        },
+        {
+          "name": "CUST-DOB-YYYY-MM-DD",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Date of birth as ten characters of text. **The name is the only difference from `CUSTREC`**, which spells it `CUST-DOB-YYYYMMDD`."
+        },
+        {
+          "name": "CUST-EFT-ACCOUNT-ID",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The bank account the customer pays from, as text: a payment routing identifier held beside the card data."
+        },
+        {
+          "name": "CUST-PRI-CARD-HOLDER-IND",
+          "picture": "X(01)",
+          "key": false,
+          "note": "Marks the primary cardholder; the card list reads it to decide which card to lead with."
+        },
+        {
+          "name": "CUST-FICO-CREDIT-SCORE",
+          "picture": "9(03)",
+          "key": false,
+          "note": "Credit score as three digits. The account-update screen accepts it as input, so a service call can change it."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(168)",
+          "key": false,
+          "note": "Unused space to the 500-byte record length, carried through every read and rewrite."
+        }
+      ]
+    },
+    "R-CUSTREC": {
+      "area": "Customer",
+      "kind": "rec",
+      "title": "CPY-CUSTREC — the second declaration of the customer master record",
+      "source": "app/cpy/CUSTREC.cpy",
+      "note": "Length: 500. Used by: `PGM-CBSTM03A`, which copies the member. **It declares a 01-level `CUSTOMER-RECORD` with the same names and bytes as `CPY-CVCUS01Y`**, differing only in the date-of-birth field name, and no store points at it (`OG-10`). `Observed` (evidence `EV-03-044`)",
+      "fields": [
+        {
+          "name": "CUST-ID",
+          "picture": "9(09)",
+          "key": true,
+          "note": "Key, as on `CPY-CVCUS01Y`: the statement program matches a customer to the statements it builds."
+        },
+        {
+          "name": "CUST-FIRST-NAME",
+          "picture": "X(25)",
+          "key": false,
+          "note": "Given name, printed in the statement's address block."
+        },
+        {
+          "name": "CUST-MIDDLE-NAME",
+          "picture": "X(25)",
+          "key": false,
+          "note": "Middle name or initial."
+        },
+        {
+          "name": "CUST-LAST-NAME",
+          "picture": "X(25)",
+          "key": false,
+          "note": "Family name, printed with the address."
+        },
+        {
+          "name": "CUST-ADDR-LINE-1",
+          "picture": "X(50)",
+          "key": false,
+          "note": "First address line, printed on the statement."
+        },
+        {
+          "name": "CUST-ADDR-LINE-2",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Second address line, printed when present."
+        },
+        {
+          "name": "CUST-ADDR-LINE-3",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Third address line, printed when present."
+        },
+        {
+          "name": "CUST-ADDR-STATE-CD",
+          "picture": "X(02)",
+          "key": false,
+          "note": "State code, printed with the address."
+        },
+        {
+          "name": "CUST-ADDR-COUNTRY-CD",
+          "picture": "X(03)",
+          "key": false,
+          "note": "Country code, printed with the address."
+        },
+        {
+          "name": "CUST-ADDR-ZIP",
+          "picture": "X(10)",
+          "key": false,
+          "note": "ZIP, printed with the address."
+        },
+        {
+          "name": "CUST-PHONE-NUM-1",
+          "picture": "X(15)",
+          "key": false,
+          "note": "Primary telephone, held for completeness and not printed by the statement."
+        },
+        {
+          "name": "CUST-PHONE-NUM-2",
+          "picture": "X(15)",
+          "key": false,
+          "note": "Second telephone, held on the same terms."
+        },
+        {
+          "name": "CUST-SSN",
+          "picture": "9(09)",
+          "key": false,
+          "note": "Social security number. **The statement program reads it although the statement never prints it**."
+        },
+        {
+          "name": "CUST-GOVT-ISSUED-ID",
+          "picture": "X(20)",
+          "key": false,
+          "note": "Government-issued identifier, unprinted."
+        },
+        {
+          "name": "CUST-DOB-YYYYMMDD",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Date of birth. **The name differs from `CUST-DOB-YYYY-MM-DD` on `CPY-CVCUS01Y`; the length does not**."
+        },
+        {
+          "name": "CUST-EFT-ACCOUNT-ID",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Payment bank account identifier, unprinted."
+        },
+        {
+          "name": "CUST-PRI-CARD-HOLDER-IND",
+          "picture": "X(01)",
+          "key": false,
+          "note": "Primary-cardholder marker, unprinted."
+        },
+        {
+          "name": "CUST-FICO-CREDIT-SCORE",
+          "picture": "9(03)",
+          "key": false,
+          "note": "Credit score, unprinted."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(168)",
+          "key": false,
+          "note": "Unused space to the 500-byte record length."
+        }
+      ]
+    },
+    "R-CSUSR01Y": {
+      "area": "Security",
+      "kind": "rec",
+      "title": "CPY-CSUSR01Y — user security record",
+      "source": "app/cpy/CSUSR01Y.cpy",
+      "note": "Length: 80, the sum of the pictures. Used by: `PGM-COACTUPC`, `PGM-COACTVWC`, `PGM-COADM01C`, `PGM-COCRDLIC`, `PGM-COCRDSLC`, `PGM-COCRDUPC`, `PGM-COMEN01C`, `PGM-COSGN00C`, `PGM-COUSR00C`, `PGM-COUSR01C`, `PGM-COUSR02C`, `PGM-COUSR03C`, `JOB-DUSRSECJ`. **`UNUSED1Y` declares the same eighty bytes under different names** and no program copies it. `Observed` (evidence `EV-03-045`)",
+      "fields": [
+        {
+          "name": "SEC-USR-ID",
+          "picture": "X(08)",
+          "key": true,
+          "note": "Primary key of 8 bytes, the user id typed at sign-on; the job's inline data shows the convention and no rule enforces it."
+        },
+        {
+          "name": "SEC-USR-FNAME",
+          "picture": "X(20)",
+          "key": false,
+          "note": "First name, shown on the user list and editable on the user-update screen."
+        },
+        {
+          "name": "SEC-USR-LNAME",
+          "picture": "X(20)",
+          "key": false,
+          "note": "Last name, shown and edited on the same screens."
+        },
+        {
+          "name": "SEC-USR-PWD",
+          "picture": "X(08)",
+          "key": false,
+          "note": "The password, **eight characters in clear text with no salt and no hash**. Sign-on compares it directly, so a target cannot carry it forward."
+        },
+        {
+          "name": "SEC-USR-TYPE",
+          "picture": "X(01)",
+          "key": false,
+          "note": "The user type: `A` reaches the administration menu and anything else the main menu. **The only authorisation mechanism**, with two values."
+        },
+        {
+          "name": "SEC-USR-FILLER",
+          "picture": "X(23)",
+          "key": false,
+          "note": "Unused space to the 80-byte record length; the load file's records are 80 characters and the last 23 are blanks."
+        }
+      ]
+    },
+    "R-CVTRA01Y": {
+      "area": "Reference data",
+      "kind": "rec",
+      "title": "CPY-CVTRA01Y — transaction category balance record",
+      "source": "app/cpy/CVTRA01Y.cpy",
+      "note": "Length: 50, key 17. Used by: `PGM-CBACT04C`, `PGM-CBTRN02C`, `JOB-TCATBALF`, `JOB-PRTCATBL`. **The record holds a total and nothing about how it was reached**, so the balance cannot be rebuilt from itself. `Observed` (evidence `EV-03-046`)",
+      "fields": [
+        {
+          "name": "TRANCAT-ACCT-ID",
+          "picture": "9(11)",
+          "key": true,
+          "note": "First of the three key fields behind the 17-byte key: the account the balance belongs to."
+        },
+        {
+          "name": "TRANCAT-TYPE-CD",
+          "picture": "X(02)",
+          "key": true,
+          "note": "Second key field: the transaction type, matching `TRAN-TYPE` on the type record."
+        },
+        {
+          "name": "TRANCAT-CD",
+          "picture": "9(04)",
+          "key": true,
+          "note": "Third key field: the transaction category, matching `TRAN-CAT-CD` on the category record."
+        },
+        {
+          "name": "TRAN-CAT-BAL",
+          "picture": "S9(09)V99",
+          "key": false,
+          "note": "The balance for this account, type and category: posting adds to it and interest is computed from it. 11 bytes, sign overpunched."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(22)",
+          "key": false,
+          "note": "Unused space to the 50-byte record length, carried through every read and rewrite."
+        }
+      ]
+    },
+    "R-CVTRA02Y": {
+      "area": "Reference data",
+      "kind": "rec",
+      "title": "CPY-CVTRA02Y — disclosure group record",
+      "source": "app/cpy/CVTRA02Y.cpy",
+      "note": "Length: 50, key 16. Used by: `PGM-CBACT04C`, `JOB-DISCGRP`. **The record is the pricing table**: a group that is missing is a category charged nothing. `Observed` (evidence `EV-03-047`)",
+      "fields": [
+        {
+          "name": "DIS-ACCT-GROUP-ID",
+          "picture": "X(10)",
+          "key": true,
+          "note": "First of the three key fields forming the pricing key; it matches `ACCT-GROUP-ID` on the account record."
+        },
+        {
+          "name": "DIS-TRAN-TYPE-CD",
+          "picture": "X(02)",
+          "key": true,
+          "note": "Second key field: the transaction type this rate applies to."
+        },
+        {
+          "name": "DIS-TRAN-CAT-CD",
+          "picture": "9(04)",
+          "key": true,
+          "note": "Third key field: the transaction category this rate applies to."
+        },
+        {
+          "name": "DIS-INT-RATE",
+          "picture": "S9(04)V99",
+          "key": false,
+          "note": "The interest rate: six bytes, four integer digits and two implied decimals with the sign overpunched, so `00150{` reads 001.50 (`app/data/ASCII/discgrp.txt`)."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(28)",
+          "key": false,
+          "note": "Unused space to the 50-byte record length."
+        }
+      ]
+    },
+    "R-CVTRA03Y": {
+      "area": "Reference data",
+      "kind": "rec",
+      "title": "CPY-CVTRA03Y — transaction type record",
+      "source": "app/cpy/CVTRA03Y.cpy",
+      "note": "Length: 60, a two-byte key. Used by: `PGM-CBTRN03C`, `JOB-TRANTYPE`. **Seven type codes cover every card transaction the application can post**, and the report is the only reader. `Observed` (evidence `EV-03-048`)",
+      "fields": [
+        {
+          "name": "TRAN-TYPE",
+          "picture": "X(02)",
+          "key": true,
+          "note": "Primary key of 2 bytes. **Posting never checks the type code**, so an unknown type posts and is only described wrongly at report time."
+        },
+        {
+          "name": "TRAN-TYPE-DESC",
+          "picture": "X(50)",
+          "key": false,
+          "note": "The description the transaction report prints beside a type code."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(08)",
+          "key": false,
+          "note": "Unused space to the 60-byte record length."
+        }
+      ]
+    },
+    "R-CVTRA04Y": {
+      "area": "Reference data",
+      "kind": "rec",
+      "title": "CPY-CVTRA04Y — transaction category record",
+      "source": "app/cpy/CVTRA04Y.cpy",
+      "note": "Length: 60, key 6. Used by: `PGM-CBTRN03C`, `JOB-TRANCATG`. **The category descriptions live here rather than in the type record**, so the two files together are the vocabulary the report prints. `Observed` (evidence `EV-03-049`)",
+      "fields": [
+        {
+          "name": "TRAN-TYPE-CD",
+          "picture": "X(02)",
+          "key": true,
+          "note": "First of the two key fields behind the six-byte key: the transaction type this category belongs to."
+        },
+        {
+          "name": "TRAN-CAT-CD",
+          "picture": "9(04)",
+          "key": true,
+          "note": "Second key field: the category number within the type, as four digits."
+        },
+        {
+          "name": "TRAN-CAT-TYPE-DESC",
+          "picture": "X(50)",
+          "key": false,
+          "note": "The category description the report prints; the name says type and the content is the category."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(04)",
+          "key": false,
+          "note": "Unused space to the 60-byte record length."
+        }
+      ]
+    },
+    "R-CVTRA05Y": {
+      "area": "Transaction",
+      "kind": "rec",
+      "title": "CPY-CVTRA05Y — transaction master record",
+      "source": "app/cpy/CVTRA05Y.cpy",
+      "note": "Length: 350, key 16. Used by: `PGM-CBACT04C`, `PGM-CBTRN01C`, `PGM-CBTRN02C`, `PGM-CBTRN03C`, `PGM-COBIL00C`, `PGM-CORPT00C`, `PGM-COTRN00C`, `PGM-COTRN01C`, `PGM-COTRN02C`, `JOB-POSTTRAN`, `JOB-INTCALC`, `JOB-TRANBKP`, `JOB-COMBTRAN`, `JOB-TRANREPT`, `JOB-CREASTMT`. **`TRAN-PROC-TS` begins at byte 305**, the offset of the only alternate index over the record. `Observed` (evidence `EV-03-050`)",
+      "fields": [
+        {
+          "name": "TRAN-ID",
+          "picture": "X(16)",
+          "key": true,
+          "note": "Primary key of 16 bytes, text. **The poster generates the id rather than the application**, so no source states how one is formed."
+        },
+        {
+          "name": "TRAN-TYPE-CD",
+          "picture": "X(02)",
+          "key": false,
+          "note": "The transaction type, used for reporting and for matching a balance; posting never validates it against the type record."
+        },
+        {
+          "name": "TRAN-CAT-CD",
+          "picture": "9(04)",
+          "key": false,
+          "note": "The transaction category; with the type it forms the balance key posting updates."
+        },
+        {
+          "name": "TRAN-SOURCE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Where the transaction came from, as ten characters of text in card-network style; nothing validates it."
+        },
+        {
+          "name": "TRAN-DESC",
+          "picture": "X(100)",
+          "key": false,
+          "note": "The description carried from the network, up to 100 characters: printed and never parsed."
+        },
+        {
+          "name": "TRAN-AMT",
+          "picture": "S9(09)V99",
+          "key": false,
+          "note": "The amount: 11 bytes, the sign overpunched, two implied decimals. **No other field records a currency**."
+        },
+        {
+          "name": "TRAN-MERCHANT-ID",
+          "picture": "9(09)",
+          "key": false,
+          "note": "Merchant identifier as the network supplied it. There is no merchant master, so the id is stored and never resolved."
+        },
+        {
+          "name": "TRAN-MERCHANT-NAME",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Merchant name as supplied, unvalidated: **the same merchant appears under different spellings**."
+        },
+        {
+          "name": "TRAN-MERCHANT-CITY",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Merchant city as supplied, unvalidated."
+        },
+        {
+          "name": "TRAN-MERCHANT-ZIP",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Merchant ZIP as supplied, as text rather than a number."
+        },
+        {
+          "name": "TRAN-CARD-NUM",
+          "picture": "X(16)",
+          "key": false,
+          "note": "The card the transaction belongs to, matching `CARD-NUM`. **The statement's sort key begins here**, at offset 263."
+        },
+        {
+          "name": "TRAN-ORIG-TS",
+          "picture": "X(26)",
+          "key": false,
+          "note": "The original timestamp as 26 characters of text, `YYYY-MM-DD HH:MM:SS.ssssss`, so it sorts correctly as characters."
+        },
+        {
+          "name": "TRAN-PROC-TS",
+          "picture": "X(26)",
+          "key": false,
+          "note": "The processed timestamp in the same 26-character form, and **the alternate-index key at offset 304**, which lets a report select by processing date."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(20)",
+          "key": false,
+          "note": "Unused space to the 350-byte record length: the statement sort drops it with two bytes of the processed timestamp."
+        }
+      ]
+    },
+    "R-CVTRA06Y": {
+      "area": "Transaction",
+      "kind": "rec",
+      "title": "CPY-CVTRA06Y — daily transaction record as received from the card network",
+      "source": "app/cpy/CVTRA06Y.cpy",
+      "note": "Length: 350, key 16. Used by: `PGM-CBTRN01C`, `PGM-CBTRN02C`, `JOB-POSTTRAN`, `JOB-TRANFILE`. **It is byte for byte the transaction master's shape under different names**, so the two layouts change together or not at all. `Observed` (evidence `EV-03-051`)",
+      "fields": [
+        {
+          "name": "DALYTRAN-ID",
+          "picture": "X(16)",
+          "key": true,
+          "note": "The transaction id as the network assigned it; it becomes the master's id, so **uniqueness is the network's responsibility**."
+        },
+        {
+          "name": "DALYTRAN-TYPE-CD",
+          "picture": "X(02)",
+          "key": false,
+          "note": "Transaction type from the network, becoming the master's type code."
+        },
+        {
+          "name": "DALYTRAN-CAT-CD",
+          "picture": "9(04)",
+          "key": false,
+          "note": "Transaction category from the network; it decides which category balance posting updates."
+        },
+        {
+          "name": "DALYTRAN-SOURCE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Source code from the network, mirrored into the master unchanged."
+        },
+        {
+          "name": "DALYTRAN-DESC",
+          "picture": "X(100)",
+          "key": false,
+          "note": "Description from the network, up to 100 characters."
+        },
+        {
+          "name": "DALYTRAN-AMT",
+          "picture": "S9(09)V99",
+          "key": false,
+          "note": "The amount, 11 bytes with the overpunched sign. **Posting never tests its value or sign**: only the card, account, limit and expiry date are checked."
+        },
+        {
+          "name": "DALYTRAN-MERCHANT-ID",
+          "picture": "9(09)",
+          "key": false,
+          "note": "Merchant identifier from the network."
+        },
+        {
+          "name": "DALYTRAN-MERCHANT-NAME",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Merchant name from the network."
+        },
+        {
+          "name": "DALYTRAN-MERCHANT-CITY",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Merchant city from the network."
+        },
+        {
+          "name": "DALYTRAN-MERCHANT-ZIP",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Merchant ZIP from the network."
+        },
+        {
+          "name": "DALYTRAN-CARD-NUM",
+          "picture": "X(16)",
+          "key": false,
+          "note": "The card number, and **the field the cross-reference lookup keys on**: a card absent from the cross-reference sends the transaction to the rejects."
+        },
+        {
+          "name": "DALYTRAN-ORIG-TS",
+          "picture": "X(26)",
+          "key": false,
+          "note": "Original timestamp as 26 characters of text, in the form the master keeps."
+        },
+        {
+          "name": "DALYTRAN-PROC-TS",
+          "picture": "X(26)",
+          "key": false,
+          "note": "Processed timestamp as 26 characters of text; its position at byte 305 is what the master's alternate index relies on."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(20)",
+          "key": false,
+          "note": "Unused space to the 350-byte record length, carried into the master unchanged."
+        }
+      ]
+    },
+    "R-DATEPARM": {
+      "area": "Work, report and load files",
+      "kind": "rec",
+      "title": "R-DATEPARM — the date parameters the transaction report runs to",
+      "source": "app/cbl/CBTRN03C.cbl",
+      "note": "Length: 80. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record**: the program declares one 80-byte field and 59 bytes of it stay undocumented (`OG-13`). `Needs SME` (evidence `EV-03-052`)",
+      "fields": [
+        {
+          "name": "WS-START-DATE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The report's start date, ten characters of text in the `YYYY-MM-DD` form every date in the estate uses."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(01)",
+          "key": false,
+          "note": "**One byte between the two dates**: a target that parses the file as two adjacent dates reads the second one early."
+        },
+        {
+          "name": "WS-END-DATE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "The report's end date, printed in the header as `REPT-END-DATE`."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(59)",
+          "key": false,
+          "note": "The remaining 59 bytes of the record; no source describes them and the program never reads them."
+        }
+      ]
+    },
+    "R-TCATBALF-REPT": {
+      "area": "Work, report and load files",
+      "kind": "rec",
+      "title": "R-TCATBALF-REPT — the printed category balance line",
+      "source": "app/jcl/PRTCATBL.jcl",
+      "note": "Length: 40. Used by: `JOB-PRTCATBL`. **No copybook describes the record**: its fields come from the sort's control cards, which define 38 of the 40 bytes, so the last two are padding (`OG-14`). `Inferred` (evidence `EV-03-053`)",
+      "fields": [
+        {
+          "name": "TRANCAT-ACCT-ID",
+          "picture": "X(11)",
+          "key": false,
+          "note": "The account the balance belongs to, copied from an 11-byte zoned field into 11 characters."
+        },
+        {
+          "name": "TRANCAT-TYPE-CD",
+          "picture": "X(02)",
+          "key": false,
+          "note": "The transaction type, copied unchanged."
+        },
+        {
+          "name": "TRANCAT-CD",
+          "picture": "X(04)",
+          "key": false,
+          "note": "The transaction category, copied unchanged."
+        },
+        {
+          "name": "TRAN-CAT-BAL",
+          "picture": "X(12)",
+          "key": false,
+          "note": "The balance **edited rather than copied**, from 11 zoned bytes into nine digits, a point and two digits, so nothing loads it back."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(11)",
+          "key": false,
+          "note": "Nine blanks the sort writes plus two bytes the `DCB` pads with, to the 40-byte length."
+        }
+      ]
+    },
+    "R-TRXFL": {
+      "area": "Transaction",
+      "kind": "rec",
+      "title": "R-TRXFL — the statement's copy of a transaction, re-keyed on card number and transaction id",
+      "source": "app/jcl/CREASTMT.JCL",
+      "note": "Length: 350, of which 328 bytes are defined, key 32. Used by: `JOB-CREASTMT`, `PGM-CBSTM03B`. **The sort defines the record**, so its order and placement are job code, and the 50-byte tail cuts the processed timestamp to 24 characters. `Inferred` (evidence `EV-03-054`)",
+      "fields": [
+        {
+          "name": "TRAN-CARD-NUM",
+          "picture": "X(16)",
+          "key": true,
+          "note": "The card number, moved from offset 263 to the front: the first 16 bytes of the 32-byte key, so the cluster groups by card."
+        },
+        {
+          "name": "TRAN-ID",
+          "picture": "X(16)",
+          "key": true,
+          "note": "The transaction id, the second 16 bytes of the key. Card number plus id is unique where neither is."
+        },
+        {
+          "name": "TRAN-TYPE-CD",
+          "picture": "X(02)",
+          "key": false,
+          "note": "Copied from the transaction record unchanged, at its new offset."
+        },
+        {
+          "name": "TRAN-CAT-CD",
+          "picture": "9(04)",
+          "key": false,
+          "note": "Copied unchanged from the transaction record."
+        },
+        {
+          "name": "TRAN-SOURCE",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Copied unchanged from the transaction record."
+        },
+        {
+          "name": "TRAN-DESC",
+          "picture": "X(100)",
+          "key": false,
+          "note": "Copied unchanged, and printed on the statement line."
+        },
+        {
+          "name": "TRAN-AMT",
+          "picture": "S9(09)V99",
+          "key": false,
+          "note": "Copied unchanged with the sign overpunch intact; the statement totals these amounts."
+        },
+        {
+          "name": "TRAN-MERCHANT-ID",
+          "picture": "9(09)",
+          "key": false,
+          "note": "Copied unchanged from the transaction record."
+        },
+        {
+          "name": "TRAN-MERCHANT-NAME",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Copied unchanged; printed on the statement."
+        },
+        {
+          "name": "TRAN-MERCHANT-CITY",
+          "picture": "X(50)",
+          "key": false,
+          "note": "Copied unchanged; printed on the statement."
+        },
+        {
+          "name": "TRAN-MERCHANT-ZIP",
+          "picture": "X(10)",
+          "key": false,
+          "note": "Copied unchanged from the transaction record."
+        },
+        {
+          "name": "TRAN-ORIG-TS",
+          "picture": "X(26)",
+          "key": false,
+          "note": "Copied unchanged from offset 279, where the transaction record's original timestamp begins."
+        },
+        {
+          "name": "TRAN-PROC-TS",
+          "picture": "X(24)",
+          "key": false,
+          "note": "**The first 24 of the timestamp's 26 characters**: the sort's 50-byte tail stops short, so the last two do not survive."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(22)",
+          "key": false,
+          "note": "The rest of the 350-byte record: the transaction record's 20-byte filler plus the two timestamp characters the sort did not copy."
+        }
+      ]
+    },
+    "R-DALYREJS": {
+      "area": "Transaction",
+      "kind": "rec",
+      "title": "R-DALYREJS — a rejected transaction with the reason it was rejected",
+      "source": "app/cbl/CBTRN02C.cbl",
+      "note": "Length: 430. Used by: `PGM-CBTRN02C`, `JOB-POSTTRAN`. **No copybook describes the record**: it is a 350-byte transaction plus an 80-byte trailer that only the writing program declares (`OG-16`). `Needs SME` (evidence `EV-03-055`)",
+      "fields": [
+        {
+          "name": "FD-REJECT-RECORD",
+          "picture": "X(350)",
+          "key": false,
+          "note": "The daily transaction exactly as received. It is kept whole so the transaction can be re-presented once the cause is fixed."
+        },
+        {
+          "name": "FD-VALIDATION-TRAILER",
+          "picture": "X(80)",
+          "key": false,
+          "note": "The reason, in 80 bytes: a four-digit code and 76 characters of description, which only the writing program declares (`OG-16`)."
+        }
+      ]
+    },
+    "R-TRANREPT": {
+      "area": "Work, report and load files",
+      "kind": "rec",
+      "title": "R-TRANREPT — one printed line of the transaction detail report",
+      "source": "app/cbl/CBTRN03C.cbl",
+      "note": "Length: 133. Used by: `PGM-CBTRN03C`, `JOB-TRANREPT`. **No copybook describes the record as a store record**: it is a printed line carrying edited amounts and totals, so nothing can load it back. `Observed` (evidence `EV-03-056`)",
+      "fields": [
+        {
+          "name": "FD-REPTFILE-REC",
+          "picture": "X(133)",
+          "key": false,
+          "note": "One report line: a heading, a detail row with the card, account, type, category and edited amount, an account total or a page total."
+        }
+      ]
+    },
+    "R-STATEMNT-PS": {
+      "area": "Work, report and load files",
+      "kind": "rec",
+      "title": "R-STATEMNT-PS — one printed line of the customer statement in text form",
+      "source": "app/cbl/CBSTM03A.CBL",
+      "note": "Length: 80. Used by: `PGM-CBSTM03A`, `JOB-CREASTMT`. **No copybook describes the record**: it is a printed line whose content the program assembles from the four record layouts it copies. `Observed` (evidence `EV-03-057`)",
+      "fields": [
+        {
+          "name": "FD-STMTFILE-REC",
+          "picture": "X(80)",
+          "key": false,
+          "note": "One statement line: a title, an address block, a transaction line or a total. **Nothing marks which**, so a consumer must parse the text."
+        }
+      ]
+    },
+    "R-STATEMNT-HTML": {
+      "area": "Work, report and load files",
+      "kind": "rec",
+      "title": "R-STATEMNT-HTML — one line of the customer statement in HTML form",
+      "source": "app/cbl/CBSTM03A.CBL",
+      "note": "Length: 100. Used by: `PGM-CBSTM03A`, `JOB-CREASTMT`. **No copybook describes the record**: it is a line of markup written from the same in-memory lines as the text statement. `Observed` (evidence `EV-03-058`)",
+      "fields": [
+        {
+          "name": "FD-HTMLFILE-REC",
+          "picture": "X(100)",
+          "key": false,
+          "note": "One line of the HTML statement, markup tags written as ordinary characters into the fixed 100-byte line."
+        }
+      ]
+    },
+    "R-SECURITY-PS": {
+      "area": "Security",
+      "kind": "rec",
+      "title": "R-SECURITY-PS — the record of a data set nothing describes",
+      "source": "app/catlg/LISTCAT.txt",
+      "note": "Length: not established. Used by: nothing. **No source describes the content**, so its fields and its owner stay open (`OG-19`). `Needs SME` (evidence `EV-03-059`)",
+      "fields": []
+    },
+    "R-CUSTDATA-CLUSTER": {
+      "area": "Customer",
+      "kind": "rec",
+      "title": "R-CUSTDATA-CLUSTER — the record of the stray customer cluster a definition job creates",
+      "source": "app/jcl/DEFCUST.jcl",
+      "note": "Length: 500, key 10. Used by: `JOB-DEFCUST`. **No copybook describes the record**: the definition states a key length and a record length and nothing else, so only those two fields are listed (`OG-18`). `Needs SME` (evidence `EV-03-060`)",
+      "fields": [
+        {
+          "name": "CUST-CLUSTER-KEY",
+          "picture": "X(10)",
+          "key": true,
+          "note": "The ten-byte key the definition declares; its content is not established, and ten characters where the master uses nine digits makes them incompatible."
+        },
+        {
+          "name": "FILLER",
+          "picture": "X(490)",
+          "key": false,
+          "note": "The rest of the 500-byte record, about which no source says anything."
+        }
+      ]
+    }
+  },
+  "models": [
+    {
+      "area": "Customer",
+      "entities": [
+        {
+          "layout": "R-CVCUS01Y",
+          "name": "CUSTOMER"
+        },
+        {
+          "layout": "R-CUSTREC",
+          "name": "CUSTOMER-RECORD-COPY"
+        },
+        {
+          "layout": "R-CUSTDATA-CLUSTER",
+          "name": "CUSTOMER-CLUSTER"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "CUSTOMER",
+          "cardinality": "||--||",
+          "to": "CUSTOMER-RECORD-COPY",
+          "label": "The same 500-byte `CUSTOMER-RECORD` declared twice, by `CVCUS01Y` and by `CUSTREC`, differing only in the date-of-birth field name (`OG-10`)."
+        },
+        {
+          "from": "CUSTOMER",
+          "cardinality": "||--o{",
+          "to": "CARD-XREF",
+          "label": "One customer to many cross-references on `XREF-CUST-ID`: **the only join between them**, because the customer record holds no card key."
+        },
+        {
+          "from": "CUSTOMER",
+          "cardinality": "||--o{",
+          "to": "ACCOUNT",
+          "label": "A customer holds accounts, but **no direct link exists**: the path runs through the card cross-reference, so a customer with no card reaches no account."
+        }
+      ]
+    },
+    {
+      "area": "Account",
+      "entities": [
+        {
+          "layout": "R-CVACT01Y",
+          "name": "ACCOUNT"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "ACCOUNT",
+          "cardinality": "||--o{",
+          "to": "CARD",
+          "label": "One account to many cards on `CARD-ACCT-ID` = `ACCT-ID`; the account-side lookup runs through the cross-reference's alternate index, not the card master."
+        },
+        {
+          "from": "ACCOUNT",
+          "cardinality": "||--o{",
+          "to": "CATEGORY-BALANCE",
+          "label": "One account to many category balances, one per type and category charged, created by posting the first time it sees that pair."
+        }
+      ]
+    },
+    {
+      "area": "Card",
+      "entities": [
+        {
+          "layout": "R-CVACT02Y",
+          "name": "CARD"
+        },
+        {
+          "layout": "R-CVACT03Y",
+          "name": "CARD-XREF"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "CARD",
+          "cardinality": "||--||",
+          "to": "CARD-XREF",
+          "label": "One card to one cross-reference on the card number. **Nothing enforces it**: the two files load independently, so half a card persists indefinitely."
+        },
+        {
+          "from": "ACCOUNT",
+          "cardinality": "||--o{",
+          "to": "CARD-XREF",
+          "label": "One account to many cross-references through `CARD-ACCT-ID`, the only account reference a card has."
+        }
+      ]
+    },
+    {
+      "area": "Transaction",
+      "entities": [
+        {
+          "layout": "R-CVTRA05Y",
+          "name": "TRANSACTION"
+        },
+        {
+          "layout": "R-CVTRA06Y",
+          "name": "DAILY-TRANSACTION"
+        },
+        {
+          "layout": "R-TRXFL",
+          "name": "STATEMENT-TRANSACTION"
+        },
+        {
+          "layout": "R-DALYREJS",
+          "name": "REJECTED-TRANSACTION"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "DAILY-TRANSACTION",
+          "cardinality": "||--o|",
+          "to": "TRANSACTION",
+          "label": "A daily transaction becomes at most one master record: posting writes it either to the master or to the rejects, never both."
+        },
+        {
+          "from": "DAILY-TRANSACTION",
+          "cardinality": "||--o|",
+          "to": "REJECTED-TRANSACTION",
+          "label": "The other outcome of posting: the transaction kept whole with the reason it was refused."
+        },
+        {
+          "from": "TRANSACTION",
+          "cardinality": "||--||",
+          "to": "STATEMENT-TRANSACTION",
+          "label": "The statement's re-keyed copy: card number first, then transaction id, with the 20-byte filler and two timestamp characters dropped."
+        }
+      ]
+    },
+    {
+      "area": "Reference data",
+      "entities": [
+        {
+          "layout": "R-CVTRA03Y",
+          "name": "TRANSACTION-TYPE"
+        },
+        {
+          "layout": "R-CVTRA04Y",
+          "name": "TRANSACTION-CATEGORY"
+        },
+        {
+          "layout": "R-CVTRA02Y",
+          "name": "DISCLOSURE-GROUP"
+        },
+        {
+          "layout": "R-CVTRA01Y",
+          "name": "CATEGORY-BALANCE"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "TRANSACTION-TYPE",
+          "cardinality": "||--o{",
+          "to": "TRANSACTION-CATEGORY",
+          "label": "One type to many categories on the type code; together the two files are the whole vocabulary the report prints."
+        },
+        {
+          "from": "DISCLOSURE-GROUP",
+          "cardinality": "||--o{",
+          "to": "CATEGORY-BALANCE",
+          "label": "One group prices many balances, found by group id plus type and category, so **a missing group is a category charged no interest**."
+        }
+      ]
+    },
+    {
+      "area": "Security",
+      "entities": [
+        {
+          "layout": "R-CSUSR01Y",
+          "name": "SECURITY-USER"
+        },
+        {
+          "layout": "R-SECURITY-PS",
+          "name": "UNESTABLISHED-SECURITY-FILE"
+        }
+      ],
+      "relationships": []
+    },
+    {
+      "area": "Work, report and load files",
+      "entities": [
+        {
+          "layout": "R-DATEPARM",
+          "name": "DATE-PARAMETERS"
+        },
+        {
+          "layout": "R-TCATBALF-REPT",
+          "name": "CATEGORY-BALANCE-REPORT-LINE"
+        },
+        {
+          "layout": "R-TRANREPT",
+          "name": "TRANSACTION-REPORT-LINE"
+        },
+        {
+          "layout": "R-STATEMNT-PS",
+          "name": "STATEMENT-TEXT-LINE"
+        },
+        {
+          "layout": "R-STATEMNT-HTML",
+          "name": "STATEMENT-HTML-LINE"
+        }
+      ],
+      "relationships": [
+        {
+          "from": "DATE-PARAMETERS",
+          "cardinality": "||--o{",
+          "to": "TRANSACTION-REPORT-LINE",
+          "label": "The report prints its date range from the parameter record, while **the sort filters on literals of its own** (`app/proc/TRANREPT.prc`)."
+        },
+        {
+          "from": "CATEGORY-BALANCE-REPORT-LINE",
+          "cardinality": "||--||",
+          "to": "CATEGORY-BALANCE",
+          "label": "A 40-byte printed projection of each 50-byte balance, with the balance edited to nine digits and two decimals rather than copied."
+        },
+        {
+          "from": "TRANSACTION-REPORT-LINE",
+          "cardinality": "||--o{",
+          "to": "TRANSACTION",
+          "label": "One printed line per detail row of the card-number-sorted extract, not per transaction record."
+        },
+        {
+          "from": "STATEMENT-TEXT-LINE",
+          "cardinality": "||--||",
+          "to": "STATEMENT-HTML-LINE",
+          "label": "The same statement written twice from the same in-memory lines, once as 80-character text and once as 100 characters of markup."
+        },
+        {
+          "from": "CARD-XREF",
+          "cardinality": "||--||",
+          "to": "STATEMENT-TEXT-LINE",
+          "label": "One statement per card in the cross-reference: the statement job creates one per card (`app/jcl/CREASTMT.JCL`)."
+        }
+      ]
+    }
+  ],
+  "kind_groups": [
+    {
+      "match": "VSAM KSDS",
+      "title": "VSAM KSDS clusters"
+    },
+    {
+      "match": "VSAM alternate-index path",
+      "title": "VSAM alternate-index paths"
+    },
+    {
+      "match": "GDG",
+      "title": "GDG bases"
+    },
+    {
+      "match": "*",
+      "title": "Sequential data sets, load images and report files"
+    }
+  ],
+  "sections": {
+    "summary": {
+      "text": "**All 39 data stores are fixed-length records and none is a relational table**, so a target carries every field, its width and its sign unchanged or a conversion loses a balance. The account master is the centre: four programs rewrite it, and every other store either feeds it or records a transaction that changes it. Nothing is normalised or enforced, so a card with no cross-reference record and a balance for a closed account both persist undetected.",
+      "kpis": [
+        {
+          "value": "39",
+          "label": "data stores: 15 VSAM, 7 generation data group bases and 17 sequential files"
+        },
+        {
+          "value": "21",
+          "label": "record layouts: 12 declared by a COBOL copybook and 9 by no copybook at all"
+        },
+        {
+          "value": "10",
+          "label": "VSAM clusters in the catalog, of which CICS exposes 6"
+        },
+        {
+          "value": "4",
+          "label": "programs that write the account master, and 3 that write the transaction master"
+        },
+        {
+          "value": "0",
+          "label": "database tables, message queues or relational stores in the estate"
+        }
+      ],
+      "list": [
+        "**The transaction master holds one cycle only.** The five backup generations carry the rest, so a posted transaction leaves the estate after five cycles.",
+        "**Seven stores are filled by an `IDCAMS` `REPRO` or a `DFSORT` step, not a program**, so a rewrite that ports the COBOL and drops the JCL loses them.",
+        "**One data set is described by no source.** `AWS.M2.CARDDEMO.SECURITY.PS` exists in the catalog and appears in no `DD`, copybook or inventory, so its content stays unknown (`OG-19`).",
+        "**Two copybooks declare the same customer record**, `CVCUS01Y` and `CUSTREC`, so a change made to one is invisible to the other (`OG-10`).",
+        "**Two records are shorter than their definitions**: `FIL-AWS.M2.CARDDEMO.CARDXREF.PS` is 36 characters against 50 bytes (`OG-17`) and `FIL-AWS.M2.CARDDEMO.TRXFL.SEQ` defines 328 bytes of its 350 (`OG-15`), so a copy corrupts both.",
+        "**No store has a stated growth rate or retention period.** Every count here is one moment's population, and compliance periods and volumes stay open (`OG-21`, `OG-39`)."
+      ]
+    },
+    "data_stores": {
+      "text": "**The register holds 39 stores in seven subject areas.** A store's area follows the record it holds. A writer count of zero marks a store that only a load step fills: four masters are read-only to every program and change only when a file is loaded over them."
+    },
+    "data_models": {
+      "text": "**The seven models hold record types, not data sets**, so the four generations of the transaction record are one entity and a load image is none. CardDemo records no customer-to-account link: the path runs from the customer through the card cross-reference to the account, so a customer who holds no card holds no reachable account.",
+      "interfaces_and_work_files_text": "**The work and report files carry records between batch phases and hold no relationships of their own.** Six are intermediate copies of a record another store already holds, and one parameter file is an input to a job that no job writes. The flows between them belong to [[ref|2|interface_register|document 2]] and [[ref|4|workflows|document 4]]."
+    },
+    "data_layouts": {
+      "text": "**Twenty-one record layouts describe the estate; all are `rec` and none is relational.** Twelve are copybook members; eight are declared only in a program or a job control card and one by neither. The copybook lengths agree with the catalog and the inventory, and `R-CUSTREC` declares the customer record a second time (`app/catlg/LISTCAT.txt`, `README.md`).",
+      "data_representation_text": "**The conversion carries the estate's real risk.** Every record is fixed-length, every number is zoned decimal held as characters, every date is text, and no record carries a packed-decimal, binary, variable-length or nullable field. The trap is the sign overpunch: a straight EBCDIC-to-ASCII translation turns it into a punctuation character and nothing fails until a balance reads back wrong.",
+      "data_representation_table": [
+        {
+          "representation": "Zoned decimal with the sign overpunched into the last digit (`PIC S9(n)V99`)",
+          "where_it_appears": "All nine amount, rate and balance fields declared in the copybooks.",
+          "what_conversion_must_preserve": "The sign and the two implied decimals. A text conversion turns the sign into a punctuation character, so a loader can accept a wrong value."
+        },
+        {
+          "representation": "Zoned decimal, unsigned — `PIC 9(n)`",
+          "where_it_appears": "Every numeric identifier in the record layouts.",
+          "what_conversion_must_preserve": "The width and the leading zeros: `ACCT-ID` is eleven digits and the fixtures carry `00000000001`, so a native integer changes the key."
+        },
+        {
+          "representation": "EBCDIC text, fixed width — `PIC X(n)`",
+          "where_it_appears": "Every text field in the twelve record layouts, including the 26-character timestamps.",
+          "what_conversion_must_preserve": "The exact width and the trailing blanks: the record length is the sum of the widths, so a variable-length target changes every stored size."
+        },
+        {
+          "representation": "Fixed-length records, `RECFM=FB` or `RECFM=F`",
+          "where_it_appears": "Every sequential data set and every VSAM cluster, at eleven established record lengths from 40 to 500 bytes, the security data set excepted (`OG-19`).",
+          "what_conversion_must_preserve": "The record length. A `REPRO` copies records without reblocking and a short `DFSORT` record is padded, so a variable-length target changes what a load produces."
+        },
+        {
+          "representation": "Dates as ten characters of text, `YYYY-MM-DD`",
+          "where_it_appears": "Seven date fields in the account, card, customer and report-parameter records, all text.",
+          "what_conversion_must_preserve": "The text form: the application compares these as strings and edits them in pictures, so a date type changes every consumer at once."
+        },
+        {
+          "representation": "Timestamps as 26 characters of text, `YYYY-MM-DD HH:MM:SS.ssssss`",
+          "where_it_appears": "The two timestamps on the transaction record and in the copybook the online programs use.",
+          "what_conversion_must_preserve": "The format and **the position**: the processed timestamp starts at byte 305 and the alternate index keys on it, so a one-byte move breaks it."
+        },
+        {
+          "representation": "Keys embedded at fixed offsets inside the record",
+          "where_it_appears": "Every VSAM cluster, keyed at offset 0, and every alternate index, keyed at offsets 16, 25 and 304.",
+          "what_conversion_must_preserve": "The offsets and the key lengths, which `DEFINE CLUSTER` states arithmetically, not by name. A target keyed in another order is a different index."
+        },
+        {
+          "representation": "No packed decimal, binary, nullable field, `REDEFINES` or `OCCURS` in any store record",
+          "where_it_appears": "Every store record in the estate. `COMP` appears only in program working storage, never in a record written to a store.",
+          "what_conversion_must_preserve": "The absence itself. Conversion effort that would go to packed decimal goes to the sign overpunch and the fixed lengths instead."
+        },
+        {
+          "representation": "Line-oriented output with no record type marker",
+          "where_it_appears": "The text statement, the HTML statement and the transaction report, where every record is one printed line.",
+          "what_conversion_must_preserve": "That these are documents, not data: nothing marks a heading from a detail line, so a target builds the statement from the transaction store."
+        }
+      ]
+    },
+    "retention_archival_and_history": {
+      "text": "**Nothing in the estate archives or purges: history is bounded only by seven generation limits and the delete-and-redefine steps in the jobs.** Both exist to keep a cycle runnable rather than to meet a retention policy, and where two members set one base's limit differently both readings are given.",
+      "table": [
+        {
+          "_group": "Generation data groups — the only bounded history in the estate"
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.TRANSACT.BKUP`",
+          "rule": "Five generations, then the oldest is scratched.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` in the generation data group definition (`app/jcl/DEFGDGB.jcl`).",
+          "archive": "None. `SCRATCH` deletes a generation as it rolls off, so **the fifth-oldest backup is the oldest transaction history the estate holds**."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.TRANSACT.DALY`",
+          "rule": "Five generations, then scratch.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl`).",
+          "archive": "None."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.TRANSACT.COMBINED`",
+          "rule": "Five generations, then scratch.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl`).",
+          "archive": "None."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.SYSTRAN`",
+          "rule": "Five generations, then scratch.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl`).",
+          "archive": "None."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.DALYREJS`",
+          "rule": "Five generations, then scratch, and **the rejects are the only record of a refused transaction**.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` (`app/jcl/DALYREJS.jcl`).",
+          "archive": "None."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.TCATBALF.BKUP`",
+          "rule": "Five generations, then scratch.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` (`app/jcl/DEFGDGB.jcl`).",
+          "archive": "None."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.TRANREPT`",
+          "rule": "**Two definitions disagree**: five generations in one member, ten in another, and the catalog holds five.",
+          "where_the_rule_is_enforced": "`LIMIT(5) SCRATCH` in one member against `LIMIT(10)` in another; which ran last is not established (`app/jcl/DEFGDGB.jcl`, `app/jcl/REPTFILE.jcl`).",
+          "archive": "None."
+        },
+        {
+          "_group": "Stores that keep no history at all"
+        },
+        {
+          "store": "`TBL-AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS`",
+          "rule": "One cycle's transactions. **The master is not a history**: it is copied, then deleted and redefined every cycle.",
+          "where_the_rule_is_enforced": "`JOB-TRANBKP` runs the `REPRO`, then the `DELETE` and the `DEFINE CLUSTER` (`app/jcl/TRANBKP.jcl`).",
+          "archive": "None: the backup generation taken before the delete is the only copy, and it lasts five cycles."
+        },
+        {
+          "store": "`TBL-AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`",
+          "rule": "No retention rule: four programs overwrite the balance in place and no copy of a previous value exists.",
+          "where_the_rule_is_enforced": "Nowhere. The only copies are the samples in the load image, which is the input and not a refresh from the live file.",
+          "archive": "None. **A balance that was wrong yesterday cannot be reconstructed**, the largest retention exposure in the estate."
+        },
+        {
+          "store": "`TBL-AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` and `FIL-AWS.M2.CARDDEMO.USRSEC.PS`",
+          "rule": "No retention and no history: the plain file is deleted and rebuilt from ten inline records every run, then the cluster is repro'd from it.",
+          "where_the_rule_is_enforced": "`JOB-DUSRSECJ`: `IEFBR14` delete, `IEBGENER` reload, then `DELETE`, `DEFINE CLUSTER` and `REPRO` (`app/jcl/DUSRSECJ.jcl`).",
+          "archive": "None. **An administrator's change to a user is lost the next time the job runs**, and no history of access exists."
+        },
+        {
+          "store": "`FIL-AWS.M2.CARDDEMO.STATEMNT.PS`, `FIL-AWS.M2.CARDDEMO.STATEMNT.HTML` and `FIL-AWS.M2.CARDDEMO.TCATBALF.REPT`",
+          "rule": "One run's output: each is deleted at the start of the next run, so the estate holds the most recent statement run only.",
+          "where_the_rule_is_enforced": "The `IEFBR14` delete step in `JOB-CREASTMT` and `JOB-PRTCATBL`'s `DELDEF` (evidence `EV-04-018`; `app/jcl/CREASTMT.JCL`, `app/jcl/PRTCATBL.jcl`).",
+          "archive": "None, and none is possible from inside the application: whatever prints and mails the statement is outside the estate and unnamed."
+        }
+      ],
+      "text_2": "**Retention rests on job definitions rather than on a policy**: the transaction record lasts five cycles, the account balance has no prior copy, and the ten-record user file is rebuilt on every run, so no audit period is assured (`OG-21`)."
+    }
+  }
+}

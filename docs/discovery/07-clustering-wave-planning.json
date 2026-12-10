@@ -1,0 +1,542 @@
+{
+  "informs": "How CardDemo's units group, which seams must be broken or wrapped before a group can move apart, and the order in which the estate moves.",
+  "intro": [
+    "The grouping follows the links the estate already states rather than any target design.",
+    "Five waves follow from that grouping, and the three clusters that write the account balance move last, together: a record with four writers cannot be cut apart safely."
+  ],
+  "sections": {
+    "summary": {
+      "text": "CardDemo resolves into nine clusters covering all 131 units. Five are online business areas reached through the application's own screens, two hold only batch jobs and stores, one is the reporting and read layer and one is the shared date routine and copybook library. Cluster edges are `Observed`; the cluster boundaries are `Inferred`, so the grouping is a proposal to confirm, not a statement the sources make.",
+      "kpis": [
+        {
+          "value": "9",
+          "label": "clusters covering all 131 units, none left out: the 130 units of documents 3, 4 and 5 plus `PGM-CSUTLDTC`"
+        },
+        {
+          "value": "227",
+          "label": "links between units: calls, transfers, store accesses, job steps, DD allocations and CSD bindings"
+        },
+        {
+          "value": "95",
+          "label": "of those links cross a cluster boundary; the other 132 stay inside"
+        },
+        {
+          "value": "4",
+          "label": "writers of the account master, spread over `CLU-01`, `CLU-03` and `CLU-04` (evidence `EV-07-001`)",
+          "tone": "hi"
+        },
+        {
+          "value": "60",
+          "label": "highest cohesion, `CLU-05` sign-on and user administration",
+          "tone": "ok"
+        },
+        {
+          "value": "15",
+          "label": "lowest cohesion, `CLU-06` the backup and window jobs",
+          "tone": "hi"
+        },
+        {
+          "value": "2",
+          "label": "of the nine seams are High difficulty: the balance stores and the transaction-master lifecycle"
+        },
+        {
+          "value": "5",
+          "label": "waves, with the three balance-writing clusters in the last one together"
+        }
+      ],
+      "list": [
+        "**Every unit has exactly one home** — the 131 units sum to the whole estate, so each is planned in one wave ([[ref|A|summary|the unit census]]).",
+        "**Low cohesion is mostly navigation, not data.** Navigation carries all 23 of `SEAM-08`'s crossing links and no business data, so that seam can be wrapped at any point.",
+        "**The money-movement seam constrains the plan.** Four programs write the account record from three clusters, so those clusters move together and last (evidence `EV-07-001`).",
+        "**Two clusters exist only to move other clusters' data.** Neither holds a program, and both are prerequisites of every later wave.",
+        "**One transaction cannot be assessed.** `TXN-CDV1` names a program with no source, so its placement rests on its name alone (`OG-31`, `OG-32`)."
+      ]
+    },
+    "cluster_catalog": {
+      "text": "**Every unit is placed once, so the nine rows account for the whole estate; `CLU-01` carries the highest average complexity at 361.5.** Higher cohesion means fewer links leave a cluster; complexity counts decision points per program.",
+      "table": [
+        {
+          "_group": "**Online business clusters** — each is reached through CICS transactions and holds the stores it works on"
+        },
+        {
+          "id": "`CLU-01`",
+          "cluster": "Account and customer maintenance and inquiry",
+          "business_capability": "Maintains accounts, balances, credit limits and customer contacts. Two stores, two maps; moves last with the balance writers in `SEAM-01` (evidence `EV-07-009`).",
+          "programs": "2",
+          "lines_of_code": "5,177",
+          "average_complexity": "361.5",
+          "transactions": "2",
+          "jobs": "0",
+          "cohesion": 32
+        },
+        {
+          "id": "`CLU-02`",
+          "cluster": "Card maintenance and inquiry",
+          "business_capability": "Lists, views and amends the cards a customer holds. Four stores, three maps; moves before the balance clusters and removes PCI scope (evidence `EV-07-010`).",
+          "programs": "3",
+          "lines_of_code": "3,906",
+          "average_complexity": "213.3",
+          "transactions": "4",
+          "jobs": "0",
+          "cohesion": 33
+        },
+        {
+          "id": "`CLU-03`",
+          "cluster": "Transaction capture, bill payment and daily posting",
+          "business_capability": "Captures transactions, takes bill payments and posts activity to the account and category balances. Four stores, four maps; inseparable from `CLU-01` and `CLU-04` (evidence `EV-07-011`).",
+          "programs": "5",
+          "lines_of_code": "3,115",
+          "average_complexity": "131.2",
+          "transactions": "4",
+          "jobs": "2",
+          "cohesion": 41
+        },
+        {
+          "id": "`CLU-04`",
+          "cluster": "Interest accrual, category balances and customer statements",
+          "business_capability": "Accrues interest and fees monthly on category balances and produces customer statements. Seven stores, no maps; inseparable from `CLU-01` and `CLU-03` (evidence `EV-07-012`).",
+          "programs": "3",
+          "lines_of_code": "1,806",
+          "average_complexity": "99.0",
+          "transactions": "0",
+          "jobs": "2",
+          "cohesion": 47
+        },
+        {
+          "id": "`CLU-05`",
+          "cluster": "Sign-on, navigation and user administration",
+          "business_capability": "Signs users on, routes them by type and maintains security records. Three stores, seven maps; the navigation gate of `SEAM-08` (evidence `EV-07-013`).",
+          "programs": "7",
+          "lines_of_code": "2,577",
+          "average_complexity": "70.4",
+          "transactions": "7",
+          "jobs": "1",
+          "cohesion": 60
+        },
+        {
+          "_group": "**Batch-only clusters** — jobs, stores and generations, with no program of their own"
+        },
+        {
+          "id": "`CLU-06`",
+          "cluster": "Transaction master backup, merge and the batch window",
+          "business_capability": "Takes the master off CICS, merges day and interest transactions and empties it. Two stores, no maps; later waves depend on it (evidence `EV-07-014`).",
+          "programs": "0",
+          "lines_of_code": "0",
+          "average_complexity": "n/a",
+          "transactions": "0",
+          "jobs": "4",
+          "cohesion": 15
+        },
+        {
+          "id": "`CLU-07`",
+          "cluster": "Reference data, VSAM setup and master-file loads",
+          "business_capability": "Defines the VSAM structures and rebuilds all master and reference files from extracts. Thirteen stores, no maps; later waves load through it (evidence `EV-07-015`).",
+          "programs": "0",
+          "lines_of_code": "0",
+          "average_complexity": "n/a",
+          "transactions": "0",
+          "jobs": "13",
+          "cohesion": 43
+        },
+        {
+          "_group": "**Read side and shared layer**"
+        },
+        {
+          "id": "`CLU-08`",
+          "cluster": "Reporting, ad hoc file reads and printed output",
+          "business_capability": "Prints the transaction and balance reports and the master listings. Four stores, one map; the reports are the cutover comparison for later waves (evidence `EV-07-016`).",
+          "programs": "7",
+          "lines_of_code": "2,516",
+          "average_complexity": "72.1",
+          "transactions": "1",
+          "jobs": "7",
+          "cohesion": 36
+        },
+        {
+          "id": "`CLU-09`",
+          "cluster": "Shared date service and the copybook library",
+          "business_capability": "Validates a screen's date and supplies the layouts, commarea and message texts other clusters compile against. Forty-five copybooks; dissolves into target definitions (evidence `EV-07-017`).",
+          "programs": "1",
+          "lines_of_code": "157",
+          "average_complexity": "13.0",
+          "transactions": "0",
+          "jobs": "0",
+          "cohesion": "n/a"
+        },
+        {
+          "id": "**Total**",
+          "cluster": "All nine clusters",
+          "business_capability": "The whole documented estate",
+          "programs": "28",
+          "lines_of_code": "19,254",
+          "average_complexity": "118.8",
+          "transactions": "18",
+          "jobs": "29",
+          "cohesion": "n/a"
+        }
+      ],
+      "text_2": "`CLU-03` carries more write links than any other cluster, rewriting the account, category-balance and transaction masters. `CLU-08` reads ten stores owned by five other clusters and writes only its own reports, and `CLU-09` owns no store."
+    },
+    "cross_cluster_dependency_map": {
+      "diagram": {
+        "caption": "The nine clusters and the 28 cluster pairs that share at least one link, edge weight being the number of documented links both directions summed. Pairs with no link are not drawn.",
+        "source": "flowchart LR\n  C01[\"CLU-01 account and customer\"]:::core\n  C02[\"CLU-02 card\"]:::core\n  C03[\"CLU-03 capture and posting\"]:::crit\n  C04[\"CLU-04 interest and statements\"]:::crit\n  C05[\"CLU-05 sign-on and users\"]:::good\n  C06[\"CLU-06 backup and window\"]:::warn\n  C07[\"CLU-07 reference data and loads\"]:::store\n  C08[\"CLU-08 reporting and reads\"]:::gray\n  C09[\"CLU-09 shared services\"]:::ext\n  C01 ---|2| C02\n  C01 ---|4| C03\n  C01 ---|3| C04\n  C01 ---|4| C05\n  C01 ---|2| C06\n  C01 ---|2| C07\n  C01 ---|6| C08\n  C02 ---|5| C03\n  C02 ---|3| C04\n  C02 ---|6| C05\n  C02 ---|4| C06\n  C02 ---|2| C07\n  C02 ---|7| C08\n  C03 ---|3| C04\n  C03 ---|10| C05\n  C03 ---|5| C06\n  C03 ---|3| C07\n  C03 ---|3| C08\n  C03 ---|1| C09\n  C04 ---|1| C06\n  C04 ---|4| C07\n  C04 ---|2| C08\n  C05 ---|2| C06\n  C05 ---|3| C08\n  C06 ---|2| C07\n  C06 ---|1| C08\n  C07 ---|4| C08\n  C08 ---|1| C09\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef store fill:#e0e7ff,stroke:#4338ca,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a\n  classDef ext fill:#ede9fe,stroke:#6d28d9,color:#0f172a"
+      },
+      "weighted_dependencies_between_clusters_text": "**The heaviest pair is `CLU-03` and `CLU-05` at 10, and four pairs share a single link**; 132 of the 227 links stay inside a cluster and 95 cross. That pair sits inside `SEAM-08`, whose treatment reproduces the dispatcher and the commarea contract rather than the links. A weight counts documented links between two clusters, both directions summed.",
+      "weighted_dependencies_between_clusters_table": {
+        "clusters": [
+          "CLU-01",
+          "CLU-02",
+          "CLU-03",
+          "CLU-04",
+          "CLU-05",
+          "CLU-06",
+          "CLU-07",
+          "CLU-08",
+          "CLU-09"
+        ],
+        "edges": [
+          {
+            "a": "CLU-01",
+            "b": "CLU-02",
+            "weight": 2
+          },
+          {
+            "a": "CLU-01",
+            "b": "CLU-03",
+            "weight": 4
+          },
+          {
+            "a": "CLU-01",
+            "b": "CLU-04",
+            "weight": 3
+          },
+          {
+            "a": "CLU-01",
+            "b": "CLU-05",
+            "weight": 4
+          },
+          {
+            "a": "CLU-01",
+            "b": "CLU-06",
+            "weight": 2
+          },
+          {
+            "a": "CLU-01",
+            "b": "CLU-07",
+            "weight": 2
+          },
+          {
+            "a": "CLU-01",
+            "b": "CLU-08",
+            "weight": 6
+          },
+          {
+            "a": "CLU-02",
+            "b": "CLU-03",
+            "weight": 5
+          },
+          {
+            "a": "CLU-02",
+            "b": "CLU-04",
+            "weight": 3
+          },
+          {
+            "a": "CLU-02",
+            "b": "CLU-05",
+            "weight": 6
+          },
+          {
+            "a": "CLU-02",
+            "b": "CLU-06",
+            "weight": 4
+          },
+          {
+            "a": "CLU-02",
+            "b": "CLU-07",
+            "weight": 2
+          },
+          {
+            "a": "CLU-02",
+            "b": "CLU-08",
+            "weight": 7
+          },
+          {
+            "a": "CLU-03",
+            "b": "CLU-04",
+            "weight": 3
+          },
+          {
+            "a": "CLU-03",
+            "b": "CLU-05",
+            "weight": 10
+          },
+          {
+            "a": "CLU-03",
+            "b": "CLU-06",
+            "weight": 5
+          },
+          {
+            "a": "CLU-03",
+            "b": "CLU-07",
+            "weight": 3
+          },
+          {
+            "a": "CLU-03",
+            "b": "CLU-08",
+            "weight": 3
+          },
+          {
+            "a": "CLU-03",
+            "b": "CLU-09",
+            "weight": 1
+          },
+          {
+            "a": "CLU-04",
+            "b": "CLU-06",
+            "weight": 1
+          },
+          {
+            "a": "CLU-04",
+            "b": "CLU-07",
+            "weight": 4
+          },
+          {
+            "a": "CLU-04",
+            "b": "CLU-08",
+            "weight": 2
+          },
+          {
+            "a": "CLU-05",
+            "b": "CLU-06",
+            "weight": 2
+          },
+          {
+            "a": "CLU-05",
+            "b": "CLU-08",
+            "weight": 3
+          },
+          {
+            "a": "CLU-06",
+            "b": "CLU-07",
+            "weight": 2
+          },
+          {
+            "a": "CLU-06",
+            "b": "CLU-08",
+            "weight": 1
+          },
+          {
+            "a": "CLU-07",
+            "b": "CLU-08",
+            "weight": 4
+          },
+          {
+            "a": "CLU-08",
+            "b": "CLU-09",
+            "weight": 1
+          }
+        ]
+      },
+      "seams_and_what_must_be_broken_or_wrapped_table": [
+        {
+          "_group": "**Write coupling** — two clusters write the same store, so the store needs one owner or a bridge"
+        },
+        {
+          "seam": "`SEAM-01`",
+          "between": "`CLU-01`, `CLU-03` and `CLU-04`",
+          "strength": "10",
+          "what_binds_them": "Four writers in three clusters rewrite the account master and the category balances with no lock between them (evidence `EV-07-002`).",
+          "what_must_be_broken_or_wrapped": "Give the balance one owner and route the other writers through an account service that takes a payment, a posting and an interest accrual.",
+          "difficulty": "High"
+        },
+        {
+          "seam": "`SEAM-02`",
+          "between": "`CLU-06` and `CLU-03`, `CLU-04`, `CLU-07`, `CLU-08`",
+          "strength": "9",
+          "what_binds_them": "The transaction master is emptied, redefined and reloaded every cycle by jobs no program controls, and its alternate index is never rebuilt (evidence `EV-07-003`).",
+          "what_must_be_broken_or_wrapped": "Own the master's lifecycle as one idempotent operation with the index rebuild restored; the window cannot split from `CLU-03` before that.",
+          "difficulty": "High"
+        },
+        {
+          "_group": "**Read coupling** — a cluster reads a store another cluster owns, so the link wraps without a data change"
+        },
+        {
+          "seam": "`SEAM-03`",
+          "between": "`CLU-02` and `CLU-03`, `CLU-04`",
+          "strength": "8",
+          "what_binds_them": "All eight links are read-only: five programs make six of them, two are job allocations (evidence `EV-07-004`).",
+          "what_must_be_broken_or_wrapped": "Expose an account-to-card lookup over the cross reference so capture and posting need no card cluster; nothing is written, so it wraps at once.",
+          "difficulty": "Medium"
+        },
+        {
+          "seam": "`SEAM-04`",
+          "between": "`CLU-08` and `CLU-01`, `CLU-02`, `CLU-03`, `CLU-04`, `CLU-07`",
+          "strength": "22",
+          "what_binds_them": "The reporting cluster reads five other clusters and writes only its own report files, so every link is read-only.",
+          "what_must_be_broken_or_wrapped": "Run the reports against the target stores, not a replica, or the reconciliation compares two different answers.",
+          "difficulty": "Low"
+        },
+        {
+          "seam": "`SEAM-05`",
+          "between": "`CLU-07` and `CLU-01`, `CLU-02`, `CLU-03`, `CLU-04`",
+          "strength": "11",
+          "what_binds_them": "Loads validate nothing beyond the key, so a bad extract reaches every master the other clusters read.",
+          "what_must_be_broken_or_wrapped": "Replace the load with a target load that validates and rejects, and keep the extract layouts as the contract.",
+          "difficulty": "Medium"
+        },
+        {
+          "seam": "`SEAM-06`",
+          "between": "`CLU-01`, `CLU-02`",
+          "strength": "2",
+          "what_binds_them": "Both account screens read the card cross-reference path to find the card that ties the account to its customer (`app/cbl/COACTVWC.cbl`, `app/cbl/COACTUPC.cbl`).",
+          "what_must_be_broken_or_wrapped": "Serve the lookup from the card cluster's target service; two read links are cheap to wrap.",
+          "difficulty": "Low"
+        },
+        {
+          "_group": "**Operational coupling** — the window, the console and the files CICS shares with batch"
+        },
+        {
+          "seam": "`SEAM-07`",
+          "between": "`CLU-06` and `CLU-01`, `CLU-02`, `CLU-05`",
+          "strength": "8",
+          "what_binds_them": "Two jobs stop and restart five CICS files by console command, and nothing checks the result (evidence `EV-07-005`, `EV-07-006`).",
+          "what_must_be_broken_or_wrapped": "Replace the handshake with an availability contract the scheduler honours; wrapping it cannot report success.",
+          "difficulty": "Medium"
+        },
+        {
+          "_group": "**Navigation and the shared layer** — high link counts, low coupling"
+        },
+        {
+          "seam": "`SEAM-08`",
+          "between": "`CLU-05` and `CLU-01`, `CLU-02`, `CLU-03`, `CLU-08`",
+          "strength": "23",
+          "what_binds_them": "Navigation carries 23 of the 95 crossing links and no business data: 18 of 25 transfers take their target from `CDEMO-TO-PROGRAM` (evidence `EV-07-007`, `EV-08-017`).",
+          "what_must_be_broken_or_wrapped": "Reproduce the dispatcher and the commarea contract, not the links, or 18 programs need re-wiring by hand.",
+          "difficulty": "Low"
+        },
+        {
+          "seam": "`SEAM-09`",
+          "between": "`CLU-09` and `CLU-03`, `CLU-08`",
+          "strength": "2",
+          "what_binds_them": "The date routine validates dates across the estate; the cluster's 33 copybooks are compile-time only, and `strength` counts two of three reaches (evidence `EV-07-008`).",
+          "what_must_be_broken_or_wrapped": "Reimplement the routine once in the target and carry the severity and message-number contract its callers test.",
+          "difficulty": "Low"
+        }
+      ]
+    },
+    "recommended_wave_sequence": {
+      "diagram": {
+        "caption": "Five waves in dependency order. The dashed edges are the two relations the order depends on: the foundations wave loads the stores the later waves read, and the reporting wave produces the comparison evidence each later cutover is judged on.",
+        "source": "flowchart LR\n  W0[\"WAVE-B0 duplicates and foundations\"]:::warn\n  W1[\"WAVE-B1 sign-on, navigation, shared services\"]:::good\n  W2[\"WAVE-B2 reporting and readers\"]:::gray\n  W3[\"WAVE-B3 card maintenance\"]:::core\n  W4[\"WAVE-B4 capture, posting, interest\"]:::crit\n  W0 --> W1 --> W2 --> W3 --> W4\n  W0 -.->|\"loads the stores W2, W3 and W4 read\"| W4\n  W2 -.->|\"comparison evidence for every later wave\"| W3\n  classDef core fill:#dbeafe,stroke:#1d4ed8,color:#0f172a\n  classDef crit fill:#fee2e2,stroke:#b91c1c,color:#0f172a\n  classDef warn fill:#fef3c7,stroke:#b45309,color:#0f172a\n  classDef good fill:#dcfce7,stroke:#15803d,color:#0f172a\n  classDef gray fill:#f1f5f9,stroke:#64748b,color:#0f172a"
+      },
+      "table": [
+        {
+          "wave": "`WAVE-B0`",
+          "name": "Clear the duplicates and set the foundations",
+          "clusters": "`CLU-07`, `CLU-06`",
+          "when_relative_to_the_estate_plan": "Position 1 of 5 in the dependency order.",
+          "disposition": "[[disp|Retain]], [[disp|Retire]]",
+          "why_this_position": "Duplicates and load gaps are settled before anything moves, at no code change; every later wave loads or reads what this wave defines."
+        },
+        {
+          "wave": "`WAVE-B1`",
+          "name": "Sign-on, navigation and shared services",
+          "clusters": "`CLU-05`, `CLU-09`",
+          "when_relative_to_the_estate_plan": "Position 2 of 5 in the dependency order.",
+          "disposition": "[[disp|Rehost]], [[disp|Replace]]",
+          "why_this_position": "The gate every other online cluster passes through, and the smallest online cluster per program at 70.4 average complexity."
+        },
+        {
+          "wave": "`WAVE-B2`",
+          "name": "Reporting and the ad hoc readers",
+          "clusters": "`CLU-08`",
+          "when_relative_to_the_estate_plan": "Position 3 of 5 in the dependency order.",
+          "disposition": "[[disp|Refactor]], [[disp|Retire]]",
+          "why_this_position": "Read-only and self-contained, and its reports are the comparison evidence later waves are judged on."
+        },
+        {
+          "wave": "`WAVE-B3`",
+          "name": "Card maintenance and inquiry",
+          "clusters": "`CLU-02`",
+          "when_relative_to_the_estate_plan": "Position 4 of 5 in the dependency order.",
+          "disposition": "[[disp|Refactor]]",
+          "why_this_position": "The largest cluster that writes only its own stores, so it needs a read bridge and no balance bridge."
+        },
+        {
+          "wave": "`WAVE-B4`",
+          "name": "Capture, posting, interest and the account balance",
+          "clusters": "`CLU-01`, `CLU-03`, `CLU-04`",
+          "when_relative_to_the_estate_plan": "Position 5 of 5 in the dependency order.",
+          "disposition": "[[disp|Refactor]]",
+          "why_this_position": "The three clusters cannot be separated: four writers share the account balance, so money moves last."
+        }
+      ]
+    },
+    "per_wave_profile": {
+      "table": [
+        {
+          "wave": "`WAVE-B0`",
+          "scope": "17 jobs and 15 stores across `CLU-06` and `CLU-07` — four window jobs and thirteen load and definition jobs, no program, no transaction.",
+          "prerequisites": "Three gaps must close first: the transaction index, the report generation limit and the run order of the posting jobs (`OG-20`, `OG-26`, `OG-28`).",
+          "interim_bridges": "None: no program and no screen moves, so the console handshake on `SEAM-07` remains the only concurrency control (`IFC-26`).",
+          "interfaces_affected": "`IFC-01` to `IFC-10`, `IFC-14` to `IFC-16`, `IFC-24` and `IFC-26`.",
+          "key_risks": "No load validates its input (`SEAM-05`), so a corrupt extract reaches every later wave silently; a failed close looks like a success (`SEAM-07`).",
+          "open_gaps": [
+            "CLU-07",
+            "CLU-06"
+          ]
+        },
+        {
+          "wave": "`WAVE-B1`",
+          "scope": "8 programs, 2,734 lines, 7 transactions, 7 maps, 1 job and 3 stores across `CLU-05` and `CLU-09`, plus 45 copybooks.",
+          "prerequisites": "A session that can carry the commarea (`SEAM-08`), and an identity source that can hold the user type (`IFC-09`).",
+          "interim_bridges": "The identity bridge for the sign-on read, and the navigation bridge that carries a session between screens, both in [[ref|8|bridges_and_coexistence|document 8]].",
+          "interfaces_affected": "`IFC-09`, `IFC-23` and `IFC-24`.",
+          "key_risks": "A fixed commarea structure truncates the session; the dispatcher needs reproducing rather than the links (`SEAM-08`); an administrator can delete the signed-on record.",
+          "open_gaps": [
+            "CLU-05",
+            "CLU-09"
+          ]
+        },
+        {
+          "wave": "`WAVE-B2`",
+          "scope": "7 programs, 2,516 lines, 1 transaction, 1 map, 7 jobs and 4 stores in `CLU-08`; one program and the four listing jobs are retirement candidates.",
+          "prerequisites": "Settle which of three date-window sources governs the report (`OG-36`), and how the filter's date parameters are maintained.",
+          "interim_bridges": "None for reading, but a report request still writes JCL to the `JOBS` queue until `IFC-25` is replaced.",
+          "interfaces_affected": "`IFC-13`, `IFC-17`, `IFC-18`, `IFC-20`, `IFC-21`, `IFC-25` and `IFC-27` to `IFC-30`.",
+          "key_risks": "A verification program nothing runs guards six masters (`OG-25`), so retiring it ends the only cross-master check; the report layout carries presentation pictures (`app/cpy/CVTRA07Y.cpy`).",
+          "open_gaps": [
+            "CLU-08"
+          ]
+        },
+        {
+          "wave": "`WAVE-B3`",
+          "scope": "3 programs, 3,906 lines, 4 transactions, 3 maps, no job and 4 stores in `CLU-02`.",
+          "prerequisites": "The read bridge on `SEAM-03`, and a decision on `TXN-CDV1`, whose program has no source (`OG-31`, `OG-32`).",
+          "interim_bridges": "The account-to-card lookup over the cross reference, and a card-by-account browse that pages both ways (`SEAM-03`; [[ref|8|bridges_and_coexistence|document 8]]).",
+          "interfaces_affected": "`IFC-02`, `IFC-04`, `IFC-23` and `IFC-24`.",
+          "key_risks": "The card master holds the CVV and the embossed name, and its alternate index is closed and reopened only inside one load job (`SEAM-07`).",
+          "open_gaps": [
+            "CLU-02"
+          ]
+        },
+        {
+          "wave": "`WAVE-B4`",
+          "scope": "10 programs, 10,098 lines, 6 transactions, 6 maps, 4 jobs and 13 stores across `CLU-01`, `CLU-03` and `CLU-04`.",
+          "prerequisites": "One owner for the account balance and the order of the three writes settled (`SEAM-01`); the interest generation must reach the merge first (`SEAM-02`).",
+          "interim_bridges": "The account service for payment, posting and interest, and the account-to-card lookup, both in [[ref|8|bridges_and_coexistence|document 8]].",
+          "interfaces_affected": "`IFC-11`, `IFC-12`, `IFC-19`, `IFC-22`, `IFC-23` and `IFC-24`.",
+          "key_risks": "Interest is dated from a fixed literal, not the clock, and two batch programs rewrite the account with no lock against the online region.",
+          "open_gaps": [
+            "CLU-01",
+            "CLU-03",
+            "CLU-04"
+          ]
+        }
+      ],
+      "text": "**This order is a dependency order only; no estate plan or calendar exists to time the waves against** (`OG-01`, `OG-33`). The `open_gaps` column lists the clusters in each wave, not the gaps: each cluster's gaps are recorded in [[ref|OG||document 10]].",
+      "text_2": "The last wave carries 52 per cent of the COBOL and every store money is written to, which is why the sequence is back-loaded: nothing is proven until the reporting wave runs its reports against a store the business trusts."
+    }
+  }
+}

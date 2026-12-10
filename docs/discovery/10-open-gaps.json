@@ -1,0 +1,822 @@
+{
+  "informs": "Answers the questions a modernization decision must clear before a wave is planned or a cutover committed: which facts the application could not settle, what would close each one, and which documents and clusters depend on it.",
+  "intro": [
+    "**The register holds 47 gaps: 10 missing sources, 13 conflicts of evidence, 18 facts that need confirmation and 6 that need runtime evidence, of which 10 are High impact.** Each entry gives the kind, the open question, what is established, what closes it, its impact and the documents and clusters affected.",
+    "A decision-maker ranks by impact and reads the kind to see what settles each: `Missing source` needs a document, `Conflicting evidence` needs a ruling, `Needs confirmation` needs one more fact, and `Needs runtime evidence` needs a measurement. **No gap removes a unit from its inventory.**"
+  ],
+  "role": "The one home of every open question about the application. **Every other document refers here and defines no gap of its own.**",
+  "gaps": [
+    {
+      "id": "OG-01",
+      "kind": "Missing source",
+      "gap": "**No source states when the nightly cycle runs.** No scheduler definition, calendar or run book exists, so its timing cannot be planned.",
+      "known": "That the documented job order fixes the data dependencies the JCL states: close, post, merge, open. (evidence `EV-10-001`; `README.md`)",
+      "close": "A scheduler definition or its export, plus the installation run book, naming each job's time, frequency and predecessor.",
+      "documents": [
+        "0",
+        "2",
+        "4",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-02",
+      "kind": "Conflicting evidence",
+      "gap": "**Two build procedures declare names no caller uses.** `BUILDBAT.prc` declares `BLDBAT`, `BUILDONL.prc` declares `BLDONL`; builds cannot be traced by name. (evidence `EV-10-002`; `samples/proc/BUILDBAT.prc`, `samples/proc/BUILDONL.prc`)",
+      "known": "That both procedures pass the same compile parameters, and that the third member's name, `PROC` statement and call site agree.",
+      "close": "The installed procedure library's member list, showing which procedure name each `BUILDBAT` and `BUILDONL` member declares.",
+      "documents": [
+        "1",
+        "4"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-03",
+      "kind": "Needs confirmation",
+      "gap": "**One copybook is copied by nothing.** No `COPY` statement names `UNUSED1Y`, so whether it can be retired is open.",
+      "known": "That its eighty bytes repeat `SEC-USER-DATA` field for field under other names, and that the other two questioned members are used. (evidence `EV-10-003`; `app/cpy/UNUSED1Y.cpy`, `app/cpy/CSUSR01Y.cpy`)",
+      "close": "A compiler listing or copybook usage report from the source library, showing whether any module expands `UNUSED1Y`.",
+      "documents": [
+        "1",
+        "7",
+        "8",
+        "A"
+      ],
+      "clusters": [
+        "CLU-09"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-04",
+      "kind": "Missing source",
+      "gap": "**No security definition exists in the source.** RACF is named among the technologies while no protection profile exists, so access control cannot be assessed.",
+      "known": "That sign-on security is the application's own user file deciding who signs on, and no program calls an external security manager. (evidence `EV-10-004`; `app/cpy/CSUSR01Y.cpy`)",
+      "close": "The RACF class, group and profile definitions for the CICS region and the `AWS.M2.*` data sets, exported from the security database.",
+      "documents": [
+        "0",
+        "1",
+        "6"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-05",
+      "kind": "Missing source",
+      "gap": "**Two CICS-supplied copybooks are absent.** Seventeen online programs copy them, so attention and attribute values cannot be confirmed.",
+      "known": "Which members each online program copies, and that the maps' attribute values encode the missing bytes. (evidence `EV-10-005`; `app/bms/COSGN00.bms`)",
+      "close": "The two CICS-supplied copybooks, `DFHAID` and `DFHBMSCA`, from the release installed in the region, or a compiler listing that expands them.",
+      "documents": [
+        "1",
+        "5",
+        "7"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-06",
+      "kind": "Conflicting evidence",
+      "gap": "**Two copies of the group leave live attributes unstated.** The resource-definition member and an administration job each hold `DEFINE` statements. (evidence `EV-10-006`; `app/csd/CARDDEMO.CSD`, `app/jcl/CBADMCDJ.jcl`)",
+      "known": "That both are `CARDDEMO` group definitions of the same 18 transactions, 17 mapsets, 18 programs and 8 files, and the CSD is the fuller.",
+      "close": "A `DFHCSDUP LIST GROUP(CARDDEMO)` output from the production region, showing the attributes actually installed.",
+      "documents": [
+        "1",
+        "5",
+        "7"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-07",
+      "kind": "Needs confirmation",
+      "gap": "**The CICS release is inferred, not stated.** The CSD records no product version and only a sample build names one, so the level is unpinned.",
+      "known": "That the code and CSD use quasi-reentrant programs, no record-level sharing, uncommitted read integrity and data-set sharing across requests. (evidence `EV-10-007`; `app/csd/CARDDEMO.CSD`)",
+      "close": "The region's `CEMT INQUIRE SYSTEM` output or its start-up parameters, naming the release actually installed.",
+      "documents": [
+        "1"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-08",
+      "kind": "Needs confirmation",
+      "gap": "**No source states which procedure compiles the date utility.** It has three `PIC X` parameters and no CICS command, so its build parameters are unstated.",
+      "known": "That three programs reach it through `PROCEDURE DIVISION USING` three parameters, so it shares their load library. (evidence `EV-10-008`; `app/cbl/CSUTLDTC.cbl`)",
+      "close": "The build job that compiles `CSUTLDTC`, or the load library's member list showing which procedure last produced it.",
+      "documents": [
+        "1",
+        "7"
+      ],
+      "clusters": [
+        "CLU-09"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-09",
+      "kind": "Conflicting evidence",
+      "gap": "**The CSD and catalog disagree on the stores.** Six clusters are exposed, ten catalogued, so the reachable set is unstated. (evidence `EV-10-009`; `app/csd/CARDDEMO.CSD`, `app/catlg/LISTCAT.txt`)",
+      "known": "That every store's identity, key length, record size and control-interval size come from the catalog entries and the load jobs' `DEFINE CLUSTER`.",
+      "close": "A production `LISTCAT` of `AWS.M2.CARDDEMO` together with the installed group's file definitions, taken at the same moment.",
+      "documents": [
+        "1",
+        "3",
+        "5",
+        "7"
+      ],
+      "clusters": [
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-07"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-10",
+      "kind": "Conflicting evidence",
+      "gap": "**Two copybooks declare the same record name.** A program copying both would redefine `01 CUSTOMER-RECORD`, and which is current is unstated. (evidence `EV-10-010`; `app/cpy/CUSTREC.cpy`, `app/cpy/CVCUS01Y.cpy`)",
+      "known": "That both are recorded as separate layouts in document 3, and that the documented load uses `CVCUS01Y`.",
+      "close": "The `COPY` statement of the customer program in the source library, or a compiler listing showing which member expands.",
+      "documents": [
+        "1",
+        "3",
+        "8"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-09"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-11",
+      "kind": "Needs confirmation",
+      "gap": "**The catalog snapshot's identifiers are masked.** Its catalog name and volume serials are placeholders, so no allocation figure can be read as production sizing.",
+      "known": "That every data set's name, key length, record lengths, control-interval size and path association is usable, corroborated against the load jobs. (evidence `EV-10-011`; `app/catlg/LISTCAT.txt`)",
+      "close": "An unmasked `LISTCAT` of `AWS.M2.CARDDEMO`, or the storage administrator's confirmation of the volumes in use.",
+      "documents": [
+        "3",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-12",
+      "kind": "Needs confirmation",
+      "gap": "**Twelve binary fixtures hold no readable text.** Their EBCDIC bytes are unexamined, so whether each matches its ASCII counterpart is assumed, not shown.",
+      "known": "That nine ASCII fixtures exist with their record widths and line counts, and that the binary folder's names differ. (evidence `EV-10-012`; `app/jcl/ACCTFILE.jcl`)",
+      "close": "The twelve EBCDIC fixtures converted to text, or a record-for-record comparison of each against its ASCII counterpart.",
+      "documents": [
+        "1",
+        "3",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-13",
+      "kind": "Needs confirmation",
+      "gap": "**Only part of the date-parameter record is described.** Its 80 bytes have no copybook, and the program reads three fields, so 59 bytes stay unstated.",
+      "known": "That the record is 80 bytes in three fields: two dates and a filler, and that no job writes or maintains it. (evidence `EV-10-013`; `app/cbl/CBTRN03C.cbl`)",
+      "close": "The copybook for the date-parameter record, or a listing of one run's parameter file.",
+      "documents": [
+        "2",
+        "3",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-14",
+      "kind": "Needs confirmation",
+      "gap": "**The category-balance record has no copybook.** Four fields cover 38 of its 40 bytes, so the last two must be settled.",
+      "known": "That the four fields' names, positions and formats are pinned by the sort's `OUTREC`, and their source fields match `R-CVTRA01Y`. (evidence `EV-10-014`; `app/jcl/PRTCATBL.jcl`)",
+      "close": "A copybook for the 40-byte report record in `app/cpy`, or a printout of one generation of that data set.",
+      "documents": [
+        "2",
+        "3",
+        "4"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-15",
+      "kind": "Needs confirmation",
+      "gap": "**The statement's transaction file has no copybook.** Its sort defines 328 of 350 bytes, so a transaction read loses its last two characters.",
+      "known": "That the key is 32 bytes, the record 350, and `PGM-CBSTM03B` reads the file back for the statement build. (evidence `EV-10-015`; `app/jcl/CREASTMT.JCL`)",
+      "close": "The copybook for the statement transaction file, or a hex dump of one generation of `AWS.M2.CARDDEMO.TRXFL`.",
+      "documents": [
+        "3",
+        "4"
+      ],
+      "clusters": [
+        "CLU-04"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-16",
+      "kind": "Needs confirmation",
+      "gap": "**The reject file's record has no copybook.** The writing program alone declares the 80-byte trailer, so a copybook-based reader cannot parse the file.",
+      "known": "That the record is 430 bytes, 350 of transaction and 80 of trailer, and that no program reads the file back. (evidence `EV-10-016`; `app/cbl/CBTRN02C.cbl`)",
+      "close": "A copybook for the reject record, or a listing of one generation of `AWS.M2.CARDDEMO.DALYREJS`.",
+      "documents": [
+        "2",
+        "3",
+        "4"
+      ],
+      "clusters": [
+        "CLU-03"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-17",
+      "kind": "Conflicting evidence",
+      "gap": "**Neither fixture proves the load's input.** Lines run 36 characters against a 50-byte record, one master holds 51 rows, so a rehearsal cannot trust it.",
+      "known": "That every fixture's width and line count is established, and that the extra disclosure-group row has a unique key. (evidence `EV-10-017`; `app/data/ASCII/cardxref.txt`, `app/data/ASCII/discgrp.txt`)",
+      "close": "The EBCDIC originals of the two fixtures, or the input the load jobs are given in their production environment.",
+      "documents": [
+        "2",
+        "3",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "CLU-07",
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-18",
+      "kind": "Conflicting evidence",
+      "gap": "**The new cluster has no owner.** `DEFCUST.jcl` builds `AWS.CUSTDATA.CLUSTER` instead of the one it deletes; it cannot be migrated or retired without a catalog lookup.",
+      "known": "That the definition fixes a 500-byte record size, and that no job, program or file definition reads the cluster afterwards. (evidence `EV-10-018`; `app/jcl/DEFCUST.jcl`)",
+      "close": "A catalog lookup of both qualifiers, showing which cluster exists and whether anything ever wrote it.",
+      "documents": [
+        "3",
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-07"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-19",
+      "kind": "Needs confirmation",
+      "gap": "**One data set exists only as a catalog entry.** Nothing allocates, opens or describes it, so its content and use are open.",
+      "known": "That it is a catalogued non-VSAM data set in the application's qualifier, recorded as a store with no field list. (evidence `EV-10-019`; `app/catlg/LISTCAT.txt`)",
+      "close": "A catalog entry showing its record length and last-reference date, or the job that writes it.",
+      "documents": [
+        "3",
+        "7"
+      ],
+      "clusters": [
+        "CLU-05"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-20",
+      "kind": "Conflicting evidence",
+      "gap": "**One generation group has two limits.** `DEFGDGB.jcl` sets five generations and `REPTFILE.jcl` sets ten, so retention depends on which ran last. (evidence `EV-10-020`; `app/jcl/DEFGDGB.jcl`, `app/jcl/REPTFILE.jcl`)",
+      "known": "That the catalog holds seven generation-based data sets and that five generations is the limit every other group carries.",
+      "close": "A `LISTCAT GDG` output showing the limit actually in force on the report generation base.",
+      "documents": [
+        "3",
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-21",
+      "kind": "Missing source",
+      "gap": "**No source states a retention period.** Nothing says how long a transaction, a statement or access history must survive, so the obligation is unknown.",
+      "known": "That the only numbers are the generation limits in the job definitions, which belong to the members and not to a policy. (evidence `EV-10-021`; `app/jcl/DEFGDGB.jcl`)",
+      "close": "The application's retention and records-management policy, or the auditor's statement of the periods the business must meet.",
+      "documents": [
+        "3",
+        "6",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-22",
+      "kind": "Conflicting evidence",
+      "gap": "**The job card names another job.** `OPENFIL.jcl` declares `//OEPNFIL JOB`, so a scheduler entry keyed on the card misses the job. (evidence `EV-10-022`; `app/jcl/OPENFIL.jcl`)",
+      "known": "That the member reopens the same five VSAM files the close job closes.",
+      "close": "The JCL as installed on the mainframe, or the scheduler's job entry, showing the name it actually runs under.",
+      "documents": [
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-06"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-23",
+      "kind": "Conflicting evidence",
+      "gap": "**One procedure name has two members.** `REPROC.prc` and `TRANREPT.prc` both declare `//REPROC PROC`, so `EXEC REPROC` matches both and `TRANREPT` neither. (evidence `EV-10-023`; `app/proc/REPROC.prc`, `app/proc/TRANREPT.prc`)",
+      "known": "That between them the two members hold one `IDCAMS` step, one `SORT` and one application program, and the report job is their only documented run.",
+      "close": "The installed procedure library's member list, showing which member a submitted `EXEC PROC=TRANREPT` reaches.",
+      "documents": [
+        "0",
+        "1",
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-24",
+      "kind": "Missing source",
+      "gap": "**A named member does not exist.** The user-security sample is given as an inline job instead, so its original contents and provenance are unstated.",
+      "known": "That the inline load builds records on `CPY-CSUSR01Y` with fixed literal passwords that no source comments on. (evidence `EV-10-024`; `app/jcl/DUSRSECJ.jcl`)",
+      "close": "The `DEFUSR01.jcl` member, or operations' statement that the security load job superseded it.",
+      "documents": [
+        "1",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-05",
+        "CLU-07"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-25",
+      "kind": "Needs confirmation",
+      "gap": "**Two programs start from no JCL step.** One is reached only by a call and one by nothing, so whether either ever ran is unestablished.",
+      "known": "That both programs' code, files and error paths are recorded, and one verifies a day's transactions against every master. (evidence `EV-10-025`; `app/cbl/CBTRN01C.cbl`)",
+      "close": "The scheduler's job list, or a month of SMF records, showing whether either program was executed.",
+      "documents": [
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-04",
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-26",
+      "kind": "Needs confirmation",
+      "gap": "**The posting step may write to a missing group.** A member neither run order names defines the generation, so nothing creates it first.",
+      "known": "That the catalog holds five generations, so the group exists in the environment the snapshot came from. (evidence `EV-10-026`; `app/jcl/POSTTRAN.jcl`)",
+      "close": "Operations' statement that the reject-definition job runs before the cycle, or its addition to the run order.",
+      "documents": [
+        "2",
+        "4",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-27",
+      "kind": "Needs confirmation",
+      "gap": "**The statement build member cannot be submitted.** A corrupted continuation line in the statement-file allocation fails at submit, so its run order cannot be executed.",
+      "known": "That every other step is intact, including the sort that builds the transaction file and two outputs of 80 and 100 bytes. (evidence `EV-10-027`; `app/jcl/CREASTMT.JCL`)",
+      "close": "The member as it exists on the mainframe, or a later correction in the source.",
+      "documents": [
+        "2",
+        "4",
+        "7"
+      ],
+      "clusters": [
+        "CLU-04"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-28",
+      "kind": "Conflicting evidence",
+      "gap": "**Two members build the transaction index.** Neither deletes first, so a second run fails, and the cycle can run without it. (evidence `EV-10-028`; `app/jcl/TRANFILE.jcl`, `app/jcl/TRANIDX.jcl`)",
+      "known": "That the load job runs in the setup order, the index job in the batch order, and only the close/open pair covers the gap.",
+      "close": "Operations' statement of which member owns the index, and confirmation of whether the rebuild is part of the nightly cycle.",
+      "documents": [
+        "2",
+        "3",
+        "4",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-06",
+        "CLU-07"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-29",
+      "kind": "Needs runtime evidence",
+      "gap": "**Whether ten unscheduled jobs ever ran is a runtime fact.** No run order names them and nothing starts them, so their use cannot be established.",
+      "known": "That each of the ten is documented step by step, and two are load-bearing: the reject-definition job and the category-balance print. (evidence `EV-10-029`; `README.md`)",
+      "close": "Scheduler history or SMF records covering one month, showing which of the ten jobs were submitted.",
+      "documents": [
+        "0",
+        "2",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-07",
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-30",
+      "kind": "Conflicting evidence",
+      "gap": "**The entry point is ambiguous.** `CC00` initialises both `COCRDLIC` and `COSGN00C` while the transaction binds `COSGN00C`. (evidence `EV-10-030`; `app/csd/CARDDEMO.CSD`)",
+      "known": "That the transaction definition binds one program to each id, and `CC00` is the entry point every session starts from.",
+      "close": "`CEMT INQUIRE PROGRAM(COCRDLIC)` and `CEMT INQUIRE TRANSACTION(CC00)` from the region, showing the attributes actually installed.",
+      "documents": [
+        "5",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "CLU-02",
+        "CLU-05"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-31",
+      "kind": "Conflicting evidence",
+      "gap": "**An installed transaction is undocumented.** The CSD enables eighteen transactions and the inventory describes seventeen, so the estate count is ambiguous. (evidence `EV-10-031`; `app/csd/CARDDEMO.CSD`, `README.md`)",
+      "known": "That the transaction's id, program binding and installed status are recorded, and the inventory holds seventeen rows.",
+      "close": "The installer's intent for the developer transaction: that it is scratch and to be removed, or a correction to the inventory.",
+      "documents": [
+        "0",
+        "5",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-32",
+      "kind": "Missing source",
+      "gap": "**A program the region installs has no source.** Its behaviour, files and error paths cannot be documented, so one installed entry point is unassessable.",
+      "known": "That the program is installed with its transaction enabled, and two readings are stated: an older search program or a scratch copy. (evidence `EV-10-032`; `app/csd/CARDDEMO.CSD`)",
+      "close": "The source member `app/cbl/COCRDSEC.cbl`, or a load-module listing for it, showing what the installed program does.",
+      "documents": [
+        "0",
+        "1",
+        "2",
+        "5",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-33",
+      "kind": "Missing source",
+      "gap": "**No estate dependency map exists.** Which application supplies the transaction file and where statements go cannot be stated, so every interface is marked new.",
+      "known": "That every crossing the application evidences is recorded: nine file feeds in, the statement and report files out, and the sessions. (evidence `EV-10-033`; `app/jcl/POSTTRAN.jcl`)",
+      "close": "The estate's dependency map, or the interface register of the programme that owns it, naming the LPAR and the CICS region.",
+      "documents": [
+        "0",
+        "2",
+        "7",
+        "8"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-34",
+      "kind": "Missing source",
+      "gap": "**Nothing names who receives the outputs.** Four files and four spool listings are written and left, so their distribution is unknown.",
+      "known": "That the outputs are produced with known formats and record lengths, and the reject file has no reader at all. (evidence `EV-10-034`; `app/jcl/PRTCATBL.jcl`)",
+      "close": "The distribution list or transfer job for the outputs and the spool listings, and the operations run book that names where each goes.",
+      "documents": [
+        "2",
+        "4",
+        "9"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-04",
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-35",
+      "kind": "Missing source",
+      "gap": "**No source writes the daily transaction file.** The posting job reads and posts it, so the producing system is external and unnamed.",
+      "known": "That its layout is `CPY-CVTRA06Y` at 350 bytes, and each record passes a card-reference read and an account read. (evidence `EV-10-035`; `app/jcl/POSTTRAN.jcl`)",
+      "close": "The interface specification of the system that sends `AWS.M2.CARDDEMO.DALYTRAN.PS`, or a sample of that file from a production day.",
+      "documents": [
+        "0",
+        "2",
+        "4"
+      ],
+      "clusters": [
+        "CLU-03"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-36",
+      "kind": "Conflicting evidence",
+      "gap": "**The date window is contested.** Sort literals, a parameter file and typed input supply dates, so which governs is unstated. (evidence `EV-10-036`; `app/proc/TRANREPT.prc`, `app/cbl/CBTRN03C.cbl`, `app/cbl/CORPT00C.cbl`)",
+      "known": "That the sort's literals override the parameter file in the path the procedure documents.",
+      "close": "A production run of the report with its submitted JCL, showing which of the three supplied the dates.",
+      "documents": [
+        "2",
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-37",
+      "kind": "Needs confirmation",
+      "gap": "**Neither close nor open is checked.** A refused `CEMT` command stays invisible until a later step fails, so file state is unverified.",
+      "known": "That the pair closes and reopens five files, and the other three are closed by their own load jobs. (evidence `EV-10-037`; `app/jcl/CLOSEFIL.jcl`)",
+      "close": "The console log or CICS job output of one cycle, showing the `CEMT` response codes.",
+      "documents": [
+        "2",
+        "4",
+        "6"
+      ],
+      "clusters": [
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-38",
+      "kind": "Needs runtime evidence",
+      "gap": "**No elapsed time is recorded anywhere.** No SMF record, statistics report or run log exists, so cycle duration and online response times are unmeasured.",
+      "known": "That the dependency shape is recorded: which steps gate which, what each reads and writes, and where the window opens. (evidence `EV-10-038`; `app/jcl/CLOSEFIL.jcl`)",
+      "close": "One month of SMF type 30 records and CICS statistics covering the cycle and the online day.",
+      "documents": [
+        "0",
+        "1",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-39",
+      "kind": "Needs runtime evidence",
+      "gap": "**Production volume is unmeasured.** The catalog is one point in time, so median and peak record counts are unknown; retention is `OG-21`'s.",
+      "known": "That every master's layout, length and point-in-time population is recorded, with the allocations the definition jobs request. (evidence `EV-10-039`; `app/catlg/LISTCAT.txt`)",
+      "close": "A volume and growth report for the production masters, giving the median and peak population and a year's growth.",
+      "documents": [
+        "0",
+        "1",
+        "3",
+        "6",
+        "7",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "High"
+    },
+    {
+      "id": "OG-40",
+      "kind": "Needs runtime evidence",
+      "gap": "**Processor use is unmeasured.** No SMF 70 or 72 record or capacity plan exists, so processor time per workload is unknown.",
+      "known": "That the workloads' weight rests on their file traffic: accrual reads four files and writes a fifth, the statement build three. (evidence `EV-10-040`; `app/jcl/INTCALC.jcl`)",
+      "close": "Twelve months of SMF type 70 and 72 records for the machine, or the capacity plan that summarises them.",
+      "documents": [
+        "0",
+        "1",
+        "6",
+        "7"
+      ],
+      "clusters": [
+        "all"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-41",
+      "kind": "Needs runtime evidence",
+      "gap": "**Online behaviour during batch is unmeasured.** All eight files are closed to the region during the cycle, so each transaction answers through an error branch.",
+      "known": "That every transaction's error branch is named, with the eight files the cycle closes. (evidence `EV-10-041`; `app/jcl/CLOSEFIL.jcl`)",
+      "close": "A CICS log and a set of SMF records covering one batch window, showing what users were refused and for how long.",
+      "documents": [
+        "0",
+        "2",
+        "5",
+        "6"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-05",
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-42",
+      "kind": "Needs runtime evidence",
+      "gap": "**No source describes how a failed job is restarted.** The index job and security load cannot run twice as written, so recovery is unstated.",
+      "known": "That the steps which cannot be rerun, and the generation and delete conventions each relies on, are recorded in document 4. (evidence `EV-10-042`; `app/jcl/TRANIDX.jcl`)",
+      "close": "The operations run book's restart procedure, or a scheduler restart history covering one failed cycle.",
+      "documents": [
+        "4",
+        "6",
+        "8",
+        "9"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-04",
+        "CLU-06",
+        "CLU-07"
+      ],
+      "impact": "Medium"
+    },
+    {
+      "id": "OG-43",
+      "kind": "Needs confirmation",
+      "gap": "**The map copybooks' field detail is complete.** Levels, fields, pictures and buffer lengths are settled for all seventeen members. (evidence `EV-10-043`; `app/cpy-bms/COSGN00.CPY`)",
+      "known": "That each member declares two 01-levels with a field per screen field, and a buffer longer than its named fields.",
+      "close": "No source is missing: the field definitions are complete for every member.",
+      "documents": [
+        "1",
+        "5"
+      ],
+      "clusters": [
+        "CLU-09"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-44",
+      "kind": "Needs confirmation",
+      "gap": "**The job steps are complete.** Each job's steps, data sets and what a failure leaves behind are settled for all twenty-nine. (evidence `EV-10-044`; `app/jcl/POSTTRAN.jcl`)",
+      "known": "That all twenty-nine jobs carry their steps, data-set allocations and what a failure leaves behind.",
+      "close": "No source is missing: the step and data-set facts are complete for all twenty-nine.",
+      "documents": [
+        "4",
+        "7",
+        "9"
+      ],
+      "clusters": [
+        "CLU-06",
+        "CLU-07",
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-45",
+      "kind": "Needs confirmation",
+      "gap": "**The maps' field facts are complete.** Every named field's length and input-or-protected attribute is settled. (evidence `EV-10-045`; `app/bms/COSGN00.bms`)",
+      "known": "That every named field of all seventeen maps carries a length and an input-or-protected attribute.",
+      "close": "No source is missing: the lengths and attributes are complete for every map.",
+      "documents": [
+        "5"
+      ],
+      "clusters": [
+        "CLU-01",
+        "CLU-02",
+        "CLU-03",
+        "CLU-04",
+        "CLU-05"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-46",
+      "kind": "Missing source",
+      "gap": "**The queue reader is absent.** The reporting transaction submits its JCL to `INREADER` and no member defines a reader or initiator, so timing is unstated.",
+      "known": "That the date range travels inside the submitted JCL, so the job needs no other input channel. (evidence `EV-10-046`; `app/csd/CARDDEMO.CSD`)",
+      "close": "The transient-data reader definition behind `INREADER`: the initiator, external writer or scheduler entry that consumes the queue.",
+      "documents": [
+        "4",
+        "5"
+      ],
+      "clusters": [
+        "CLU-08"
+      ],
+      "impact": "Low"
+    },
+    {
+      "id": "OG-47",
+      "kind": "Needs confirmation",
+      "gap": "**The merge's outcome is unstated.** The sort omits neither input and the copy has no `REPLACE`, so the surviving record is unknown.",
+      "known": "That both feeds are concatenated into one `SORTIN` and the sort key is `TRAN-ID` alone, with only the copy's `SYSPRINT` reporting. (evidence `EV-10-047`; `app/jcl/COMBTRAN.jcl`)",
+      "close": "An `IDCAMS` `SYSPRINT` from a run holding two records with one key, or the run book's statement of which feed wins.",
+      "documents": [
+        "2",
+        "4"
+      ],
+      "clusters": [
+        "CLU-03",
+        "CLU-06"
+      ],
+      "impact": "Medium"
+    }
+  ]
+}
