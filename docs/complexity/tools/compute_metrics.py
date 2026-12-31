@@ -647,6 +647,9 @@ COMMAND = re.compile(r'\bEXEC\s+CICS\s+(.*?)\bEND-EXEC\b', re.S)
 CALL = re.compile(rf'\bCALL\s+({LITERAL}|{NAME})', re.I)
 VALUE = re.compile(rf'(?m)^[ \t]*\d{{1,2}}\s+({NAME})\s+[^.]*?\bVALUE\s+(?:IS\s+)?({LITERAL})')
 MOVE = re.compile(rf'\bMOVE\s+({LITERAL}|{NAME})\s+TO\s+({NAME})')
+# Anything after a MOVE that can end its path, merge another in, or change the field by other means.
+DIVERSION = re.compile(r'(?m)\.(?=\s|$)|\b(?:IF|ELSE|EVALUATE|WHEN|PERFORM|GO|CALL|COPY|EXEC|INITIALIZE|ACCEPT|READ|'
+                       r'RETURN|SEARCH|STRING|UNSTRING|NEXT\s+SENTENCE|END-[A-Z]+)\b')
 DSN_VALUE = r"[A-Z0-9&*@$#_.-]+(?:\([A-Z0-9@$#+-]+\))?"
 CATALOGUE = re.compile(rf'^\s*[01 -]*(?:NONVSAM|CLUSTER|DATA|INDEX|PATH|AIX|GDG|ALTERNATEINDEX|USERCATALOG)\s+-+\s+({DSN_VALUE})', re.M)
 DSNAME = re.compile(rf"\b(?:DSNAME|NAME)\s*\(\s*['\"]?({DSN_VALUE})")
@@ -1076,6 +1079,7 @@ class Model:
             for key, value in VALUE.findall(text):
                 if (name := literal_name(value)):
                     vals[key].add(name)
+            declared = defaultdict(set, {key: set(values) for key, values in vals.items()})
             moves = [match for match in MOVE.finditer(text) if unquoted.startswith('MOVE', match.start())]
             passed_fields = {'CDEMO-FROM-PROGRAM'}
             for _ in range(len(moves) + 1):
@@ -1102,16 +1106,45 @@ class Model:
                 tokens = match[1].split(None, 1)
                 if tokens:
                     commands.append((tokens[0], tokens[1] if len(tokens) > 1 else '', match))
-            assignments[path] = text, unquoted, moves, vals, menu, menu_evidence, commands, passed_fields
+            # A MOVE on the straight path to an XCTL is the only value there. Control then leaves the
+            # program, so that value reaches no other transfer.
+            local, departed = {}, set()
+            opaque = {move[2] for move in moves if not literal_name(move[1]) and not vals[move[1]]}
+            for verb, body, match in commands:
+                token = operand(body, 'PROGRAM') if verb == 'XCTL' else ''
+                previous = [move for move in moves if move.start() < match.start() and move[2] == token]
+                if (previous and not re.search(r'\b(?:RESP|NOHANDLE)\b', body)
+                        and not DIVERSION.search(unquoted[previous[-1].end():match.start()])):
+                    source_field = previous[-1][1]
+                    values = {literal_name(source_field)} if literal_name(source_field) else (
+                        set() if source_field in passed_fields | opaque else vals[source_field])
+                    if values:
+                        local[match.start()] = values
+                        departed.add(previous[-1].start())
+            remaining = [move for move in moves if move.start() not in departed]
+
+            def reaching(token, match, local=local, remaining=remaining, vals=vals, declared=declared,
+                         passed_fields=passed_fields):
+                if match.start() in local:
+                    return local[match.start()]
+                result = set(declared[token])
+                for move in remaining:
+                    if move[2] == token:
+                        name = literal_name(move[1])
+                        result |= {name} if name else set() if move[1] in passed_fields else vals[move[1]]
+                return result
+
+            assignments[path] = (text, unquoted, moves, vals, menu, menu_evidence, commands, passed_fields,
+                                 local, reaching)
 
         passed = defaultdict(set)
-        for path, (_, unquoted, moves, vals, menu, _, commands, _) in assignments.items():
+        for path, (_, unquoted, moves, vals, menu, _, commands, _, _, reaching) in assignments.items():
             source = self.sources[path]
             previous_exit = 0
             for verb, body, match in commands:
                 if verb == 'XCTL' and operand(body, 'COMMAREA'):
                     token = operand(body, 'PROGRAM')
-                    targets = {literal_name(token)} if literal_name(token) else menu[token] or vals[token]
+                    targets = {literal_name(token)} if literal_name(token) else menu[token] or reaching(token, match)
                     local = [assignment for assignment in moves
                              if previous_exit <= assignment.start() < match.start() and assignment[2] == 'CDEMO-FROM-PROGRAM']
                     if local:
@@ -1129,7 +1162,7 @@ class Model:
         for path, lines in program_lines.items():
             source = self.sources[path]
             origin = self.ids.get(path, source.key)
-            text, unquoted, moves, vals, menu, menu_evidence, commands, inherited = assignments[path]
+            text, unquoted, moves, vals, menu, menu_evidence, commands, inherited, local, reaching = assignments[path]
             incoming = defaultdict(set)
             incoming['CDEMO-FROM-PROGRAM'].update(passed[source.scope, source.name])
             for _ in range(len(moves) + 1):
@@ -1149,7 +1182,11 @@ class Model:
                 if (name := literal_name(token)):
                     self.link(source, origin, kind, name, site, end=end, library=library)
                 elif token:
-                    closed = menu[token] or vals[token]
+                    closed = menu[token] or reaching(token, match)
+                    if match.start() in local and not menu[token]:
+                        for name_ in sorted(closed):
+                            self.link(source, origin, kind, name_, site, 'resolved', 'dynamic', end=end, library=library)
+                        return
                     clobbered = any(a[2] == token and not literal_name(a[1]) and not vals[a[1]] for a in moves)
                     for name_ in sorted(closed | incoming[token]):
                         resolved = name_ in closed and (not clobbered or token in inherited)
