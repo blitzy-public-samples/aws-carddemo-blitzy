@@ -2723,11 +2723,15 @@ def rate(model, registers, *, coverage='standalone'):
                 possible.add(pair)
     possible -= crossing
 
-    def crossing_cycles(pairs, boundary):
-        return sum(any(a in group and b in group for a, b in boundary) for group in components(pairs))
+    def crossing_components(pairs, boundary):
+        return {frozenset(group) for group in components(pairs)
+                if any(a in group and b in group for a, b in boundary)}
 
-    cycle_count = crossing_cycles(established_pairs, crossing)
-    maybe_cycles = max(0, crossing_cycles(all_pairs, crossing | possible) - cycle_count)
+    established_cycles = crossing_components(established_pairs, crossing)
+    combined_cycles = crossing_components(all_pairs, crossing | possible)
+    cycle_count = len(established_cycles)
+    # Possible edges can expand or merge established groups without increasing their count.
+    maybe_cycles = len(combined_cycles - established_cycles)
     low = max(band(len(peers), (0, 1, 3, 6)), band(len(crossing), (0, 1, 5, 15)), 4 if cycle_count else 0)
     found_edges = 'call-edges.csv' in registers
     unknown_peers = any(row['crosses_boundary'] == 'yes' and row['peer_readiness'] == 'unknown' for row in edges)
