@@ -2142,16 +2142,16 @@ class CobolFlow:
 
     def reachable(self):
         reached = set()
-        pending = [(0, ())]
+        pending = [(0, (), False)]
         visited = set()
         while pending:
-            pc, frames = pending.pop()
-            state = pc, frames
+            pc, frames, jumped = state = pending.pop()
             if state in visited:
                 continue
             visited.add(state)
-            if frames and pc == frames[-1][0]:
-                pending.append((frames[-1][1], frames[:-1]))
+            # Running off a range's end returns to its caller; a jump to the paragraph after it leaves the range open.
+            if frames and pc == frames[-1][0] and not jumped:
+                pending.append((frames[-1][1], frames[:-1], False))
                 continue
             if pc >= len(self.words):
                 continue
@@ -2162,20 +2162,22 @@ class CobolFlow:
                 start, end, resume, looping = self.performs[pc]
                 frame = end, resume
                 if start < end and frame not in frames:
-                    pending.append((start, frames + (frame,)))
+                    pending.append((start, frames + (frame,), False))
                 else:
-                    pending.append((resume, frames))
+                    pending.append((resume, frames, False))
                 if looping:
-                    pending.append((resume, frames))
+                    pending.append((resume, frames, False))
                 continue
             if pc in self.jumps:
-                pending.extend((nxt, frames) for nxt in self.jumps[pc])
+                # NEXT SENTENCE is also kept in jumps, but it only moves on within ordinary flow.
+                pending.extend((nxt, frames, self.words[pc] == 'GO') for nxt in self.jumps[pc])
                 continue
-            targets = self.resume.get(pc, set()) | set(self.handlers.get(pc, ()))
+            targets = set(self.resume.get(pc, ()))
             proceed = self.skip.get(pc, pc + 1)
             if proceed >= 0:
                 targets.add(proceed)
-            pending.extend((nxt, frames) for nxt in targets)
+            pending.extend((nxt, frames, False) for nxt in targets)
+            pending.extend((nxt, frames, True) for nxt in self.handlers.get(pc, ()))
         return reached
 
     def essential(self):
