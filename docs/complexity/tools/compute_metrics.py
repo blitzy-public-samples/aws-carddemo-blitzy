@@ -700,7 +700,7 @@ class Model:
         self.map_defs = defaultdict(list)
         self.cics_gaps = {}
         self.queue_defs = {}
-        self.archive_libraries = defaultdict(dict)
+        self.archive_libraries = defaultdict(lambda: defaultdict(list))
         self.archive_library_sites = defaultdict(list)
         self.datasets = defaultdict(set)
         self.operations = defaultdict(set)
@@ -739,14 +739,18 @@ class Model:
                     if isinstance(location, str):
                         location = re.sub(r'^\$\{[^}]+\}/', '', location).rstrip('/')
                         if safe_relative(location):
-                            self.archive_libraries[source.scope][role] = location
+                            self.archive_libraries[source.scope][role].append(location)
                             for line in self.lines[source.path]:
                                 if f'"{key}"' in line.text:
                                     self.archive_library_sites[source.scope, role].append(line.site)
                                     break
             else:
                 rules = {
-                    'bin/compile': (('program', 'migrated_app/cbl', r'^\s*mv\s+"\$filename\.class"\s+"\$PR/loadlib/"'),),
+                    'bin/compile': (
+                        ('program', 'migrated_app/cbl', r'^\s*mv\s+"\$filename\.class"\s+"\$PR/loadlib/"'),
+                        ('copybook', 'migrated_app/cpy', r'^export COBCPY=.*:\$MIGAPP_DIR/cpy:'),
+                        ('copybook', 'migrated_app/cpy-bms', r'^export COBCPY=.*:\$MIGAPP_DIR/cpy-bms:'),
+                    ),
                     'bin/deploy_app': (('job', 'migrated_app/jcl', r'^cp \$MIGAPP_DIR/jcl/\* \$PR/jcl/'),
                                        ('proc', 'migrated_app/proc', r'^cp \$MIGAPP_DIR/proc/\* \$PR/jcl/')),
                     'bin/carddemo.env': (('joblib', '', r'^export JOBLIB=\$PROJECT_ROOT/loadlib\s*$'),),
@@ -756,8 +760,10 @@ class Model:
                     for line in self.lines[source.path]:
                         if re.search(pattern, line.text):
                             if location:
-                                self.archive_libraries[source.scope][role] = location
-                            self.archive_library_sites[source.scope, role].append(line.site)
+                                self.archive_libraries[source.scope][role].append(location)
+                            sites = self.archive_library_sites[source.scope, role]
+                            if line.site not in sites:
+                                sites.append(line.site)
                             break
 
     def inventory(self):
@@ -875,10 +881,10 @@ class Model:
             labs = [option for option in local if option.path.split('!', 1)[1].startswith(proc_folder)]
             if labs:
                 return labs, False
-        folder = self.archive_libraries[source.scope].get(role)
+        folders = tuple(folder + '/' for folder in self.archive_libraries[source.scope].get(role, ()))
         scoped = [option for option in local
-                  if folder and option.path.split('!', 1)[1].startswith(folder + '/')]
-        if scoped and (library or role == 'proc' or source.role == 'CICS definition'):
+                  if folders and option.path.split('!', 1)[1].startswith(folders)]
+        if scoped and (library or role in ('copybook', 'proc') or source.role == 'CICS definition'):
             return scoped, len(scoped) > 1
         return options, len({s.scope for s in options}) > 1
 
@@ -977,6 +983,8 @@ class Model:
                     competing = len(options) > 1
                 else:
                     options, competing = self.lookup(source, 'copybook', name)
+                    if source.side == 'OUTSIDE' and name not in PLATFORM:
+                        self.peer_refs[source.path]['copybook', name] = any(s.text is not None for s in options), False
                 target = options[0] if len(options) == 1 else None
                 unit.copies[name] = 'platform' if name in PLATFORM else 'resolved' if target and target.text is not None else 'missing'
                 result.extend(lines[cursor:i])
@@ -1040,32 +1048,24 @@ class Model:
         return f'present={presence}|static={certainty}'
 
     def source_edges(self):
-        program_lines = {}
+        programs = {}
         for unit in self.units:
             if unit.kind == 'program' and unit.end is not None:
                 self.copies(unit)
-                program_lines[unit.source.path] = unit.expanded
+                programs[unit.source.path] = unit
         for source in self.universe.sources:
-            if source.role == 'program' and source.path not in program_lines and source.text is not None:
-                program_lines[source.path] = self.lines[source.path]
+            if source.role == 'program' and source.path not in programs and source.text is not None:
+                program = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
+                self.copies(program)
+                programs[source.path] = program
 
         assignments = {}
-        for path, lines in program_lines.items():
-            text = logical(lines)
+        for path, program in programs.items():
+            text = logical(program.expanded)
             unquoted = strip_quoted(text)
-            source = self.sources[path]
-            books = set(self.by_id[self.ids[path]].support) if path in self.ids else set()
-            if source.side == 'OUTSIDE':
-                for match in COPY.finditer(text):
-                    name = match[1].strip("'\"")
-                    if unquoted.startswith('COPY', match.start()) and name not in PLATFORM:
-                        choices, competing = self.lookup(source, 'copybook', name)
-                        self.peer_refs[path]['copybook', name] = any(option.text is not None for option in choices), False
-                        if not competing:
-                            books.update(option.path for option in choices if option.text is not None)
             menu = defaultdict(set)
             menu_evidence = defaultdict(set)
-            for copied in sorted(books):
+            for copied in sorted(program.support):
                 for line in self.lines[copied]:
                     group = re.fullmatch(rf'\s*\d{{2}}\s+({NAME})\s+PIC\s+X\(0?8\)\s*\.', line.text.upper())
                     if not group or 'PGMNAME' not in group[1]:
@@ -1159,7 +1159,8 @@ class Model:
                     previous_exit = match.end()
 
         submitted = defaultdict(list)
-        for path, lines in program_lines.items():
+        for path, program in programs.items():
+            lines = program.expanded
             source = self.sources[path]
             origin = self.ids.get(path, source.key)
             text, unquoted, moves, vals, menu, menu_evidence, commands, inherited, local, reaching = assignments[path]
@@ -1179,22 +1180,28 @@ class Model:
             def bind(kind, token, match):
                 site, end = locator(match.start()), locator(match.end() - 1)
                 library = 'cics' if kind == 'xctl' else ''
+                copy_libraries = self.archive_library_sites[source.scope, 'copybook']
+                same_archive = source.scope + '!'
+                related = tuple(copy_libraries) if site.included_from and site.path.startswith(same_archive) else ()
                 if (name := literal_name(token)):
-                    self.link(source, origin, kind, name, site, end=end, library=library)
+                    self.link(source, origin, kind, name, site, end=end, library=library, related=related)
                 elif token:
                     closed = menu[token] or reaching(token, match)
                     if match.start() in local and not menu[token]:
                         for name_ in sorted(closed):
-                            self.link(source, origin, kind, name_, site, 'resolved', 'dynamic', end=end, library=library)
+                            self.link(source, origin, kind, name_, site, 'resolved', 'dynamic', end=end,
+                                      library=library, related=related)
                         return
                     clobbered = any(a[2] == token and not literal_name(a[1]) and not vals[a[1]] for a in moves)
                     for name_ in sorted(closed | incoming[token]):
                         resolved = name_ in closed and (not clobbered or token in inherited)
+                        values = menu_evidence[token, name_]
+                        menu_libraries = copy_libraries if any(value.startswith(same_archive) for value in values) else ()
                         self.link(source, origin, kind, name_, site,
                                   'resolved' if resolved else 'candidate', 'dynamic', end=end, library=library,
-                                  related=menu_evidence[token, name_])
+                                  related=(*related, *values, *menu_libraries))
                     if not closed or clobbered or token in inherited:
-                        self.link(source, origin, kind, '', site, 'candidate', 'dynamic', end=end)
+                        self.link(source, origin, kind, '', site, 'candidate', 'dynamic', end=end, related=related)
 
             def return_to(token, site, end):
                 known = literal_name(token)
@@ -2517,7 +2524,8 @@ def representation(model, hits):
                filler_fields=field_names.count('FILLER'), fields=len(field_names),
                filler_share=display_pct(pct(field_names.count('FILLER'), len(field_names))),
                indexed_keys=','.join(sorted(set(re.findall(rf'\b(?:ALTERNATE\s+)?RECORD\s+KEY\s+IS\s+({NAME})', layout)))) or 'none',
-               alternate_indexes=sum(len(re.findall(r'\bDEFINE\s+ALTERNATEINDEX\b', text)) for text in jcl))
+               alternate_indexes=len({name for text in jcl for name in
+                                      re.findall(r'\bDEFINE\s+ALTERNATEINDEX\s*\(\s*NAME\s*\(\s*([^\s)]+)', text)}))
     return max(3 if len(stores) == 1 else 4 if stores else 0, band(len(flags), (0, 1, 2, 4))), raw
 
 
@@ -2640,7 +2648,8 @@ def rate(model, registers, *, coverage='standalone'):
     result(3, low, 4 if inside_unreadable else low, raw, 'Some INSIDE source could not be read',
            f'INSIDE fixed-format declarations, EBCDIC paths and SORT operands; regexes {QUERIES["vsam"]} / {QUERIES["relational_sql"]} / {QUERIES["ims"]}')
 
-    online = [u for u in active_rows('documented') if u['component'].startswith('ONLINE-') and u['unit_type'] == 'program']
+    # Online means run by a transaction. A component also holds the batch programs of a job it submits.
+    online = [u for u in active_rows('confirmed') if u['unit_type'] == 'program']
     doc = active_rows('documented')
     online_code = [logical(model.lines.get(s.path, [])) for s in model.universe.inside() if s.role == 'program']
     stateful = any(re.search(r'\bEXEC\s+CICS\s+RETURN\b(?:(?!END-EXEC).)*\bCOMMAREA\s*\(', text, re.S) for text in online_code)
@@ -2657,7 +2666,7 @@ def rate(model, registers, *, coverage='standalone'):
                stateful=yes(stateful), multi_path=yes(multiple_paths), confirmed_online_handlers=tx_roots)
     result(4, low, 4 if inside_unreadable or not (tx_roots or batch) else low, raw,
            'Execution paths could not be established from all source',
-           'Enabled INSIDE CICS transaction entries, EXEC CICS RETURN with COMMAREA, XCTL targets, and JCL JOB members')
+           'Enabled INSIDE CICS transaction entries and the programs they call, EXEC CICS RETURN with COMMAREA, XCTL targets, and JCL JOB members')
 
     confirmed_layers = [key for key in ('generator_4gl', 'cics_commands', 'bms_maps', 'ims') if hits[key]['source']]
     vendor = bool(hits['vendor_routines']['source'] and not any(hits['definition_lookup_cee'].values()))
