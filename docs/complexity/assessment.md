@@ -1,0 +1,1269 @@
+# CardDemo complexity assessment
+
+[1. Summary](#1-summary) · [2. Languages and adapters](#2-languages-and-adapters) · [3. Control flow](#3-control-flow) · [4. Dimension ratings](#4-dimension-ratings) · [5. Complexity concentration](#5-complexity-concentration) · [6. Complexity profile](#6-complexity-profile) · [7. Internal structure](#7-internal-structure) · [8. Workflow analysis](#8-workflow-analysis) · [9. Integrations](#9-integrations) · [10. Dead code](#10-dead-code) · [11. Coupling to OUTSIDE](#11-coupling-to-outside) · [12. Size basis](#12-size-basis) · [13. Representation](#13-representation) · [14. Readiness](#14-readiness) · [15. Gaps and validation backlog](#15-gaps-and-validation-backlog) · [16. Ambiguities](#16-ambiguities)
+
+[Units](units.csv) · [Paragraphs](paragraphs.csv) · [Call edges](call-edges.csv) · [Dead code](dead-code.csv) · [Integrations](integrations.csv) · [Workflows](workflows.csv) · [Gaps](gaps.csv) · [Backlog](backlog.csv) · [Dimensions](dimensions.csv) · [Score](score.csv) · [Offline visual report](report.html)
+
+## 1. Summary
+
+CardDemo's source shows a stateful online application tied to batch processing and shared record files, but leaves the scheduled workload and parts of the application boundary unresolved.
+
+**Model v2.2:** **42.50–93.75 / 100** · width **51.25** · **PROVISIONAL** · evidence assessed **30.0%**. Readiness: **0.0% · Low** (FINAL). Source: [score.csv](score.csv) and [dimension evidence](dimensions.csv). The score estimates modernization complexity, not business priority; readiness measures visibility of the information needed to schedule the work.
+
+No baseline supplied; the score is absolute and not comparable to other applications.
+
+Five facts explain the score and its width:
+
+1. **Branching already sets a high floor (D2, [GAP-0162](gaps.csv)).** Source establishes enough decisions in confirmed-root programs to put the control-flow floor in band 3; the script does not prove compiler-level control flow [app/cbl/COACTUPC.cbl:862-864], [app/cbl/COACTUPC.cbl:979-981].
+2. **Record representation reaches the top band (D3).** Virtual Storage Access Method (VSAM) indexed files and five representation flags are visible, including overlapping layouts and offsets into records [app/jcl/ACCTFILE.jcl:36-49], [app/jcl/TRANREPT.jcl:41-42].
+3. **Online work carries state across screens (D4).** Customer Information Control System (CICS) programs return to a transaction with a communication area and can take different paths from a menu [app/cbl/COMEN01C.cbl:107-110], [app/cbl/COMEN01C.cbl:153].
+4. **Manual ordering is visible, scheduled workload is not (D6).** The run lists and queue write do not establish a scheduler or processing calendar (GAP-0160, GAP-0161) [README.md:86-98], [README.md:167-183], [app/cbl/CORPT00C.cbl:515-535].
+5. **Matching dataset names establish high coupling; missing source keeps other boundaries open (D7–D10).** The registers identify 73 shared literal dataset names; the enabled `CDV1` definition names a missing program `COCRDSEC` (GAP-0115), which could contain further calls, endpoints, or database references [app/jcl/POSTTRAN.jcl:30-31], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/POSTTRAN.jcl:30-31], [app/csd/CARDDEMO.CSD:388-390].
+
+## 2. Languages and adapters
+
+The evidence confirms the languages and formats that make up the application, but it does not establish the deployed compiler, operating system release, or scheduler.
+
+The script measures Common Business-Oriented Language (COBOL), Job Control Language (JCL), Basic Mapping Support (BMS) for the 3270 screen layouts, and CICS System Definition (CSD) resources. Control statements include those for Access Method Services (`IDCAMS`), `SORT` and the CICS definition utility `DFHCSDUP`. [Unit lines](units.csv), [support counts (D1)](dimensions.csv) and [dead-line basis](dead-code.csv) reconcile the rows below. The command is [`compute_metrics.py metrics --pass 2 --evidence "$E" --write units.csv,paragraphs.csv,call-edges.csv`](tools/compute_metrics.py) for units; the score mode records distinct supporting members, and the dead-code ledger supplies net lines. Active and dead columns are separate measures, not complements; unreachable text can be inside an active unit.
+
+| Language | Active own lines | Active support lines | Active total | Dead net lines | Adapter | Rule |
+| --- | --- | --- | --- | --- | --- | --- |
+| BMS | 0 | 4113 | 4113 | 0 | script | Count map members and nonblank, non-comment macro lines |
+| CICS definitions | 0 | 505 | 505 | 0 | script | Read DEFINE statements; omit comments |
+| COBOL | 13885 | 7492 | 21377 | 1283 | script | Fixed-format columns 8–72; count before COPY expansion |
+| Control statements | 0 | 1 | 1 | 0 | script | Read control decks; instream content remains with its job |
+| JCL | 842 | 0 | 842 | 278 | script | Nonblank, no //* or control comments; expand jobs for step counts only |
+
+The standard-library adapters here were run with Python **3.13.18**, and retain source locations. The COBOL adapter reads program and procedure-copy text, but no parser with a complete compiler control-flow graph was established for the CICS and `COPY` syntax in this run. The technology counts below come from [D5](dimensions.csv), using case-insensitive Python regular expressions on comment-filtered logical source (statement continuations count together). **Base** is `app/{bms,cbl,cpy,cpy-bms,csd,ctl,jcl,proc}`; **Catalogue** is `app/catlg/LISTCAT.txt`; **OUTSIDE** is readable text in the rest of the evidence set, including archive members. Binary records and compiled modules are not searchable as source. Examples locate matches rather than proving deployment; numeric zero means no match to that expression in that scope. The CEE definition lookup uses the named `PROGRAM-ID` prefix; the scoped missing-program lookups are in [gaps.csv](gaps.csv).
+
+| Technology | Python re.I query | Base | Catalogue | OUTSIDE | Example evidence | Reading |
+| --- | --- | --- | --- | --- | --- | --- |
+| Relational SQL | `EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN)` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit in the searched base or OUTSIDE text; an opaque variant library is not base SQL. |
+| Information Management System (IMS) | `EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit. The diagram page named IMS is a lead, not a program or database definition [diagrams/CARDDEMO-DataModel.drawio:1]. |
+| IBM MQ messaging | `\bMQ(PUT1?\|GET\|OPEN\|CONN\|CLOSE)\b\|\bCMQ[A-Z]*V\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit in these scopes. |
+| CICS commands | `EXEC\s+CICS` | 170 | 0 | 170 | [app/cbl/COACTUPC.cbl:862], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COACTUPC.cl2:862] | The transaction monitor is in use in source. A library name alone only suggests its release [app/jcl/CBADMCDJ.jcl:29]. |
+| CICS LINK or START | `EXEC\s+CICS\s+(LINK\|START)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | Not found. Source uses XCTL and RETURN for the transfers described here. |
+| CICS HANDLE CONDITION | `EXEC\s+CICS\s+HANDLE\s+CONDITION` | 0 | 0 | 0 | No hit (query and scopes at left) | Not found. HANDLE ABEND is distinct [app/cbl/COACTUPC.cbl:862-864]. |
+| BMS maps | `DFHMSD\|DFHMDI` | 51 | 0 | 51 | [app/bms/COACTUP.bms:20], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/bms/COACTUP.bms:20] | The screen-map layer is present. |
+| 3270 terminal | `DFHPF\d+\|DFHENTER\|DFHMDF` | 977 | 0 | 975 | [app/bms/COACTUP.bms:29], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/bms/COACTUP.bms:29] | Map fields, layout and terminal attention keys support the 3270 interface [app/bms/COSGN00.bms:26-28], [app/cbl/COSGN00C.cbl:85-88]. |
+| VSAM | `DEFINE\s+CLUSTER\|ORGANIZATION\s+IS\s+INDEXED` | 37 | 0 | 60 | [app/cbl/CBACT01C.cbl:30], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/ACCTFILE.jcl:36] | Indexed datasets and their definitions establish the store. |
+| Sequential files | `ORGANIZATION\s+IS\s+SEQUENTIAL` | 7 | 0 | 7 | [app/cbl/CBACT04C.cbl:54], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/CBACT04C.cbl:54] | Sequential organization is declared. |
+| Generation data groups (GDGs) | `GENERATIONDATAGROUP` | 8 | 0 | 22 | [app/jcl/DALYREJS.jcl:24], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DALYREJS.jcl:24] | Definitions establish schemes for retaining successive dataset versions. |
+| Vendor routines | `CALL\s+["\']CEE[A-Z0-9]+` | 10 | 0 | 10 | [app/cbl/CBACT01C.cbl:173], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/CBACT01C.cbl:173] | Calls to CEEDAYS and CEE3ABD are present; attribution to Language Environment is inferred from their names. |
+| CEE program definitions | `PROGRAM-ID\.?\s*["\']?CEE` | 0 | 0 | 0 | No hit (query and scopes at left) | No matching source definitions in any scope. |
+| Internal reader / Job Entry Subsystem (JES) | `INTRDR\|INREADER` | 5 | 0 | 18 | [app/cbl/CORPT00C.cbl:238], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG2.JCL:11] | Source defines a queue against an internal-reader DD; deployed JES binding and actual execution are not shown. |
+| Enterprise COBOL compiler | `IGYCRCTL\|SIGYCOMP` | 0 | 0 | 4 | [samples/proc/BUILDBAT.prc:24] | COBOL is confirmed by source. Only OUTSIDE compile procs name a compiler; the base product and level are not established. |
+| z/OS | `\bz/?OS\b\|DFSMS\|SMSDATA` | 0 | 164 | 0 | [app/catlg/LISTCAT.txt:13] | Catalogue storage-management attributes are indicators, not proof of the operating system or release. |
+| Web and sockets | `\b(WEB\|INVOKE\|WEBSERVICE\|SOCKET\|EZASOKET\|URIMAP\|PIPELINE)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit in these scopes. |
+| File transfer | `\b(FTP\|SFTP\|NDM\|DMBATCH\|CONNECT:DIRECT)\b` | 0 | 0 | 2 | [README.md:294] | Documentation leads only outside the base; no base protocol command found. |
+| Resource Access Control Facility (RACF) | `\bRACF\b\|RACROUTE\|VERIFY\s+(PASSWORD\|USERID)` | 0 | 42 | 1 | [app/catlg/LISTCAT.txt:43], [README.md:37] | The catalogue attributes are negative; the README lists RACF, but no deployed security manager is established. |
+| Scheduler product | `\b(CONTROL-?M\|CTM[A-Z]*\|CA-?7\|OPC\|TWS\|ZEKE\|AUTOSYS\|JOBTRAC\|SCHEDULE\|CALENDAR)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit; external schedule/calendar remain unknown (GAP-0160, GAP-0161). |
+| Generator or fourth-generation language (4GL) | `\b(NATURAL\|ADABAS\|IDMS\|TELON\|EASYTRIEVE\|EZTPA00\|FOCUS\|IKJEFT01\|IRXJCL)\b` | 0 | 0 | 2 | [CONTRIBUTING.md:33] | OUTSIDE text matches do not establish a product. None found in the base. |
+| Code page / coded character set identifier (CCSID) | `\b(CCSID\|CODEPAGE\|CODE\s+PAGE)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | Not specified. EBCDIC is an encoding family, not a specific code page. |
+
+## 3. Control flow
+
+A large share of active source sits in programs with many branching paths, even under a conservative reading of those paths.
+
+[Units](units.csv), [paragraphs](paragraphs.csv) and [D2](dimensions.csv): **10** median, **106** nearest-rank p90 and **662** maximum over 45 documented-active units. Units above 10 hold **93.5%** of their lines (13,771/14,727); above 20, **89.7%** (13,206/14,727). V(G) is cyclomatic complexity, the base path plus counted decisions; ev(G) is essential complexity, the flow left after structured regions are reduced. Active line denominators include batch and online languages, and generated job text counts in its host. The [metric script](tools/compute_metrics.py) counts fixed-format nonblank, non-comment physical lines and expands procedure copybooks for flow only. For COBOL it counts decisions such as `IF`, non-default `WHEN`, looping `PERFORM` and computed jump targets; for JCL it counts `IF` and `COND`. Reachability tracks paragraph fall-through, called ranges and exits; the keyword graph does not certify every branch, so the COBOL results are **INFERRED**. A jump to the end of its own performed range can inflate ev(G).
+
+The following estimates use each scenario's active lines as denominator ([D2](dimensions.csv)); they are not score bounds.
+
+| Activation scenario | A: ev(G) > 1 | B: V(G) > 10 |
+| --- | --- | --- |
+| Confirmed roots only | 62.4% | 99.0% |
+| Documented | 57.7% | 93.5% |
+| Every runnable job | 54.6% | 92.1% |
+
+The D2 rating floor uses **separate** inputs: A is 0 as a mathematical floor (not measured absence), and B is at least 69.6% from 11109 confirmed-root lines in units with `vg_floor > 10` over all 15953 unit lines. Their mean is at least 34.8%, band 3. `vg_floor` omits unreachable paragraphs and unproved decisions. No adequate compiler graph closes the high (GAP-0162).
+
+## 4. Dimension ratings
+
+Volume, data representation, execution and dataset sharing close their score bands, while the remaining dimensions contribute uncertainty rather than a single-point estimate.
+
+[Dimensions](dimensions.csv) holds the raw measures, complete evidence and GAP IDs; [gaps](gaps.csv) explains each limiting item. Rating endpoints are inclusive. A numeric band 0 is not a claim that a feature is absent. The two score bounds are the sums of weight times the corresponding rating divided by four. Evidence assessed is the weight of exact dimensions out of the full model.
+
+| D | Dimension | Weight | Rating | Raw metrics | Method / label | Evidence | Why open |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Active volume | 5 | [1,1] | inside_files=148; outside_files=19; unattributed_files=0; unreadable_inside=0; all_unit_lines=15953; documented_with_support_lines=26838; documented_unit_band=1; documented_with_support_band=2; confirmed_units=18; confirmed_lines=11223; documented_units=45; documented_lines=14727; every_job_units=59; every_job_lines=15538 | script / INFERRED | Summed units.csv active_lines by activation closure;  distinct supporting members counted once via fixed-format readers | Exact band |
+| 2 | Control flow | 10 | [3,4] | a_floor=0; b_floor=69.6; b_floor_numerator=11109; b_floor_denominator=15953; confirmed_a=62.4; confirmed_b=99.0; documented_a=57.7; documented_b=93.5; every_job_a=54.6; every_job_b=92.1 | script / INFERRED | units.csv vg, vg_floor, evg and active_lines;  confirmed-root fixed point with all INSIDE unit lines as upper denominator | No adequate compiler control-flow graph; essential complexity is an estimate; GAP-0162 |
+| 3 | Data | 10 | [4,4] | stores=vsam; store_count=1; flags=packed_binary,redefines,undefined_or_mixed_code_page,unkeyed_tables,byte_offsets; flag_count=5; tables=0; packed_fields=545; redefines=554; occurs=29; unkeyed_tables=29; filler_fields=1605; fields=7331; filler_share=21.9; indexed_keys=FD-ACCT-ID,FD-CARD-NUM,FD-CUST-ID,FD-DISCGRP-KEY,FD-TRAN-CAT-KEY,FD-TRAN-TYPE,FD-TRANS-ID,FD-TRNXS-ID,FD-XREF-ACCT-ID,FD-XREF-CARD-NUM; alternate_indexes=3 | script / INFERRED | INSIDE fixed-format declarations, EBCDIC paths and SORT operands;  regexes DEFINE\s+CLUSTER\|ORGANIZATION\s+IS\s+INDEXED / EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b | Exact band |
+| 4 | Execution model | 5 | [4,4] | online_units=18; batch_units=27; online_lines=11223; batch_lines=3504; online_unit_share=40.0; online_line_share=76.2; batch_unit_share=60.0; batch_line_share=23.8; stateful=yes; multi_path=yes; confirmed_online_handlers=17 | script / INFERRED | Enabled INSIDE CICS transaction entries and the programs they call, EXEC CICS RETURN with COMMAREA, XCTL targets, and JCL JOB members | Exact band |
+| 5 | Proprietary and platform layers | 10 | [2,3] | CICS commands, BMS maps; vendor layer uncertain. All scoped query counts and expressions are in part 2. | script / INFERRED | Actual scoped queries and hits in part 2 | Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage; GAP-0163 |
+| 6 | Scheduled workflows | 10 | [0,4] | scheduled_units=unknown; scheduled_steps=unknown; scheduled_gates=unknown; scheduled_conditional_steps=unknown; scheduled_unknown_wait_or_day_rows=unknown; documented_batch_units=23; documented_batch_steps=104; documented_batch_gates=5; documented_batch_conditional_steps=5; documented_batch_unknown_wait_or_day_rows=104; submitted_batch_units=4; submitted_batch_steps=3; submitted_batch_gates=0; submitted_batch_conditional_steps=0; submitted_batch_unknown_wait_or_day_rows=3; single_job_units=16; single_job_steps=15; single_job_gates=0; single_job_conditional_steps=0; single_job_unknown_wait_or_day_rows=15 | script / REQUIRES-SME | workflows.csv grouped by wf_kind and job occurrence;  scheduler query \b(CONTROL-?M\|CTM[A-Z]*\|CA-?7\|OPC\|TWS\|ZEKE\|AUTOSYS\|JOBTRAC\|SCHEDULE\|CALENDAR)\b over evidence | Confirmed schedule, calendar or workflow gating is not fully established; GAP-0005, GAP-0010, GAP-0012, GAP-0017, GAP-0019, GAP-0021, GAP-0023, GAP-0025–GAP-0026, GAP-0030, GAP-0160–GAP-0161 |
+| 7 | External endpoints | 10 | [0,4] | confirmed_endpoints=1; candidate_endpoints=1 | script / REQUIRES-SME | integrations.csv distinct endpoint where allowed endpoint type and d7_scope=confirmed;  gaps.csv D7 limits | A missing integration input, source, or dataset producer/consumer can hide further endpoints; GAP-0007–GAP-0008, GAP-0011, GAP-0115–GAP-0120, GAP-0167, GAP-0170–GAP-0190 |
+| 8 | Outside calls | 15 | [1,4] | neighbours=1; established_crossings=1; possible_crossings=96; crossing_cycles=0; possible_crossing_cycles=0; opaque_outside_evidence=yes; estate_coverage=standalone | script / INFERRED | call-edges.csv distinct directed crossing pairs;  literal/resolved sites establish the edge;  strongly connected components span the boundary | Missing or ambiguous peer source, a possible crossing, or incomplete estate coverage can change the band; GAP-0035–GAP-0042, GAP-0045–GAP-0046, GAP-0048–GAP-0050, GAP-0052–GAP-0055, GAP-0057–GAP-0061, GAP-0065–GAP-0071, GAP-0073–GAP-0074, GAP-0076–GAP-0077, GAP-0079–GAP-0081, GAP-0083–GAP-0086, GAP-0089–GAP-0092, GAP-0094–GAP-0095, GAP-0097, GAP-0099, GAP-0101, GAP-0103, GAP-0105, GAP-0107, GAP-0109, GAP-0111, GAP-0115–GAP-0132, GAP-0134, GAP-0136, GAP-0138–GAP-0139, GAP-0141, GAP-0143, GAP-0145–GAP-0159, GAP-0170–GAP-0174 |
+| 9 | Shared database objects | 15 | [0,4] | shared_database_objects=0; relational_sql_source_hits=0; ims_source_hits=0 | script / REQUIRES-SME | INSIDE regexes EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b;  integrations.csv shared-database-object;  gaps.csv D9 limits | Missing source or unresolved database objects can change the band; GAP-0115–GAP-0120, GAP-0170–GAP-0174 |
+| 10 | Shared datasets | 10 | [4,4] | shared_dataset_names=73; unit_dataset_names=73; definition_only_names=142; dataset_names=215; fragile_handoff=no | script / INFERRED | integrations.csv shared-dataset;  units.csv dsn_refs;  catalogue entry and CICS DSNAME scans over INSIDE evidence | Exact band |
+
+## 5. Complexity concentration
+
+The bulk of measured active control flow sits in a few components rather than being distributed in proportion to the number of jobs and programs.
+
+The largest shares of active V(G) are ONLINE-ACCOUNT (36.7%), ONLINE-CARD (22.9%), ONLINE-TRANSACTION (12.2%). In this unscored table, units, own lines and flow use the documented active set from [units.csv](units.csv); each integration or shared object is counted once per component that owns a recorded use, including inactive units ([integrations.csv](integrations.csv)). An object can therefore appear in more than one component.
+
+| Component | All units | Active units | Active lines | Share of active V(G) | Active units with ev(G) > 1 | Endpoints | Shared datasets | Shared tables/segments |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| BATCH-DAILY | 20 | 20 | 2741 | 9.3% | 10.0% | 1 | 58 | 0 |
+| BATCH-SETUP | 3 | 3 | 158 | 0.1% | 0.0% | 1 | 18 | 0 |
+| BATCH-UNLISTED | 15 | 0 | 0 | 0.0% | N/A | 0 | 20 | 0 |
+| ONLINE-ACCOUNT | 2 | 2 | 4071 | 36.7% | 100.0% | 0 | 3 | 0 |
+| ONLINE-CARD | 3 | 3 | 2929 | 22.9% | 100.0% | 0 | 2 | 0 |
+| ONLINE-NAV | 3 | 3 | 534 | 3.3% | 0.0% | 0 | 1 | 0 |
+| ONLINE-REPORT | 4 | 4 | 1093 | 5.3% | 25.0% | 1 | 8 | 0 |
+| ONLINE-TRANSACTION | 4 | 4 | 1794 | 12.2% | 0.0% | 0 | 4 | 0 |
+| ONLINE-USER | 4 | 4 | 1283 | 9.5% | 0.0% | 0 | 1 | 0 |
+| SHARED | 2 | 2 | 124 | 0.5% | 0.0% | 0 | 0 | 0 |
+
+## 6. Complexity profile
+
+The ranking separates units with many paths, deep or cognitively demanding branches, and unusually dense decision logic from the rest of the application.
+
+The fixed V(G) tiers are Low 1–10, Medium 11–20, High 21–50 and Very high above 50. [units.csv](units.csv) supplies the tier counts and documented-active line shares.
+
+| Tier | Units | Active units | Active lines | Share of active lines |
+| --- | --- | --- | --- | --- |
+| Low | 33 | 23 | 956 | 6.5% |
+| Medium | 7 | 3 | 565 | 3.8% |
+| High | 10 | 9 | 3415 | 23.2% |
+| Very high | 10 | 10 | 9791 | 66.5% |
+
+**Top ten by V(G)** ([units.csv](units.csv)).
+
+| Rank | Unit | Value | V(G) | Own lines |
+| --- | --- | --- | --- | --- |
+| 1 | COACTUPC (UNIT-0011) | 662 | 662 | 3368 |
+| 2 | COCRDUPC (UNIT-0017) | 209 | 209 | 1194 |
+| 3 | COCRDLIC (UNIT-0015) | 162 | 162 | 1093 |
+| 4 | COUSR00C (UNIT-0025) | 107 | 107 | 531 |
+| 5 | COTRN00C (UNIT-0022) | 106 | 106 | 529 |
+| 6 | COCRDSLC (UNIT-0016) | 92 | 92 | 642 |
+| 7 | COTRN02C (UNIT-0024) | 82 | 82 | 614 |
+| 8 | COACTVWC (UNIT-0012) | 79 | 79 | 703 |
+| 9 | CORPT00C (UNIT-0019) | 57 | 57 | 498 |
+| 10 | CBTRN02C (UNIT-0009) | 56 | 56 | 619 |
+
+**Top ten by cognitive complexity** ([units.csv](units.csv)). This metric counts branching, nesting, changes in logical operators and non-structured transfers. The mapping of `EVALUATE` and looping `PERFORM` is local to this assessment (part 16).
+
+| Rank | Unit | Value | V(G) | Own lines |
+| --- | --- | --- | --- | --- |
+| 1 | COACTUPC (UNIT-0011) | 740 | 662 | 3368 |
+| 2 | COCRDUPC (UNIT-0017) | 196 | 209 | 1194 |
+| 3 | COCRDLIC (UNIT-0015) | 182 | 162 | 1093 |
+| 4 | COTRN00C (UNIT-0022) | 105 | 106 | 529 |
+| 5 | COUSR00C (UNIT-0025) | 104 | 107 | 531 |
+| 6 | CBTRN02C (UNIT-0009) | 104 | 56 | 619 |
+| 7 | CBACT04C (UNIT-0004) | 99 | 50 | 552 |
+| 8 | CBTRN03C (UNIT-0010) | 89 | 49 | 545 |
+| 9 | COCRDSLC (UNIT-0016) | 85 | 92 | 642 |
+| 10 | CBTRN01C (UNIT-0008) | 73 | 38 | 415 |
+
+**Top ten by density** ([units.csv](units.csv)): V(G) per 100 own lines. The generated job's density is not applicable; its lines are counted in its host.
+
+| Rank | Unit | Value | V(G) | Own lines |
+| --- | --- | --- | --- | --- |
+| 1 | COUSR00C (UNIT-0025) | 20.1507 | 107 | 531 |
+| 2 | COTRN00C (UNIT-0022) | 20.0378 | 106 | 529 |
+| 3 | COACTUPC (UNIT-0011) | 19.6556 | 662 | 3368 |
+| 4 | COCRDUPC (UNIT-0017) | 17.5042 | 209 | 1194 |
+| 5 | COMEN01C (UNIT-0018) | 15.4255 | 29 | 188 |
+| 6 | COCRDLIC (UNIT-0015) | 14.8216 | 162 | 1093 |
+| 7 | COADM01C (UNIT-0013) | 14.3678 | 25 | 174 |
+| 8 | COCRDSLC (UNIT-0016) | 14.3302 | 92 | 642 |
+| 9 | COTRN02C (UNIT-0024) | 13.3550 | 82 | 614 |
+| 10 | COUSR02C (UNIT-0027) | 12.5413 | 38 | 303 |
+
+Each list breaks ties by V(G), then own lines, then UNIT ID ascending; no missing value is ranked. **Flagged units** have nesting above 4 or cognitive complexity above 15 ([units.csv](units.csv)).
+
+| Unit ID | Unit | Max nesting | Cognitive | Nesting > 4 | Cognitive > 15 |
+| --- | --- | --- | --- | --- | --- |
+| UNIT-0001 | CBACT01C | 3 | 23 | no | yes |
+| UNIT-0002 | CBACT02C | 3 | 23 | no | yes |
+| UNIT-0003 | CBACT03C | 3 | 23 | no | yes |
+| UNIT-0004 | CBACT04C | 5 | 99 | yes | yes |
+| UNIT-0005 | CBCUS01C | 3 | 23 | no | yes |
+| UNIT-0006 | CBSTM03A | 3 | 72 | no | yes |
+| UNIT-0007 | CBSTM03B | 1 | 26 | no | yes |
+| UNIT-0008 | CBTRN01C | 4 | 73 | no | yes |
+| UNIT-0009 | CBTRN02C | 4 | 104 | no | yes |
+| UNIT-0010 | CBTRN03C | 5 | 89 | yes | yes |
+| UNIT-0011 | COACTUPC | 3 | 740 | no | yes |
+| UNIT-0012 | COACTVWC | 2 | 71 | no | yes |
+| UNIT-0013 | COADM01C | 3 | 20 | no | yes |
+| UNIT-0014 | COBIL00C | 4 | 39 | no | yes |
+| UNIT-0015 | COCRDLIC | 5 | 182 | yes | yes |
+| UNIT-0016 | COCRDSLC | 2 | 85 | no | yes |
+| UNIT-0017 | COCRDUPC | 3 | 196 | no | yes |
+| UNIT-0018 | COMEN01C | 3 | 22 | no | yes |
+| UNIT-0019 | CORPT00C | 3 | 67 | no | yes |
+| UNIT-0021 | COSGN00C | 3 | 16 | no | yes |
+| UNIT-0022 | COTRN00C | 4 | 105 | no | yes |
+| UNIT-0023 | COTRN01C | 4 | 25 | no | yes |
+| UNIT-0024 | COTRN02C | 4 | 57 | no | yes |
+| UNIT-0025 | COUSR00C | 4 | 104 | no | yes |
+| UNIT-0026 | COUSR01C | 3 | 18 | no | yes |
+| UNIT-0027 | COUSR02C | 4 | 44 | no | yes |
+| UNIT-0028 | COUSR03C | 4 | 29 | no | yes |
+
+**Flagged paragraphs** are above V(G) 10 or 100 lines, drawn from [paragraphs.csv](paragraphs.csv) for units above V(G) 10. Included code carries both its source and the calling site.
+
+| Unit ID | Paragraph | V(G) | Nesting | Lines | Source | Included from |
+| --- | --- | --- | --- | --- | --- | --- |
+| UNIT-0006 | 5200-WRITE-HTML-NMADBS | 1 | 0 | 109 | [app/cbl/CBSTM03A.CBL:558-669] | — |
+| UNIT-0011 | 0000-MAIN | 23 | 2 | 95 | [app/cbl/COACTUPC.cbl:859-1005] | — |
+| UNIT-0011 | 1100-RECEIVE-MAP | 93 | 2 | 302 | [app/cbl/COACTUPC.cbl:1039-1425] | — |
+| UNIT-0011 | 1200-EDIT-MAP-INPUTS | 12 | 2 | 201 | [app/cbl/COACTUPC.cbl:1429-1676] | — |
+| UNIT-0011 | 1205-COMPARE-OLD-NEW | 34 | 1 | 91 | [app/cbl/COACTUPC.cbl:1681-1775] | — |
+| UNIT-0011 | 2000-DECIDE-ACTION | 18 | 3 | 55 | [app/cbl/COACTUPC.cbl:2562-2642] | — |
+| UNIT-0011 | 3300-SETUP-SCREEN-ATTRS | 248 | 2 | 548 | [app/cbl/COACTUPC.cbl:2986-3436] | [app/cbl/COACTUPC.cbl:3208-3211], [app/cbl/COACTUPC.cbl:3214-3217], [app/cbl/COACTUPC.cbl:3220-3223], [app/cbl/COACTUPC.cbl:3226-3229], [app/cbl/COACTUPC.cbl:3232-3235], [app/cbl/COACTUPC.cbl:3238-3241], [app/cbl/COACTUPC.cbl:3244-3247], [app/cbl/COACTUPC.cbl:3250-3253], [app/cbl/COACTUPC.cbl:3256-3259], [app/cbl/COACTUPC.cbl:3262-3265], [app/cbl/COACTUPC.cbl:3268-3271], [app/cbl/COACTUPC.cbl:3274-3277], [app/cbl/COACTUPC.cbl:3280-3283], [app/cbl/COACTUPC.cbl:3286-3289], [app/cbl/COACTUPC.cbl:3292-3295], [app/cbl/COACTUPC.cbl:3298-3301], [app/cbl/COACTUPC.cbl:3304-3307], [app/cbl/COACTUPC.cbl:3310-3313], [app/cbl/COACTUPC.cbl:3316-3319], [app/cbl/COACTUPC.cbl:3322-3325], [app/cbl/COACTUPC.cbl:3328-3331], [app/cbl/COACTUPC.cbl:3334-3337], [app/cbl/COACTUPC.cbl:3340-3343], [app/cbl/COACTUPC.cbl:3346-3349], [app/cbl/COACTUPC.cbl:3352-3355], [app/cbl/COACTUPC.cbl:3358-3361], [app/cbl/COACTUPC.cbl:3364-3367], [app/cbl/COACTUPC.cbl:3370-3373], [app/cbl/COACTUPC.cbl:3376-3379], [app/cbl/COACTUPC.cbl:3382-3385], [app/cbl/COACTUPC.cbl:3388-3391], [app/cbl/COACTUPC.cbl:3394-3397], [app/cbl/COACTUPC.cbl:3400-3403], [app/cbl/COACTUPC.cbl:3405-3408], [app/cbl/COACTUPC.cbl:3411-3414], [app/cbl/COACTUPC.cbl:3417-3420], [app/cbl/COACTUPC.cbl:3422-3425], [app/cbl/COACTUPC.cbl:3427-3430], [app/cbl/COACTUPC.cbl:3432-3435] |
+| UNIT-0011 | 9600-WRITE-PROCESSING | 8 | 2 | 156 | [app/cbl/COACTUPC.cbl:3888-4104] | — |
+| UNIT-0011 | 9700-CHECK-CHANGE-IN-REC | 36 | 1 | 63 | [app/cbl/COACTUPC.cbl:4109-4192] | — |
+| UNIT-0011 | YYYY-STORE-PFKEY | 29 | 1 | 60 | [app/cpy/CSSTRPFY.cpy:17-79] | [app/cbl/COACTUPC.cbl:4199-4200] |
+| UNIT-0011 | EDIT-DAY-MONTH-YEAR | 13 | 3 | 63 | [app/cpy/CSUTLDPY.cpy:209-279] | [app/cbl/COACTUPC.cbl:4232-4233] |
+| UNIT-0012 | 0000-MAIN | 17 | 2 | 89 | [app/cbl/COACTVWC.cbl:262-393] | — |
+| UNIT-0012 | YYYY-STORE-PFKEY | 29 | 1 | 60 | [app/cpy/CSSTRPFY.cpy:17-79] | [app/cbl/COACTVWC.cbl:913-914] |
+| UNIT-0013 | BUILD-MENU-OPTIONS | 12 | 2 | 33 | [app/cbl/COADM01C.cbl:226-263] | — |
+| UNIT-0014 | PROCESS-ENTER-KEY | 16 | 2 | 81 | [app/cbl/COBIL00C.cbl:154-244] | — |
+| UNIT-0015 | 0000-MAIN | 35 | 2 | 202 | [app/cbl/COCRDLIC.cbl:298-602] | — |
+| UNIT-0015 | 1250-SETUP-ARRAY-ATTRIBS | 24 | 3 | 75 | [app/cbl/COCRDLIC.cbl:748-832] | — |
+| UNIT-0015 | 1300-SETUP-SCREEN-ATTRS | 13 | 2 | 42 | [app/cbl/COCRDLIC.cbl:837-889] | — |
+| UNIT-0015 | 1400-SETUP-MESSAGE | 16 | 2 | 34 | [app/cbl/COCRDLIC.cbl:895-932] | — |
+| UNIT-0015 | 9000-READ-FORWARD | 16 | 5 | 112 | [app/cbl/COCRDLIC.cbl:1123-1260] | — |
+| UNIT-0015 | YYYY-STORE-PFKEY | 29 | 1 | 60 | [app/cpy/CSSTRPFY.cpy:17-79] | [app/cbl/COCRDLIC.cbl:1416-1417] |
+| UNIT-0016 | 0000-MAIN | 19 | 2 | 99 | [app/cbl/COCRDSLC.cbl:248-392] | — |
+| UNIT-0016 | 1300-SETUP-SCREEN-ATTRS | 16 | 1 | 46 | [app/cbl/COCRDSLC.cbl:502-558] | — |
+| UNIT-0016 | YYYY-STORE-PFKEY | 29 | 1 | 60 | [app/cpy/CSSTRPFY.cpy:17-79] | [app/cbl/COCRDSLC.cbl:855-856] |
+| UNIT-0017 | 0000-MAIN | 32 | 2 | 120 | [app/cbl/COCRDUPC.cbl:367-544] | — |
+| UNIT-0017 | 1100-RECEIVE-MAP | 13 | 1 | 50 | [app/cbl/COCRDUPC.cbl:578-636] | — |
+| UNIT-0017 | 2000-DECIDE-ACTION | 19 | 3 | 55 | [app/cbl/COCRDUPC.cbl:948-1028] | — |
+| UNIT-0017 | 3300-SETUP-SCREEN-ATTRS | 45 | 1 | 124 | [app/cbl/COCRDUPC.cbl:1168-1318] | — |
+| UNIT-0017 | YYYY-STORE-PFKEY | 29 | 1 | 60 | [app/cpy/CSSTRPFY.cpy:17-79] | [app/cbl/COCRDUPC.cbl:1528-1529] |
+| UNIT-0018 | BUILD-MENU-OPTIONS | 14 | 2 | 37 | [app/cbl/COMEN01C.cbl:236-277] | — |
+| UNIT-0019 | PROCESS-ENTER-KEY | 36 | 3 | 215 | [app/cbl/CORPT00C.cbl:208-456] | — |
+| UNIT-0019 | SUBMIT-JOB-TO-INTRDR | 14 | 3 | 42 | [app/cbl/CORPT00C.cbl:462-510] | — |
+| UNIT-0022 | PROCESS-ENTER-KEY | 31 | 2 | 76 | [app/cbl/COTRN00C.cbl:146-229] | — |
+| UNIT-0022 | PROCESS-PAGE-FORWARD | 18 | 3 | 40 | [app/cbl/COTRN00C.cbl:279-328] | — |
+| UNIT-0022 | PROCESS-PAGE-BACKWARD | 18 | 4 | 34 | [app/cbl/COTRN00C.cbl:333-376] | — |
+| UNIT-0022 | POPULATE-TRAN-DATA | 11 | 1 | 63 | [app/cbl/COTRN00C.cbl:381-445] | — |
+| UNIT-0022 | INITIALIZE-TRAN-DATA | 11 | 1 | 55 | [app/cbl/COTRN00C.cbl:450-505] | — |
+| UNIT-0023 | MAIN-PARA | 11 | 4 | 50 | [app/cbl/COTRN01C.cbl:86-139] | — |
+| UNIT-0024 | MAIN-PARA | 11 | 4 | 49 | [app/cbl/COTRN02C.cbl:107-159] | — |
+| UNIT-0024 | VALIDATE-INPUT-DATA-FIELDS | 46 | 2 | 187 | [app/cbl/COTRN02C.cbl:235-437] | — |
+| UNIT-0025 | PROCESS-ENTER-KEY | 32 | 2 | 77 | [app/cbl/COUSR00C.cbl:149-232] | — |
+| UNIT-0025 | PROCESS-PAGE-FORWARD | 18 | 3 | 40 | [app/cbl/COUSR00C.cbl:282-331] | — |
+| UNIT-0025 | PROCESS-PAGE-BACKWARD | 18 | 4 | 34 | [app/cbl/COUSR00C.cbl:336-379] | — |
+| UNIT-0025 | POPULATE-USER-DATA | 11 | 1 | 57 | [app/cbl/COUSR00C.cbl:384-441] | — |
+| UNIT-0025 | INITIALIZE-USER-DATA | 11 | 1 | 55 | [app/cbl/COUSR00C.cbl:446-501] | — |
+| UNIT-0026 | PROCESS-ENTER-KEY | 12 | 1 | 44 | [app/cbl/COUSR01C.cbl:115-160] | — |
+| UNIT-0027 | MAIN-PARA | 12 | 4 | 53 | [app/cbl/COUSR02C.cbl:82-138] | — |
+| UNIT-0027 | UPDATE-USER-INFO | 17 | 2 | 64 | [app/cbl/COUSR02C.cbl:177-245] | — |
+| UNIT-0028 | MAIN-PARA | 12 | 4 | 52 | [app/cbl/COUSR03C.cbl:82-137] | — |
+
+**Translation friction:** 773 occurrences, unweighted and unscored ([units.csv](units.csv), `fr_*`). Procedure-copy expansion counts in the invoking program; shared data-copybook declarations do not count per consumer. A variable-based CICS transfer is an edge, not a dynamic `CALL` count.
+
+| Construct | Occurrences |
+| --- | --- |
+| GO TO | 149 |
+| ALTER | 4 |
+| PERFORM THRU | 158 |
+| REDEFINES | 80 |
+| Packed or binary usage | 102 |
+| OCCURS DEPENDING ON | 19 |
+| INSPECT | 11 |
+| STRING | 84 |
+| UNSTRING | 0 |
+| Reference modification | 162 |
+| Dynamic CALL | 0 |
+| Registered CICS handler | 4 |
+
+**Top five by translation friction** ([units.csv](units.csv)).
+
+| Rank | Unit | Value | V(G) | Own lines |
+| --- | --- | --- | --- | --- |
+| 1 | COACTUPC (UNIT-0011) | 304 | 662 | 3368 |
+| 2 | COCRDUPC (UNIT-0017) | 76 | 209 | 1194 |
+| 3 | COCRDLIC (UNIT-0015) | 63 | 162 | 1093 |
+| 4 | COACTVWC (UNIT-0012) | 44 | 79 | 703 |
+| 5 | COCRDSLC (UNIT-0016) | 42 | 92 | 642 |
+
+**Hotspot quadrant**, scaled to the largest unit line count and V(G) in [units.csv](units.csv) (same hotspot order as part 7 and [report view 3](report.html#view-3)). Coordinates are fractions of those maxima; quadrants are not rating bands.
+
+```mermaid
+quadrantChart
+    title Essential complexity hotspots
+    x-axis 0 lines --> 3368 lines
+    y-axis "0 V(G)" --> "662 V(G)"
+    quadrant-1 Long and branch-heavy
+    quadrant-2 Short and branch-heavy
+    quadrant-3 Short with fewer branches
+    quadrant-4 Long with fewer branches
+    COACTUPC: [1.00000, 1.00000]
+    COCRDUPC: [0.35451, 0.31571]
+    COCRDLIC: [0.32452, 0.24471]
+    COCRDSLC: [0.19062, 0.13897]
+    CBSTM03B: [0.04810, 0.02568]
+    COACTVWC: [0.20873, 0.11934]
+    CBSTM03A: [0.23278, 0.06798]
+    CBTRN03C: [0.16182, 0.07402]
+    COUSR00C: [0.15766, 0.16163]
+    COTRN00C: [0.15707, 0.16012]
+```
+
+**Within each component** ([units.csv](units.csv)): concentration means one unit holds more than half the documented-active V(G); this does not assert a uniform distribution where no unit holds a majority.
+
+| Component | Active measured units | Largest V(G) | Share within component | Distribution |
+| --- | --- | --- | --- | --- |
+| BATCH-DAILY | 20 | CBTRN02C (UNIT-0009) | 29.8% | No unit holds a majority |
+| BATCH-SETUP | 3 | DEFGDGB (UNIT-0039) | 33.3% | No unit holds a majority |
+| BATCH-UNLISTED | 0 | N/A | N/A | No documented-active units |
+| ONLINE-ACCOUNT | 2 | COACTUPC (UNIT-0011) | 89.3% | One unit holds a majority |
+| ONLINE-CARD | 3 | COCRDUPC (UNIT-0017) | 45.1% | No unit holds a majority |
+| ONLINE-NAV | 3 | COMEN01C (UNIT-0018) | 43.3% | No unit holds a majority |
+| ONLINE-REPORT | 4 | CORPT00C (UNIT-0019) | 52.8% | One unit holds a majority |
+| ONLINE-TRANSACTION | 4 | COTRN00C (UNIT-0022) | 42.9% | No unit holds a majority |
+| ONLINE-USER | 4 | COUSR00C (UNIT-0025) | 55.7% | One unit holds a majority |
+| SHARED | 2 | CSUTLDTC (UNIT-0029) | 90.9% | One unit holds a majority |
+
+## 7. Internal structure
+
+Confirmed transaction definitions and documented manual jobs provide the starting points, while variable targets account for an additional layer of possible reachability.
+
+[Call edges](call-edges.csv) has **590 endpoint/kind rows** and **777 statement sites counting all aligned entries**; some sites appear on several candidate rows. An established edge has at least one literal or resolved site, whereas a possible edge has only candidate sites. The documented live set propagates roots through literal calls and step or proc invocations, not variable-only targets. The generated job is a root in the documented scenario because the report program constructs and writes it to a queue, not because execution was observed. The confirmed-root scenario does not assume that submission.
+
+| Root evidence | Count and interpretation |
+| --- | --- |
+| Enabled CICS transactions | 18 mappings, 17 handlers with source; one target missing (GAP-0115). CONFIRMED as definitions, not observed invocations. |
+| Manual job lists | 19 distinct member jobs, INFERRED: daily: 16 (ACCTFILE, CARDFILE, CLOSEFIL, COMBTRAN, CREASTMT, CUSTFILE, DISCGRP, DUSRSECJ, INTCALC, OPENFIL, POSTTRAN, TCATBALF, TRANBKP, TRANIDX, TRANTYPE, XREFFILE); setup: 3 (DEFGDGB, TRANCATG, TRANFILE) [README.md:86-98], [README.md:167-183]. |
+| Active program submission | One generated job, `TRNRPT00`, INFERRED [app/cbl/CORPT00C.cbl:83-125], [app/cbl/CORPT00C.cbl:515-535]. |
+| Variant submission | `MFCATLG2` copies its own setup job members to an internal reader; it adds no base roots [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG2.JCL:10-131]. |
+| Scheduler | Not found in repository by the scoped search in part 2; number of scheduled jobs unknown (GAP-0160, GAP-0161). |
+| Unlisted jobs | CBADMCDJ, DALYREJS, DEFCUST, PRTCATBL, READACCT, READCARD, READCUST, READXREF, REPTFILE, TRANREPT. No qualifying base root; this is not proof these members cannot run. |
+
+**Enabled transactions** ([call-edges.csv](call-edges.csv), base CSD entry rows).
+
+| Transaction | Handler or gap | Definition |
+| --- | --- | --- |
+| CA00 | COADM01C (UNIT-0013) | [app/csd/CARDDEMO.CSD:327-328] |
+| CAUP | COACTUPC (UNIT-0011) | [app/csd/CARDDEMO.CSD:306-308] |
+| CAVW | COACTVWC (UNIT-0012) | [app/csd/CARDDEMO.CSD:317-318] |
+| CB00 | COBIL00C (UNIT-0014) | [app/csd/CARDDEMO.CSD:337-338] |
+| CC00 | COSGN00C (UNIT-0021) | [app/csd/CARDDEMO.CSD:378-379] |
+| CCDL | COCRDSLC (UNIT-0016) | [app/csd/CARDDEMO.CSD:347-348] |
+| CCLI | COCRDLIC (UNIT-0015) | [app/csd/CARDDEMO.CSD:357-358] |
+| CCUP | COCRDUPC (UNIT-0017) | [app/csd/CARDDEMO.CSD:367-369] |
+| CDV1 | GAP-0115 | [app/csd/CARDDEMO.CSD:388-390] |
+| CM00 | COMEN01C (UNIT-0018) | [app/csd/CARDDEMO.CSD:399-400] |
+| CR00 | CORPT00C (UNIT-0019) | [app/csd/CARDDEMO.CSD:409-410] |
+| CT00 | COTRN00C (UNIT-0022) | [app/csd/CARDDEMO.CSD:419-420] |
+| CT01 | COTRN01C (UNIT-0023) | [app/csd/CARDDEMO.CSD:429-430] |
+| CT02 | COTRN02C (UNIT-0024) | [app/csd/CARDDEMO.CSD:439-440] |
+| CU00 | COUSR00C (UNIT-0025) | [app/csd/CARDDEMO.CSD:449-450] |
+| CU01 | COUSR01C (UNIT-0026) | [app/csd/CARDDEMO.CSD:459-460] |
+| CU02 | COUSR02C (UNIT-0027) | [app/csd/CARDDEMO.CSD:469-470] |
+| CU03 | COUSR03C (UNIT-0028) | [app/csd/CARDDEMO.CSD:479-480] |
+
+**Activation sensitivity** ([D1](dimensions.csv)). These scenarios are alternative starting assumptions, not rating intervals.
+
+| Activation scenario | Units | Counted own lines |
+| --- | --- | --- |
+| Confirmed roots only | 18 | 11,223 |
+| Documented | 45 | 14,727 |
+| Every runnable job | 59 | 15,538 |
+
+**Top-level call graph** ([units.csv](units.csv), [call-edges.csv](call-edges.csv)): between-component established edges are shown; return-to-transaction edges and same-component edges are omitted from this drawing only. `XCTL` transfers control to another program without a normal return; it is not a COBOL `CALL`.
+
+```mermaid
+flowchart LR
+  Entry["Enabled transaction mappings"]
+  Manual["Manual job lists"]
+  Missing["CDV1: handler missing"]
+  BATCH_DAILY["BATCH-DAILY"]
+  BATCH_SETUP["BATCH-SETUP"]
+  BATCH_UNLISTED["BATCH-UNLISTED"]
+  ONLINE_ACCOUNT["ONLINE-ACCOUNT"]
+  ONLINE_CARD["ONLINE-CARD"]
+  ONLINE_NAV["ONLINE-NAV"]
+  ONLINE_REPORT["ONLINE-REPORT"]
+  ONLINE_TRANSACTION["ONLINE-TRANSACTION"]
+  ONLINE_USER["ONLINE-USER"]
+  SHARED["SHARED"]
+  Entry --> ONLINE_ACCOUNT
+  Entry --> ONLINE_CARD
+  Entry --> ONLINE_NAV
+  Entry --> ONLINE_REPORT
+  Entry --> ONLINE_TRANSACTION
+  Entry --> ONLINE_USER
+  Entry --> Missing
+  Manual --> BATCH_DAILY
+  Manual --> BATCH_SETUP
+  BATCH_DAILY -->|exec-proc| SHARED
+  BATCH_UNLISTED -->|exec-pgm| ONLINE_REPORT
+  BATCH_UNLISTED -->|exec-proc| SHARED
+  ONLINE_ACCOUNT -->|xctl| ONLINE_NAV
+  ONLINE_ACCOUNT -->|call| SHARED
+  ONLINE_CARD -->|xctl| ONLINE_NAV
+  ONLINE_NAV -->|xctl| ONLINE_ACCOUNT
+  ONLINE_NAV -->|xctl| ONLINE_CARD
+  ONLINE_NAV -->|xctl| ONLINE_REPORT
+  ONLINE_NAV -->|xctl| ONLINE_TRANSACTION
+  ONLINE_NAV -->|xctl| ONLINE_USER
+  ONLINE_REPORT -->|xctl| ONLINE_NAV
+  ONLINE_REPORT -->|call, exec-proc| SHARED
+  ONLINE_TRANSACTION -->|xctl| ONLINE_NAV
+  ONLINE_TRANSACTION -->|call| SHARED
+  ONLINE_USER -->|xctl| ONLINE_NAV
+```
+
+**Cycles** ([call-edges.csv](call-edges.csv)): strongly connected groups can reach one another in both directions. Possible groups below require candidate sites to exist or to expand an established group; boundary groups are considered separately in part 11.
+
+| Transfers examined | Basis | Cyclic groups |
+| --- | --- | --- |
+| CALL | Established | None found |
+| CALL | Requires possible edges | None found |
+| XCTL | Established | COACTUPC (UNIT-0011); COACTVWC (UNIT-0012); COADM01C (UNIT-0013); COBIL00C (UNIT-0014); COCRDLIC (UNIT-0015); COCRDSLC (UNIT-0016); COCRDUPC (UNIT-0017); COMEN01C (UNIT-0018); CORPT00C (UNIT-0019); COSGN00C (UNIT-0021); COTRN00C (UNIT-0022); COTRN01C (UNIT-0023); COTRN02C (UNIT-0024); COUSR00C (UNIT-0025); COUSR01C (UNIT-0026); COUSR02C (UNIT-0027); COUSR03C (UNIT-0028) |
+| XCTL | Requires possible edges | None found |
+| All invocations | Established | COACTUPC (UNIT-0011); COACTVWC (UNIT-0012); COADM01C (UNIT-0013); COBIL00C (UNIT-0014); COCRDLIC (UNIT-0015); COCRDSLC (UNIT-0016); COCRDUPC (UNIT-0017); COMEN01C (UNIT-0018); CORPT00C (UNIT-0019); COSGN00C (UNIT-0021); COTRN00C (UNIT-0022); COTRN01C (UNIT-0023); COTRN02C (UNIT-0024); COUSR00C (UNIT-0025); COUSR01C (UNIT-0026); COUSR02C (UNIT-0027); COUSR03C (UNIT-0028) |
+| All invocations | Requires possible edges | None found |
+
+**Fan-in and fan-out** count distinct established unit and missing or OUTSIDE targets; platform services, entry mappings and return-to-transaction edges are excluded. The table covers either fan count of at least five; instability is fan-out divided by their sum ([units.csv](units.csv), [call-edges.csv](call-edges.csv)).
+
+| Unit | Fan-in | Fan-out | Instability |
+| --- | --- | --- | --- |
+| COMEN01C (UNIT-0018) | 11 | 11 | 50.0% |
+| COSGN00C (UNIT-0021) | 11 | 2 | 15.4% |
+| COADM01C (UNIT-0013) | 5 | 5 | 50.0% |
+
+**Orphans** (no incoming edge and no root): CBTRN01C (UNIT-0008), CBADMCDJ (UNIT-0032), DALYREJS (UNIT-0037), DEFCUST (UNIT-0038), PRTCATBL (UNIT-0045), READACCT (UNIT-0046), READCARD (UNIT-0047), READCUST (UNIT-0048), READXREF (UNIT-0049), REPTFILE (UNIT-0050), TRANREPT (UNIT-0056). **Missing targets:** `CDV1` names `COCRDSEC` (GAP-0115); the five separate `CBADMCDJ` entry mappings have missing targets but are only candidates (GAP-0116–GAP-0120), and five other missing program resources in that deck are in GAP-0170–GAP-0174. The absence check was a case-insensitive whole-name comparison of `DEFINE PROGRAM` and `PROGRAM(...)` targets against `PROGRAM-ID` declarations and member stems across all readable source and both archives ([gaps.csv](gaps.csv); [app/jcl/CBADMCDJ.jcl:101-157]). A definition is not proof it is installed.
+
+**Hotspots**, ranked by ev(G), then V(G), own lines and UNIT ID ([units.csv](units.csv)).
+
+| Rank | Unit | Language | Own lines | ev(G) | V(G) |
+| --- | --- | --- | --- | --- | --- |
+| 1 | COACTUPC (UNIT-0011) | COBOL | 3368 | 173 | 662 |
+| 2 | COCRDUPC (UNIT-0017) | COBOL | 1194 | 53 | 209 |
+| 3 | COCRDLIC (UNIT-0015) | COBOL | 1093 | 35 | 162 |
+| 4 | COCRDSLC (UNIT-0016) | COBOL | 642 | 17 | 92 |
+| 5 | CBSTM03B (UNIT-0007) | COBOL | 162 | 17 | 17 |
+| 6 | COACTVWC (UNIT-0012) | COBOL | 703 | 14 | 79 |
+| 7 | CBSTM03A (UNIT-0006) | COBOL | 784 | 11 | 45 |
+| 8 | CBTRN03C (UNIT-0010) | COBOL | 545 | 5 | 49 |
+| 9 | COUSR00C (UNIT-0025) | COBOL | 531 | 1 | 107 |
+| 10 | COTRN00C (UNIT-0022) | COBOL | 529 | 1 | 106 |
+
+## 8. Workflow analysis
+
+The files expose job order, step guards and screen transitions, but not the calendar, cross-day dependencies or external waits of a deployed schedule.
+
+The two documented chains are manual sequences ([README.md:167-183], [README.md:86-98]); the submitted chain is a source-defined queue write, and the isolated chains have no documented predecessor or successor. None of these establishes a confirmed scheduled chain ([D6](dimensions.csv); GAP-0160, GAP-0161). A procedure (`PROC`) is reusable JCL; each step below is a program execution after expanding procedures and applying data definition (`DD`) overrides. Known chain length counts job runs, including both `TRANBKP` occurrences, not distinct names. The procedure step locators, invoked units, input/output bindings and any successors are in [workflows.csv](workflows.csv).
+
+| WF | Basis | First job | Job order (repeats retained) | INSIDE units | Expanded steps | Known gates | Conditional steps | Known chain jobs | Restart sites found | Cross-day order | External waits |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| WF-001 | documented-batch | CLOSEFIL (UNIT-0033) | CLOSEFIL; ACCTFILE; CARDFILE; XREFFILE; CUSTFILE; TRANBKP; DISCGRP; TCATBALF; TRANTYPE; DUSRSECJ; POSTTRAN; INTCALC; TRANBKP; COMBTRAN; CREASTMT; TRANIDX; OPENFIL | 20 | 55 | 5 | 5 | 17 | 0 | Unknown | Unknown |
+| WF-002 | documented-batch | DUSRSECJ (UNIT-0041) | DUSRSECJ; CLOSEFIL; ACCTFILE; CARDFILE; CUSTFILE; XREFFILE; TRANFILE; DISCGRP; TCATBALF; TRANCATG; TRANTYPE; OPENFIL; DEFGDGB | 13 | 49 | 0 | 0 | 13 | 0 | Unknown | Unknown |
+| WF-003 | submitted-batch | TRNRPT00 (UNIT-0020) | TRNRPT00 | 4 | 3 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-004 | single-job | CBADMCDJ (UNIT-0032) | CBADMCDJ | 1 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-005 | single-job | DALYREJS (UNIT-0037) | DALYREJS | 1 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-006 | single-job | DEFCUST (UNIT-0038) | DEFCUST | 1 | 2 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-007 | single-job | PRTCATBL (UNIT-0045) | PRTCATBL | 2 | 3 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-008 | single-job | READACCT (UNIT-0046) | READACCT | 2 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-009 | single-job | READCARD (UNIT-0047) | READCARD | 2 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-010 | single-job | READCUST (UNIT-0048) | READCUST | 2 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-011 | single-job | READXREF (UNIT-0049) | READXREF | 2 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-012 | single-job | REPTFILE (UNIT-0050) | REPTFILE | 1 | 1 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+| WF-013 | single-job | TRANREPT (UNIT-0056) | TRANREPT | 3 | 3 | 0 | 0 | 1 | 0 | Unknown | Unknown |
+
+**Step guards** ([workflows.csv](workflows.csv)): a `COND` test can bypass an execution based on earlier return codes. `IF MAXCC` in an `IDCAMS` deck and `SORT INCLUDE COND` act within an already running step, not as JCL gates [app/jcl/ACCTFILE.jcl:24-27], [app/jcl/TRANREPT.jcl:41-47]. No restart parameter or checkpoint restart site was found in the batch rows; unknown waits and day offsets stay blank in the register rather than becoming zero.
+
+| Step locator | Job | Occurrence | Step | Gate | Bypass condition | Source key |
+| --- | --- | --- | --- | --- | --- | --- |
+| WF-001/26 | TRANBKP | 1 | STEP10 | COND | `(4,LT)` | [app/jcl/TRANBKP.jcl:51] |
+| WF-001/44 | TRANBKP | 2 | STEP10 | COND | `(4,LT)` | [app/jcl/TRANBKP.jcl:51] |
+| WF-001/49 | CREASTMT | 1 | STEP020 | COND | `(0,NE)` | [app/jcl/CREASTMT.JCL:56] |
+| WF-001/50 | CREASTMT | 1 | STEP030 | COND | `(0,NE)` | [app/jcl/CREASTMT.JCL:66] |
+| WF-001/51 | CREASTMT | 1 | STEP040 | COND | `(0,NE)` | [app/jcl/CREASTMT.JCL:79] |
+
+**Five largest batch chains** ([workflows.csv](workflows.csv)), selected by expanded step count and then workflow ID, as in [report view 7](report.html#view-7). These diagrams show known within-chain order; no cross-day arrows are inferred. In WF-003 the nested `REPROC` unload precedes `SORT`, then the report program `CBTRN03C`. Its date input is passed inline, unlike the member job and proc defaults (GAP-0175) [app/cbl/CORPT00C.cbl:94-124], [app/proc/TRANREPT.prc:21-78].
+
+**WF-001 — CLOSEFIL (55 expanded steps).**
+
+```mermaid
+flowchart TB
+  subgraph J1["CLOSEFIL · run 1"]
+    N1["1 CLCIFIL → SDSF"]
+  end
+  subgraph J2["ACCTFILE · run 1"]
+    N2["2 STEP05 → IDCAMS"]
+    N3["3 STEP10 → IDCAMS"]
+    N4["4 STEP15 → IDCAMS"]
+  end
+  subgraph J3["CARDFILE · run 1"]
+    N5["5 CLCIFIL → SDSF"]
+    N6["6 STEP05 → IDCAMS"]
+    N7["7 STEP10 → IDCAMS"]
+    N8["8 STEP15 → IDCAMS"]
+    N9["9 STEP40 → IDCAMS"]
+    N10["10 STEP50 → IDCAMS"]
+    N11["11 STEP60 → IDCAMS"]
+    N12["12 OPCIFIL → SDSF"]
+  end
+  subgraph J4["XREFFILE · run 1"]
+    N13["13 STEP05 → IDCAMS"]
+    N14["14 STEP10 → IDCAMS"]
+    N15["15 STEP15 → IDCAMS"]
+    N16["16 STEP20 → IDCAMS"]
+    N17["17 STEP25 → IDCAMS"]
+    N18["18 STEP30 → IDCAMS"]
+  end
+  subgraph J5["CUSTFILE · run 1"]
+    N19["19 CLCIFIL → SDSF"]
+    N20["20 STEP05 → IDCAMS"]
+    N21["21 STEP10 → IDCAMS"]
+    N22["22 STEP15 → IDCAMS"]
+    N23["23 OPCIFIL → SDSF"]
+  end
+  subgraph J6["TRANBKP · run 1"]
+    N24["24 PRC001 → IDCAMS"]
+    N25["25 STEP05 → IDCAMS"]
+    N26["26 STEP10 → IDCAMS · bypass test"]
+  end
+  subgraph J7["DISCGRP · run 1"]
+    N27["27 STEP05 → IDCAMS"]
+    N28["28 STEP10 → IDCAMS"]
+    N29["29 STEP15 → IDCAMS"]
+  end
+  subgraph J8["TCATBALF · run 1"]
+    N30["30 STEP05 → IDCAMS"]
+    N31["31 STEP10 → IDCAMS"]
+    N32["32 STEP15 → IDCAMS"]
+  end
+  subgraph J9["TRANTYPE · run 1"]
+    N33["33 STEP05 → IDCAMS"]
+    N34["34 STEP10 → IDCAMS"]
+    N35["35 STEP15 → IDCAMS"]
+  end
+  subgraph J10["DUSRSECJ · run 1"]
+    N36["36 PREDEL → IEFBR14"]
+    N37["37 STEP01 → IEBGENER"]
+    N38["38 STEP02 → IDCAMS"]
+    N39["39 STEP03 → IDCAMS"]
+  end
+  subgraph J11["POSTTRAN · run 1"]
+    N40["40 STEP15 → CBTRN02C"]
+  end
+  subgraph J12["INTCALC · run 1"]
+    N41["41 STEP15 → CBACT04C"]
+  end
+  subgraph J13["TRANBKP · run 2"]
+    N42["42 PRC001 → IDCAMS"]
+    N43["43 STEP05 → IDCAMS"]
+    N44["44 STEP10 → IDCAMS · bypass test"]
+  end
+  subgraph J14["COMBTRAN · run 1"]
+    N45["45 STEP05R → SORT"]
+    N46["46 STEP10 → IDCAMS"]
+  end
+  subgraph J15["CREASTMT · run 1"]
+    N47["47 DELDEF01 → IDCAMS"]
+    N48["48 STEP010 → SORT"]
+    N49["49 STEP020 → IDCAMS · bypass test"]
+    N50["50 STEP030 → IEFBR14 · bypass test"]
+    N51["51 STEP040 → CBSTM03A · bypass test"]
+  end
+  subgraph J16["TRANIDX · run 1"]
+    N52["52 STEP20 → IDCAMS"]
+    N53["53 STEP25 → IDCAMS"]
+    N54["54 STEP30 → IDCAMS"]
+  end
+  subgraph J17["OPENFIL · run 1"]
+    N55["55 OPCIFIL → SDSF"]
+  end
+  N1 --> N2
+  N2 --> N3
+  N3 --> N4
+  N4 --> N5
+  N5 --> N6
+  N6 --> N7
+  N7 --> N8
+  N8 --> N9
+  N9 --> N10
+  N10 --> N11
+  N11 --> N12
+  N12 --> N13
+  N13 --> N14
+  N14 --> N15
+  N15 --> N16
+  N16 --> N17
+  N17 --> N18
+  N18 --> N19
+  N19 --> N20
+  N20 --> N21
+  N21 --> N22
+  N22 --> N23
+  N23 --> N24
+  N24 --> N25
+  N25 --> N26
+  N26 --> N27
+  N27 --> N28
+  N28 --> N29
+  N29 --> N30
+  N30 --> N31
+  N31 --> N32
+  N32 --> N33
+  N33 --> N34
+  N34 --> N35
+  N35 --> N36
+  N36 --> N37
+  N37 --> N38
+  N38 --> N39
+  N39 --> N40
+  N40 --> N41
+  N41 --> N42
+  N42 --> N43
+  N43 --> N44
+  N44 --> N45
+  N45 --> N46
+  N46 --> N47
+  N47 --> N48
+  N48 --> N49
+  N49 --> N50
+  N50 --> N51
+  N51 --> N52
+  N52 --> N53
+  N53 --> N54
+  N54 --> N55
+```
+
+**WF-002 — DUSRSECJ (49 expanded steps).**
+
+```mermaid
+flowchart TB
+  subgraph J1["DUSRSECJ · run 1"]
+    N1["1 PREDEL → IEFBR14"]
+    N2["2 STEP01 → IEBGENER"]
+    N3["3 STEP02 → IDCAMS"]
+    N4["4 STEP03 → IDCAMS"]
+  end
+  subgraph J2["CLOSEFIL · run 1"]
+    N5["5 CLCIFIL → SDSF"]
+  end
+  subgraph J3["ACCTFILE · run 1"]
+    N6["6 STEP05 → IDCAMS"]
+    N7["7 STEP10 → IDCAMS"]
+    N8["8 STEP15 → IDCAMS"]
+  end
+  subgraph J4["CARDFILE · run 1"]
+    N9["9 CLCIFIL → SDSF"]
+    N10["10 STEP05 → IDCAMS"]
+    N11["11 STEP10 → IDCAMS"]
+    N12["12 STEP15 → IDCAMS"]
+    N13["13 STEP40 → IDCAMS"]
+    N14["14 STEP50 → IDCAMS"]
+    N15["15 STEP60 → IDCAMS"]
+    N16["16 OPCIFIL → SDSF"]
+  end
+  subgraph J5["CUSTFILE · run 1"]
+    N17["17 CLCIFIL → SDSF"]
+    N18["18 STEP05 → IDCAMS"]
+    N19["19 STEP10 → IDCAMS"]
+    N20["20 STEP15 → IDCAMS"]
+    N21["21 OPCIFIL → SDSF"]
+  end
+  subgraph J6["XREFFILE · run 1"]
+    N22["22 STEP05 → IDCAMS"]
+    N23["23 STEP10 → IDCAMS"]
+    N24["24 STEP15 → IDCAMS"]
+    N25["25 STEP20 → IDCAMS"]
+    N26["26 STEP25 → IDCAMS"]
+    N27["27 STEP30 → IDCAMS"]
+  end
+  subgraph J7["TRANFILE · run 1"]
+    N28["28 CLCIFIL → SDSF"]
+    N29["29 STEP05 → IDCAMS"]
+    N30["30 STEP10 → IDCAMS"]
+    N31["31 STEP15 → IDCAMS"]
+    N32["32 STEP20 → IDCAMS"]
+    N33["33 STEP25 → IDCAMS"]
+    N34["34 STEP30 → IDCAMS"]
+    N35["35 OPCIFIL → SDSF"]
+  end
+  subgraph J8["DISCGRP · run 1"]
+    N36["36 STEP05 → IDCAMS"]
+    N37["37 STEP10 → IDCAMS"]
+    N38["38 STEP15 → IDCAMS"]
+  end
+  subgraph J9["TCATBALF · run 1"]
+    N39["39 STEP05 → IDCAMS"]
+    N40["40 STEP10 → IDCAMS"]
+    N41["41 STEP15 → IDCAMS"]
+  end
+  subgraph J10["TRANCATG · run 1"]
+    N42["42 STEP05 → IDCAMS"]
+    N43["43 STEP10 → IDCAMS"]
+    N44["44 STEP15 → IDCAMS"]
+  end
+  subgraph J11["TRANTYPE · run 1"]
+    N45["45 STEP05 → IDCAMS"]
+    N46["46 STEP10 → IDCAMS"]
+    N47["47 STEP15 → IDCAMS"]
+  end
+  subgraph J12["OPENFIL · run 1"]
+    N48["48 OPCIFIL → SDSF"]
+  end
+  subgraph J13["DEFGDGB · run 1"]
+    N49["49 STEP05 → IDCAMS"]
+  end
+  N1 --> N2
+  N2 --> N3
+  N3 --> N4
+  N4 --> N5
+  N5 --> N6
+  N6 --> N7
+  N7 --> N8
+  N8 --> N9
+  N9 --> N10
+  N10 --> N11
+  N11 --> N12
+  N12 --> N13
+  N13 --> N14
+  N14 --> N15
+  N15 --> N16
+  N16 --> N17
+  N17 --> N18
+  N18 --> N19
+  N19 --> N20
+  N20 --> N21
+  N21 --> N22
+  N22 --> N23
+  N23 --> N24
+  N24 --> N25
+  N25 --> N26
+  N26 --> N27
+  N27 --> N28
+  N28 --> N29
+  N29 --> N30
+  N30 --> N31
+  N31 --> N32
+  N32 --> N33
+  N33 --> N34
+  N34 --> N35
+  N35 --> N36
+  N36 --> N37
+  N37 --> N38
+  N38 --> N39
+  N39 --> N40
+  N40 --> N41
+  N41 --> N42
+  N42 --> N43
+  N43 --> N44
+  N44 --> N45
+  N45 --> N46
+  N46 --> N47
+  N47 --> N48
+  N48 --> N49
+```
+
+**WF-003 — TRNRPT00 (3 expanded steps).**
+
+```mermaid
+flowchart TB
+  subgraph J1["TRNRPT00 · run 1"]
+    N1["1 PRC001 → IDCAMS"]
+    N2["2 STEP05R → SORT"]
+    N3["3 STEP10R → CBTRN03C"]
+  end
+  N1 --> N2
+  N2 --> N3
+```
+
+**WF-007 — PRTCATBL (3 expanded steps).**
+
+```mermaid
+flowchart TB
+  subgraph J1["PRTCATBL · run 1"]
+    N1["1 DELDEF → IEFBR14"]
+    N2["2 PRC001 → IDCAMS"]
+    N3["3 STEP10R → SORT"]
+  end
+  N1 --> N2
+  N2 --> N3
+```
+
+**WF-013 — TRANREPT (3 expanded steps).**
+
+```mermaid
+flowchart TB
+  subgraph J1["TRANREPT · run 1"]
+    N1["1 PRC001 → IDCAMS"]
+    N2["2 STEP05R → SORT"]
+    N3["3 STEP10R → CBTRN03C"]
+  end
+  N1 --> N2
+  N2 --> N3
+```
+
+**Online chains** ([workflows.csv](workflows.csv)) are separate. Shortest depth starts at sign-on `CC00` at 0. A screen re-entry is a distinct transition even if it returns to the same state; it does not increase shortest depth. `XCTL` hands off to another program; a CICS `RETURN TRANSID` can pass state for the next interaction. State usually includes the shared communication area (`COMMAREA`), sometimes extended with program-specific fields; for instance, account update returns 2,000 bytes [app/cbl/COACTUPC.cbl:850], [app/cbl/COACTUPC.cbl:1010-1018]. `END` ends interaction; GAP IDs indicate unresolved successors. The missing `CDV1` handler has no established depth (GAP-0115).
+
+| WF | Component | Transactions | States | Transitions | Maximum known depth | Rows of unknown depth |
+| --- | --- | --- | --- | --- | --- | --- |
+| WF-014 | ONLINE-NAV | CA00, CC00, CM00 | 3 | 22 | 1 | 0 |
+| WF-015 | ONLINE-ACCOUNT | CAUP, CAVW | 2 | 10 | 2 | 0 |
+| WF-016 | ONLINE-CARD | CCDL, CCLI, CCUP, CDV1 | 4 | 19 | 2 | 1 |
+| WF-017 | ONLINE-TRANSACTION | CB00, CT00, CT01, CT02 | 4 | 17 | 2 | 0 |
+| WF-018 | ONLINE-REPORT | CR00 | 1 | 4 | 2 | 0 |
+| WF-019 | ONLINE-USER | CU00, CU01, CU02, CU03 | 4 | 18 | 2 | 0 |
+
+**Transition map by state** ([workflows.csv](workflows.csv)). The table preserves each transition's key and destination; rows in the register retain source sites and exact binding evidence.
+
+| State | Transaction | Handler | Screen | Depth | Transition → successor and passed state |
+| --- | --- | --- | --- | --- | --- |
+| WF-014/S-01 | CC00 | COSGN00C | COSGN00/COSGN0A | 0 | 1: WF-014/S-03 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>2: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>3: WF-014/S-01 — RETURN: CARDDEMO-COMMAREA (160 bytes)<br>4: END — No next transaction or communication area specified |
+| WF-014/S-02 | CM00 | COMEN01C | COMEN01/COMEN1A | 1 | 5: WF-014/S-01 — XCTL: no communication area passed<br>6: WF-015/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>7: WF-015/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>8: WF-016/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>9: WF-016/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>10: WF-016/S-03 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>11: WF-017/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>12: WF-017/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>13: WF-017/S-03 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>14: WF-018/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>15: WF-017/S-04 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>16: WF-014/S-02 — RETURN: CARDDEMO-COMMAREA (160 bytes) |
+| WF-014/S-03 | CA00 | COADM01C | COADM01/COADM1A | 1 | 17: WF-014/S-01 — XCTL: no communication area passed<br>18: WF-019/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>19: WF-019/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>20: WF-019/S-03 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>21: WF-019/S-04 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>22: WF-014/S-03 — RETURN: CARDDEMO-COMMAREA (160 bytes) |
+| WF-015/S-01 | CAVW | COACTVWC | COACTVW/CACTVWA | 2 | 1: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>2: GAP-0152 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>3: WF-015/S-01 — RETURN: WS-COMMAREA (2000 bytes)<br>4: END — No next transaction or communication area specified<br>5: END — No next transaction or communication area specified<br>6: END — No next transaction or communication area specified |
+| WF-015/S-02 | CAUP | COACTUPC | COACTUP/CACTUPA | 2 | 7: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>8: GAP-0151 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>9: WF-015/S-02 — RETURN: WS-COMMAREA (2000 bytes)<br>10: END — No next transaction or communication area specified |
+| WF-016/S-01 | CCLI | COCRDLIC | COCRDLI/CCRDLIA | 2 | 1: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>2: WF-016/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>3: WF-016/S-03 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>4: WF-016/S-01 — RETURN: WS-COMMAREA (2000 bytes)<br>5: END — No next transaction or communication area specified<br>6: END — No next transaction or communication area specified |
+| WF-016/S-02 | CCDL | COCRDSLC | COCRDSL/CCRDSLA | 2 | 7: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>8: WF-016/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>9: GAP-0154 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>10: WF-016/S-02 — RETURN: WS-COMMAREA (2000 bytes)<br>11: END — No next transaction or communication area specified<br>12: END — No next transaction or communication area specified<br>13: END — No next transaction or communication area specified |
+| WF-016/S-03 | CCUP | COCRDUPC | COCRDUP/CCRDUPA | 2 | 14: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>15: WF-016/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>16: GAP-0155 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>17: WF-016/S-03 — RETURN: WS-COMMAREA (2000 bytes)<br>18: END — No next transaction or communication area specified |
+| WF-016/S-04 | CDV1 | GAP-0115 | Unknown | Unknown | 19: GAP-0115 — Unknown |
+| WF-017/S-01 | CT00 | COTRN00C | COTRN00/COTRN0A | 2 | 1: WF-017/S-02 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>2: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>3: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>4: WF-017/S-01 — RETURN: CARDDEMO-COMMAREA (218 bytes) |
+| WF-017/S-02 | CT01 | COTRN01C | COTRN01/COTRN1A | 2 | 5: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>6: WF-017/S-01 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>7: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>8: GAP-0156 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>9: WF-017/S-02 — RETURN: CARDDEMO-COMMAREA (218 bytes) |
+| WF-017/S-03 | CT02 | COTRN02C | COTRN02/COTRN2A | 2 | 10: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>11: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>12: GAP-0157 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>13: WF-017/S-03 — RETURN: CARDDEMO-COMMAREA (218 bytes) |
+| WF-017/S-04 | CB00 | COBIL00C | COBIL00/COBIL0A | 2 | 14: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>15: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>16: GAP-0153 — XCTL: CARDDEMO-COMMAREA (218 bytes)<br>17: WF-017/S-04 — RETURN: CARDDEMO-COMMAREA (218 bytes) |
+| WF-018/S-01 | CR00 | CORPT00C | CORPT00/CORPT0A | 2 | 1: WF-014/S-02 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>2: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>3: WF-018/S-01 — RETURN: CARDDEMO-COMMAREA (160 bytes)<br>4: WF-018/S-01 — RETURN: CARDDEMO-COMMAREA (160 bytes) |
+| WF-019/S-01 | CU00 | COUSR00C | COUSR00/COUSR0A | 2 | 1: WF-019/S-03 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>2: WF-019/S-04 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>3: WF-014/S-03 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>4: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>5: WF-019/S-01 — RETURN: CARDDEMO-COMMAREA (194 bytes) |
+| WF-019/S-02 | CU01 | COUSR01C | COUSR01/COUSR1A | 2 | 6: WF-014/S-03 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>7: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (160 bytes)<br>8: WF-019/S-02 — RETURN: CARDDEMO-COMMAREA (160 bytes) |
+| WF-019/S-03 | CU02 | COUSR02C | COUSR02/COUSR2A | 2 | 9: WF-014/S-03 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>10: WF-019/S-01 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>11: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>12: GAP-0158 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>13: WF-019/S-03 — RETURN: CARDDEMO-COMMAREA (194 bytes) |
+| WF-019/S-04 | CU03 | COUSR03C | COUSR03/COUSR3A | 2 | 14: WF-014/S-03 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>15: WF-019/S-01 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>16: WF-014/S-01 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>17: GAP-0159 — XCTL: CARDDEMO-COMMAREA (194 bytes)<br>18: WF-019/S-04 — RETURN: CARDDEMO-COMMAREA (194 bytes) |
+
+## 9. Integrations
+
+Only the report queue is confirmed as an endpoint of a scored kind; batch operator commands name a region, but its ownership and deployment are not established.
+
+[Integrations](integrations.csv) separates endpoints (queue, system, transfer, application programming interface, messaging manager or partner) from shared datasets and database objects. The confirmed `JOBS` queue writes one JCL record at a time and handles outcomes; neither its receiving owner nor a Job Entry Subsystem (JES) execution is shown. `CICSAWSA` is an operator command destination through System Display and Search Facility (SDSF); source does not show a checked reply. Those are the 1 confirmed endpoint and the candidate used by D7, respectively—not file allocations counted as systems.
+
+| Integration | Endpoint | Scope | Direction / mechanism | Handling | Schedule evidence | Source / gap |
+| --- | --- | --- | --- | --- | --- | --- |
+| INT-0001 | JOBS (queue) | confirmed | outbound / CICS transient-data WRITEQ | wired | on report request | [app/cbl/CORPT00C.cbl:462-535], [app/csd/CARDDEMO.CSD:499-503]; GAP-0168 |
+| INT-0075 | CICSAWSA (system) | candidate | outbound / SDSF operator command | unknown | unknown | [app/jcl/CARDFILE.jcl:22], [app/jcl/CARDFILE.jcl:26-27]; GAP-0160, GAP-0167 |
+
+**Mechanism and direction** (aligned per-use fields in [integrations.csv](integrations.csv), including dataset uses). Static bindings are resolved from proc expansion, symbol/default substitution and DD overrides, then tied to utility operands, COBOL input/output operations (including called programs) or CICS file resources. `DISP=SHR` shows shared allocation, not a read. An unknown direction is not proof against a reader or writer. Failure handling is `wired` only if the code checks and takes a defined path, `fail-closed` if it terminates, and otherwise `unknown`. Source evidence does not give a deployed schedule for shared uses.
+
+| Mechanism | Recorded use directions |
+| --- | --- |
+| CICS file command | ['read: 14', 'read/delete: 1', 'read/update: 5', 'read/write: 2', 'write: 1'] |
+| CICS transient-data WRITEQ | ['outbound: 1'] |
+| COBOL DD binding | ['read: 72', 'read/update: 4', 'read/write/update: 2', 'write/create: 22'] |
+| DFHCSDUP definition update | ['update: 3'] |
+| IDCAMS BLDINDEX | ['read: 8', 'write: 8'] |
+| IDCAMS REPRO | ['read: 64', 'write: 24', 'write/create: 13'] |
+| IDCAMS definition | ['create: 175'] |
+| IDCAMS definition relation | ['unknown: 16'] |
+| IDCAMS delete | ['delete: 37'] |
+| JCL IEBGENER | ['write/create: 2'] |
+| JCL SORT | ['read: 17', 'write/create: 16'] |
+| JCL allocation | ['unknown: 2'] |
+| JCL disposition | ['delete: 8'] |
+| SDSF operator command | ['outbound: 5'] |
+
+## 10. Dead code
+
+Static searches distinguish known unreachable material from items that may still be used by a missing program, scheduler or dataset participant.
+
+[Dead-code register](dead-code.csv): **59 finding rows**, **121 items**, **1,561 net lines**, and **4 live-set passes** (new active units: **37/6/2/0**, including the final no-add pass). The live set grows from documented roots through literal edges. Each finding records its query, exact result, contrary reference when present and uncertainty. `DEAD-0035` is retired, not reused. No conclusion about runtime execution follows from a negative search.
+
+| Class | Classification | Finding rows | Items | Net lines |
+| --- | --- | --- | --- | --- |
+| dataset read and never written | DEAD-LIKELY | 1 | 1 | 0 |
+| dataset written and never read | DEAD-LIKELY | 5 | 5 | 0 |
+| unit reachable only from dead units | DEAD-LIKELY | 4 | 4 | 533 |
+| unreachable paragraph or section | DEAD-LIKELY | 24 | 24 | 199 |
+| unreferenced copybook | DEAD-LIKELY | 1 | 1 | 7 |
+| unreferenced data item | DEAD-CONFIRMED | 13 | 75 | 129 |
+| unreferenced job | DEAD-LIKELY | 10 | 10 | 278 |
+| unreferenced program | DEAD-LIKELY | 1 | 1 | 415 |
+
+The 7 basis rows in [dead-code.csv](dead-code.csv) count physical INSIDE source before copy expansion. Net counts remove overlaps with prior findings and exclude comments, blank lines and dataset-only findings. The same basis gives language totals and unit-class shares, including classes with no findings.
+
+| Language | Basis lines | Dead net lines | Share |
+| --- | --- | --- | --- |
+| BMS | 4113 | 0 | 0.0% |
+| CICS definitions | 505 | 0 | 0.0% |
+| COBOL | 22332 | 1283 | 5.7% |
+| Control statements | 1 | 0 | 0.0% |
+| JCL | 1120 | 278 | 24.8% |
+
+| Language | Unit class | Basis lines | Dead net lines | Share |
+| --- | --- | --- | --- | --- |
+| BMS | map | 4113 | 0 | 0.0% |
+| CICS definitions | CICS definition | 505 | 0 | 0.0% |
+| COBOL | copybook | 7499 | 7 | 0.1% |
+| COBOL | program | 14833 | 1276 | 8.6% |
+| Control statements | control member | 1 | 0 | 0.0% |
+| JCL | job | 1060 | 278 | 26.2% |
+| JCL | proc | 60 | 0 | 0.0% |
+
+A unit named only by dead code is DEAD-LIKELY, not DEAD-CONFIRMED; `READACCT` names `CBACT01C` [app/jcl/READACCT.jcl:22]. A missing scheduler limits job findings (GAP-0160), and the missing `COCRDSEC` source limits findings about programs, procedures, control members and copybooks (GAP-0115). For one-direction datasets, neither a technical allocation nor creating an index component proves a record write. A still-unbound direction belongs in [gaps.csv](gaps.csv), not in a dead finding.
+
+## 11. Coupling to OUTSIDE
+
+Most established cross-boundary coupling in the evidence comes from reused dataset names, not from direct calls to another application.
+
+**Standalone** means no other application outside this checkout is supplied; it does not resolve missing source or ambiguous deployment. Variants, compile samples, documentation and governance are OUTSIDE. [D8](dimensions.csv) and [call-edges.csv](call-edges.csv) show **1 established directed crossing** to **1 neighbour** (`CDV1` → GAP-0115), and **96 possible-only directed crossings** across **59 distinct possible peer endpoints**. Repeated kinds or sites on one ordered pair count once. There are 0 established and 0 additional possible cross-boundary cycles. A `TRAN:` identity includes its defining member, and an OUTSIDE module includes the archive path where applicable. A local library proven by variant configuration does not cross; ambiguous same-named definitions remain candidate edges toward their respective builds. Opaque compiled modules still limit D8 (for example, GAP-0035–GAP-0042).
+
+**Shared datasets** ([integrations.csv](integrations.csv), D10): 73 distinct literal names. The table uses archive prefixes **MF** and **UK** defined below; gap-only peers identify a missing or unbound side, and every aligned use is retained in the register. A cluster, an alternate index, the access path to that index, and physical components remain distinct names. Relative generations such as `(+1)` do not create separate shared names. GAP-0191 and GAP-0192 flag unproved hand-offs: evidence does not establish append, ordered read/reset and schedule-only protection across builds together. The positive dataset-name count already reaches band 4. Jobs and procs use the catalogued `DATEPARM` as input without a producer found after binding operations across the base and both archives; the generated job overrides that input inline (INT-0033, DEAD-0001, GAP-0175). The UniKix member job comments out the same dataset reference and uses inline data instead, so that comment is not an operation or a live whole-name hit [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANREPT:79-81].
+
+| ID | Literal dataset | Type | OUTSIDE peers or gap | Other side missing | Fragile hand-off | Example evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| INT-0002 | `AWS.CCDA.CUSTDATA.CLUSTER` | VSAM cluster | GAP-0011, MF!catalog/jcl/DEFCUST.jcl, UK!migrated_app/jcl/DEFCUST | yes | Not established as a hand-off | [app/jcl/DEFCUST.jcl:22], [app/jcl/DEFCUST.jcl:25-26] |
+| INT-0003 | `AWS.CUSTDATA.CLUSTER` | VSAM cluster | GAP-0176, MF!catalog/jcl/DEFCUST.jcl, UK!migrated_app/jcl/DEFCUST | yes | Not established as a hand-off | [app/jcl/DEFCUST.jcl:32], [app/jcl/DEFCUST.jcl:35-46] |
+| INT-0004 | `AWS.CUSTDATA.CLUSTER.DATA` | VSAM data component | MF!catalog/jcl/DEFCUST.jcl, UK!migrated_app/jcl/DEFCUST | no | Not established as a hand-off | [app/jcl/DEFCUST.jcl:32], [app/jcl/DEFCUST.jcl:35-46] |
+| INT-0005 | `AWS.CUSTDATA.CLUSTER.INDEX` | VSAM index component | MF!catalog/jcl/DEFCUST.jcl, UK!migrated_app/jcl/DEFCUST | no | Not established as a hand-off | [app/jcl/DEFCUST.jcl:32], [app/jcl/DEFCUST.jcl:35-46] |
+| INT-0006 | `AWS.M2.CARDDEMO.ACCTDATA.PS` | sequential dataset | GAP-0177, MF!catalog/jcl/ACCTFILE.jcl, MF!catalog/jcl/MFCATLG1.JCL, UK!migrated_app/jcl/ACCTFILE, UK!migrated_app/jcl/MFCATLG1 | yes | Not established as a hand-off | [app/jcl/ACCTFILE.jcl:54], [app/jcl/ACCTFILE.jcl:56-57] |
+| INT-0007 | `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/ACCTFILE.jcl, MF!catalog/jcl/CREASTMT.JCL, MF!catalog/jcl/INTCALC.jcl, MF!catalog/jcl/POSTTRAN.jcl, MF!catalog/jcl/READACCT.jcl, UK!migrated_app/cbl/COACTUPC.cl2, UK!migrated_app/cbl/COACTVWC.cl2, UK!migrated_app/cbl/COBIL00C.cl2, UK!migrated_app/jcl/ACCTFILE, UK!migrated_app/jcl/CREASTMT, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/POSTTRAN, UK!migrated_app/jcl/READACCT | no | Not established as a hand-off | [app/cbl/COACTUPC.cbl:3703-3727], [app/cbl/COACTUPC.cbl:3894-3919] |
+| INT-0008 | `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/ACCTFILE.jcl, UK!migrated_app/jcl/ACCTFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/ACCTFILE.jcl:33], [app/jcl/ACCTFILE.jcl:36-49] |
+| INT-0009 | `AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/ACCTFILE.jcl, UK!migrated_app/jcl/ACCTFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/ACCTFILE.jcl:33], [app/jcl/ACCTFILE.jcl:36-49] |
+| INT-0010 | `AWS.M2.CARDDEMO.CARDDATA.PS` | sequential dataset | GAP-0178, MF!catalog/jcl/CARDFILE.jcl, MF!catalog/jcl/MFCATLG1.JCL, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | yes | Not established as a hand-off | [app/jcl/CARDFILE.jcl:68], [app/jcl/CARDFILE.jcl:70-71] |
+| INT-0011 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX` | VSAM alternate index | MF!catalog/jcl/CARDFILE.jcl, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CARDFILE.jcl:107], [app/jcl/CARDFILE.jcl:110-112] |
+| INT-0012 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.DATA` | VSAM data component | MF!catalog/jcl/CARDFILE.jcl, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CARDFILE.jcl:80], [app/jcl/CARDFILE.jcl:83-92] |
+| INT-0013 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.INDEX` | VSAM index component | MF!catalog/jcl/CARDFILE.jcl, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CARDFILE.jcl:80], [app/jcl/CARDFILE.jcl:83-92] |
+| INT-0014 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.AIX.PATH` | VSAM path | MF!catalog/jcl/CARDFILE.jcl, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/cbl/COCRDSLC.cbl:783-807], [app/csd/CARDDEMO.CSD:13-14] |
+| INT-0015 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/CARDFILE.jcl, MF!catalog/jcl/READCARD.jcl, UK!migrated_app/cbl/COCRDLIC.cl2, UK!migrated_app/cbl/COCRDSLC.cl2, UK!migrated_app/cbl/COCRDUPC.cl2, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/READCARD | no | Not established as a hand-off | [app/cbl/COCRDLIC.cbl:1129-1136], [app/cbl/COCRDLIC.cbl:1146-1170] |
+| INT-0016 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/CARDFILE.jcl, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CARDFILE.jcl:47], [app/jcl/CARDFILE.jcl:50-63] |
+| INT-0017 | `AWS.M2.CARDDEMO.CARDDATA.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/CARDFILE.jcl, UK!migrated_app/jcl/CARDFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CARDFILE.jcl:47], [app/jcl/CARDFILE.jcl:50-63] |
+| INT-0018 | `AWS.M2.CARDDEMO.CARDXREF.PS` | sequential dataset | GAP-0179, MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | yes | Not established as a hand-off | [app/jcl/XREFFILE.jcl:57], [app/jcl/XREFFILE.jcl:59-60] |
+| INT-0019 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX` | VSAM alternate index | MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | no | Not established as a hand-off | [app/jcl/XREFFILE.jcl:97], [app/jcl/XREFFILE.jcl:100-102] |
+| INT-0020 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.DATA` | VSAM data component | MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | no | Not established as a hand-off | [app/jcl/XREFFILE.jcl:69], [app/jcl/XREFFILE.jcl:72-82] |
+| INT-0021 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.INDEX` | VSAM index component | MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | no | Not established as a hand-off | [app/jcl/XREFFILE.jcl:69], [app/jcl/XREFFILE.jcl:72-82] |
+| INT-0022 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.AIX.PATH` | VSAM path | MF!catalog/jcl/INTCALC.jcl, MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | no | Not established as a hand-off | [app/cbl/COACTUPC.cbl:3654-3678], [app/csd/CARDDEMO.CSD:63-65] |
+| INT-0023 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/CREASTMT.JCL, MF!catalog/jcl/INTCALC.jcl, MF!catalog/jcl/POSTTRAN.jcl, MF!catalog/jcl/READXREF.jcl, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/jcl/XREFFILE.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/cbl/COTRN02C.cl2, UK!migrated_app/jcl/CREASTMT, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/POSTTRAN, UK!migrated_app/jcl/READXREF, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/jcl/XREFFILE, UK!migrated_app/proc/TRANREPT | no | Not established as a hand-off | [app/cbl/CBTRN03C.cbl:33], [app/cbl/CBTRN03C.cbl:414-430] |
+| INT-0024 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | no | Not established as a hand-off | [app/jcl/XREFFILE.jcl:36], [app/jcl/XREFFILE.jcl:39-52] |
+| INT-0025 | `AWS.M2.CARDDEMO.CARDXREF.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/XREFFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/XREFFILE | no | Not established as a hand-off | [app/jcl/XREFFILE.jcl:36], [app/jcl/XREFFILE.jcl:39-52] |
+| INT-0026 | `AWS.M2.CARDDEMO.CUSTDATA.PS` | sequential dataset | GAP-0180, MF!catalog/jcl/CUSTFILE.jcl, MF!catalog/jcl/MFCATLG1.JCL, UK!migrated_app/jcl/CUSTFILE, UK!migrated_app/jcl/MFCATLG1 | yes | Not established as a hand-off | [app/jcl/CUSTFILE.jcl:64], [app/jcl/CUSTFILE.jcl:66-67] |
+| INT-0027 | `AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/CREASTMT.JCL, MF!catalog/jcl/CUSTFILE.jcl, MF!catalog/jcl/READCUST.jcl, UK!migrated_app/cbl/COACTUPC.cl2, UK!migrated_app/cbl/COACTVWC.cl2, UK!migrated_app/jcl/CREASTMT, UK!migrated_app/jcl/CUSTFILE, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/READCUST | no | Not established as a hand-off | [app/cbl/COACTUPC.cbl:3753-3777], [app/cbl/COACTUPC.cbl:3921-3942] |
+| INT-0028 | `AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/CUSTFILE.jcl, UK!migrated_app/jcl/CUSTFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CUSTFILE.jcl:43], [app/jcl/CUSTFILE.jcl:46-59] |
+| INT-0029 | `AWS.M2.CARDDEMO.CUSTDATA.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/CUSTFILE.jcl, UK!migrated_app/jcl/CUSTFILE, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/CUSTFILE.jcl:43], [app/jcl/CUSTFILE.jcl:46-59] |
+| INT-0030 | `AWS.M2.CARDDEMO.DALYREJS` | GDG base | GAP-0187, MF!catalog/jcl/DALYREJS.jcl, MF!catalog/jcl/POSTTRAN.jcl, UK!migrated_app/jcl/DALYREJS, UK!migrated_app/jcl/POSTTRAN | yes | Not established as a hand-off | [app/jcl/DALYREJS.jcl:21], [app/jcl/DALYREJS.jcl:24-28] |
+| INT-0031 | `AWS.M2.CARDDEMO.DALYTRAN.PS` | sequential dataset | GAP-0181, MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/POSTTRAN.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/POSTTRAN | yes | unknown | [app/cbl/CBTRN02C.cbl:29], [app/cbl/CBTRN02C.cbl:238-254] |
+| INT-0032 | `AWS.M2.CARDDEMO.DALYTRAN.PS.INIT` | sequential dataset | GAP-0182, MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/TRANFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANFILE | yes | Not established as a hand-off | [app/jcl/TRANFILE.jcl:67], [app/jcl/TRANFILE.jcl:69-70] |
+| INT-0033 | `AWS.M2.CARDDEMO.DATEPARM` | sequential dataset | GAP-0175, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/proc/TRANREPT | yes | Not established as a hand-off | [app/catlg/LISTCAT.txt:818], [app/cbl/CBTRN03C.cbl:55] |
+| INT-0034 | `AWS.M2.CARDDEMO.DISCGRP.PS` | sequential dataset | GAP-0183, MF!catalog/jcl/DISCGRP.jcl, MF!catalog/jcl/MFCATLG1.JCL, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/MFCATLG1 | yes | Not established as a hand-off | [app/jcl/DISCGRP.jcl:54], [app/jcl/DISCGRP.jcl:56-57] |
+| INT-0035 | `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/DISCGRP.jcl, MF!catalog/jcl/INTCALC.jcl, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/DISCGRP.jcl:54], [app/jcl/DISCGRP.jcl:58-59] |
+| INT-0036 | `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/DISCGRP.jcl, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/DISCGRP.jcl:33], [app/jcl/DISCGRP.jcl:36-49] |
+| INT-0037 | `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/DISCGRP.jcl, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/DISCGRP.jcl:33], [app/jcl/DISCGRP.jcl:36-49] |
+| INT-0038 | `AWS.M2.CARDDEMO.STATEMNT.HTML` | sequential dataset | GAP-0007, MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | yes | Not established as a hand-off | [app/cbl/CBSTM03A.CBL:40], [app/cbl/CBSTM03A.CBL:293] |
+| INT-0039 | `AWS.M2.CARDDEMO.STATEMNT.PS` | sequential dataset | GAP-0008, MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | yes | Not established as a hand-off | [app/cbl/CBSTM03A.CBL:39], [app/cbl/CBSTM03A.CBL:293] |
+| INT-0040 | `AWS.M2.CARDDEMO.SYSTRAN` | GDG base | MF!catalog/jcl/COMBTRAN.jcl, MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/INTCALC.jcl, UK!migrated_app/jcl/COMBTRAN, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/COMBTRAN.jcl:22], [app/jcl/COMBTRAN.jcl:25-26] |
+| INT-0041 | `AWS.M2.CARDDEMO.TCATBALF.BKUP` | GDG base | MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/PRTCATBL.jcl, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/PRTCATBL | no | Not established as a hand-off | [app/jcl/DEFGDGB.jcl:21], [app/jcl/DEFGDGB.jcl:42-46] |
+| INT-0042 | `AWS.M2.CARDDEMO.TCATBALF.PS` | sequential dataset | GAP-0184, MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/TCATBALF.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TCATBALF | yes | Not established as a hand-off | [app/jcl/TCATBALF.jcl:54], [app/jcl/TCATBALF.jcl:56-57] |
+| INT-0043 | `AWS.M2.CARDDEMO.TCATBALF.REPT` | sequential dataset | GAP-0188, MF!catalog/jcl/PRTCATBL.jcl, UK!migrated_app/jcl/PRTCATBL | yes | Not established as a hand-off | [app/jcl/PRTCATBL.jcl:43], [app/jcl/PRTCATBL.jcl:52] |
+| INT-0044 | `AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/INTCALC.jcl, MF!catalog/jcl/POSTTRAN.jcl, MF!catalog/jcl/PRTCATBL.jcl, MF!catalog/jcl/TCATBALF.jcl, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/POSTTRAN, UK!migrated_app/jcl/PRTCATBL, UK!migrated_app/jcl/TCATBALF | no | Not established as a hand-off | [app/cbl/CBACT04C.cbl:28], [app/cbl/CBACT04C.cbl:236-252] |
+| INT-0045 | `AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/TCATBALF.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TCATBALF | no | Not established as a hand-off | [app/jcl/TCATBALF.jcl:33], [app/jcl/TCATBALF.jcl:36-49] |
+| INT-0046 | `AWS.M2.CARDDEMO.TCATBALF.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/TCATBALF.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TCATBALF | no | Not established as a hand-off | [app/jcl/TCATBALF.jcl:33], [app/jcl/TCATBALF.jcl:36-49] |
+| INT-0047 | `AWS.M2.CARDDEMO.TRANCATG.PS` | sequential dataset | GAP-0185, MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/TRANCATG.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANCATG | yes | Not established as a hand-off | [app/jcl/TRANCATG.jcl:54], [app/jcl/TRANCATG.jcl:56-57] |
+| INT-0048 | `AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/TRANCATG.jcl, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANCATG, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/proc/TRANREPT | no | Not established as a hand-off | [app/cbl/CBTRN03C.cbl:45], [app/cbl/CBTRN03C.cbl:450-466] |
+| INT-0049 | `AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/TRANCATG.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANCATG | no | Not established as a hand-off | [app/jcl/TRANCATG.jcl:33], [app/jcl/TRANCATG.jcl:36-49] |
+| INT-0050 | `AWS.M2.CARDDEMO.TRANCATG.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/TRANCATG.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANCATG | no | Not established as a hand-off | [app/jcl/TRANCATG.jcl:33], [app/jcl/TRANCATG.jcl:36-49] |
+| INT-0051 | `AWS.M2.CARDDEMO.TRANREPT` | GDG base | GAP-0189, MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/REPTFILE.jcl, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/REPTFILE, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/proc/TRANREPT | yes | Not established as a hand-off | [app/cbl/CBTRN03C.cbl:51], [app/cbl/CBTRN03C.cbl:345] |
+| INT-0052 | `AWS.M2.CARDDEMO.TRANSACT.BKUP` | GDG base | MF!catalog/jcl/COMBTRAN.jcl, MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/TRANBKP.jcl, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/jcl/COMBTRAN, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANBKP, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/proc/TRANREPT | no | Not established as a hand-off | [app/cbl/CORPT00C.cbl:94], [app/ctl/REPROCT.ctl:15] |
+| INT-0053 | `AWS.M2.CARDDEMO.TRANSACT.COMBINED` | GDG base | MF!catalog/jcl/COMBTRAN.jcl, MF!catalog/jcl/DEFGDGB.jcl, UK!migrated_app/jcl/COMBTRAN, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/COMBTRAN.jcl:41], [app/jcl/COMBTRAN.jcl:43-44] |
+| INT-0054 | `AWS.M2.CARDDEMO.TRANSACT.DALY` | GDG base | MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/proc/TRANREPT | no | Not established as a hand-off | [app/cbl/CBTRN03C.cbl:29], [app/cbl/CBTRN03C.cbl:249] |
+| INT-0055 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` | VSAM alternate index | MF!catalog/jcl/TRANBKP.jcl, MF!catalog/jcl/TRANFILE.jcl, MF!catalog/jcl/TRANIDX.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANBKP, UK!migrated_app/jcl/TRANFILE, UK!migrated_app/jcl/TRANIDX | no | Not established as a hand-off | [app/jcl/TRANBKP.jcl:37], [app/jcl/TRANBKP.jcl:43-44] |
+| INT-0056 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.DATA` | VSAM data component | MF!catalog/jcl/TRANFILE.jcl, MF!catalog/jcl/TRANIDX.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANFILE, UK!migrated_app/jcl/TRANIDX | no | Not established as a hand-off | [app/jcl/TRANFILE.jcl:79], [app/jcl/TRANFILE.jcl:82-91] |
+| INT-0057 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.INDEX` | VSAM index component | MF!catalog/jcl/TRANFILE.jcl, MF!catalog/jcl/TRANIDX.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANFILE, UK!migrated_app/jcl/TRANIDX | no | Not established as a hand-off | [app/jcl/TRANFILE.jcl:79], [app/jcl/TRANFILE.jcl:82-91] |
+| INT-0058 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX.PATH` | VSAM path | GAP-0190, MF!catalog/jcl/TRANFILE.jcl, MF!catalog/jcl/TRANIDX.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANFILE, UK!migrated_app/jcl/TRANIDX | yes | Not established as a hand-off | [app/jcl/TRANFILE.jcl:96], [app/jcl/TRANFILE.jcl:99-101] |
+| INT-0059 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/COMBTRAN.jcl, MF!catalog/jcl/CREASTMT.JCL, MF!catalog/jcl/POSTTRAN.jcl, MF!catalog/jcl/TRANBKP.jcl, MF!catalog/jcl/TRANFILE.jcl, MF!catalog/jcl/TRANIDX.jcl, MF!catalog/jcl/TRANREPT.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/cbl/COBIL00C.cl2, UK!migrated_app/cbl/COTRN00C.cl2, UK!migrated_app/cbl/COTRN01C.cl2, UK!migrated_app/cbl/COTRN02C.cl2, UK!migrated_app/jcl/COMBTRAN, UK!migrated_app/jcl/CREASTMT, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/POSTTRAN, UK!migrated_app/jcl/TRANBKP, UK!migrated_app/jcl/TRANFILE, UK!migrated_app/jcl/TRANIDX, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/proc/TRANREPT | no | unknown | [app/cbl/COBIL00C.cbl:443-465], [app/cbl/COBIL00C.cbl:474-496] |
+| INT-0060 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/TRANBKP.jcl, MF!catalog/jcl/TRANFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANBKP, UK!migrated_app/jcl/TRANFILE | no | Not established as a hand-off | [app/jcl/TRANBKP.jcl:51], [app/jcl/TRANBKP.jcl:54-67] |
+| INT-0061 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/TRANBKP.jcl, MF!catalog/jcl/TRANFILE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANBKP, UK!migrated_app/jcl/TRANFILE | no | Not established as a hand-off | [app/jcl/TRANBKP.jcl:51], [app/jcl/TRANBKP.jcl:54-67] |
+| INT-0062 | `AWS.M2.CARDDEMO.TRANTYPE.PS` | sequential dataset | GAP-0186, MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/TRANTYPE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANTYPE | yes | Not established as a hand-off | [app/jcl/TRANTYPE.jcl:54], [app/jcl/TRANTYPE.jcl:56-57] |
+| INT-0063 | `AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/TRANREPT.jcl, MF!catalog/jcl/TRANTYPE.jcl, MF!catalog/proc/TRANREPT.PRC, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANREPT, UK!migrated_app/jcl/TRANTYPE, UK!migrated_app/proc/TRANREPT | no | Not established as a hand-off | [app/cbl/CBTRN03C.cbl:39], [app/cbl/CBTRN03C.cbl:432-448] |
+| INT-0064 | `AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/TRANTYPE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANTYPE | no | Not established as a hand-off | [app/jcl/TRANTYPE.jcl:33], [app/jcl/TRANTYPE.jcl:36-49] |
+| INT-0065 | `AWS.M2.CARDDEMO.TRANTYPE.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/TRANTYPE.jcl, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TRANTYPE | no | Not established as a hand-off | [app/jcl/TRANTYPE.jcl:33], [app/jcl/TRANTYPE.jcl:36-49] |
+| INT-0066 | `AWS.M2.CARDDEMO.TRXFL.DATA` | VSAM data component | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | [app/jcl/CREASTMT.JCL:22], [app/jcl/CREASTMT.JCL:29-39] |
+| INT-0067 | `AWS.M2.CARDDEMO.TRXFL.INDEX` | VSAM index component | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | [app/jcl/CREASTMT.JCL:22], [app/jcl/CREASTMT.JCL:29-39] |
+| INT-0068 | `AWS.M2.CARDDEMO.TRXFL.SEQ` | sequential dataset | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | [app/jcl/CREASTMT.JCL:56], [app/jcl/CREASTMT.JCL:58] |
+| INT-0069 | `AWS.M2.CARDDEMO.TRXFL.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | [app/cbl/CBSTM03A.CBL:731-753], [app/cbl/CBSTM03A.CBL:832-846] |
+| INT-0070 | `AWS.M2.CARDDEMO.USRSEC.PS` | sequential dataset | MF!catalog/jcl/DUSRSECJ.jcl, UK!migrated_app/jcl/DUSRSECJ | no | Not established as a hand-off | [app/jcl/DUSRSECJ.jcl:80], [app/jcl/DUSRSECJ.jcl:82] |
+| INT-0071 | `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/DUSRSECJ.jcl, UK!migrated_app/cbl/COSGN00C.cl2, UK!migrated_app/cbl/COUSR00C.cl2, UK!migrated_app/cbl/COUSR01C.cl2, UK!migrated_app/cbl/COUSR02C.cl2, UK!migrated_app/cbl/COUSR03C.cl2, UK!migrated_app/jcl/DUSRSECJ, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/cbl/COSGN00C.cbl:211-235], [app/csd/CARDDEMO.CSD:88-89] |
+| INT-0072 | `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS.DAT` | VSAM data component | MF!catalog/jcl/DUSRSECJ.jcl, UK!migrated_app/jcl/DUSRSECJ | no | Not established as a hand-off | [app/jcl/DUSRSECJ.jcl:58], [app/jcl/DUSRSECJ.jcl:64-73] |
+| INT-0073 | `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS.IDX` | VSAM index component | MF!catalog/jcl/DUSRSECJ.jcl, UK!migrated_app/jcl/DUSRSECJ | no | Not established as a hand-off | [app/jcl/DUSRSECJ.jcl:58], [app/jcl/DUSRSECJ.jcl:64-73] |
+| INT-0074 | `OEM.CICSTS.DFHCSD` | CICS system definition dataset | GAP-0004, MF!catalog/jcl/CBADMCDJ.jcl, UK!migrated_app/jcl/CBADMCDJ | yes | Not established as a hand-off | [app/jcl/CBADMCDJ.jcl:27], [app/jcl/CBADMCDJ.jcl:30] |
+
+**Shared tables and IMS segments:** no object row in [integrations.csv](integrations.csv). The relational and IMS queries in part 2 return no base hits; missing source still leaves the actual total open (D9; GAP-0115). PostgreSQL in a runtime variant is not a base database.
+
+**Dependency clusters** combine established calls and recorded shared objects with actual member identities; an unspecified missing side in an object row is not turned into a fabricated module. Member readiness is the lower of source resolution and static construct percentages using that member's own references; an empty category is not applicable, while missing source is unknown. Unknown is weaker than Low, then Medium, then High. Possible-only neighbours do not join the groups. Detail: [call-edges.csv](call-edges.csv), [integrations.csv](integrations.csv) and [units.csv](units.csv).
+
+| Cluster | INSIDE members | OUTSIDE members or missing sides | Weakest member | Readiness | Possible-only neighbours |
+| --- | --- | --- | --- | --- | --- |
+| C1 | TRAN:app/csd/CARDDEMO.CSD:CDV1 | GAP-0115 | GAP-0115 | Unknown | None found |
+| C2 | COCRDSLC (UNIT-0016), TRNRPT00 (UNIT-0020), ACCTFILE (UNIT-0030), CARDFILE (UNIT-0031), COMBTRAN (UNIT-0034), CREASTMT (UNIT-0035), CUSTFILE (UNIT-0036), DEFGDGB (UNIT-0039), DISCGRP (UNIT-0040), DUSRSECJ (UNIT-0041), POSTTRAN (UNIT-0044), TCATBALF (UNIT-0051), TRANBKP (UNIT-0052), TRANCATG (UNIT-0053), TRANFILE (UNIT-0054), TRANREPT (UNIT-0056), TRANTYPE (UNIT-0057), XREFFILE (UNIT-0058), TRANREPT (UNIT-0060) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/ACCTFILE.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CARDFILE.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/COMBTRAN.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CREASTMT.JCL, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CUSTFILE.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DEFGDGB.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DISCGRP.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DUSRSECJ.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG1.JCL, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/POSTTRAN.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TCATBALF.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANBKP.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANCATG.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANFILE.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANREPT.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANTYPE.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/XREFFILE.jcl, OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/proc/TRANREPT.PRC, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDSLC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/ACCTFILE, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CARDFILE, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/COMBTRAN, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CREASTMT, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CUSTFILE, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/DEFGDGB, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/DISCGRP, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/DUSRSECJ, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/MFCATLG1, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/POSTTRAN, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TCATBALF, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANBKP, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANCATG, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANFILE, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANREPT, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANTYPE, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/XREFFILE, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/proc/TRANREPT | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG1.JCL | 0.0% (Low) | GAP-0154, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDLIC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CCDL, UNIT-0006, UNIT-0009, UNIT-0010, UNIT-0015, UNIT-0018, UNIT-0059 |
+| C3 | CBADMCDJ (UNIT-0032) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CBADMCDJ.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CBADMCDJ | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CBADMCDJ.jcl | 0.0% (Low) | None found |
+| C4 | DALYREJS (UNIT-0037) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DALYREJS.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/DALYREJS | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DALYREJS.jcl | 100.0% (High) | None found |
+| C5 | DEFCUST (UNIT-0038) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DEFCUST.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/DEFCUST | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DEFCUST.jcl | 75.0% (Medium) | None found |
+| C6 | COACTUPC (UNIT-0011), COACTVWC (UNIT-0012), COBIL00C (UNIT-0014), COTRN02C (UNIT-0024), INTCALC (UNIT-0042) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/INTCALC.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COACTUPC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COACTVWC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COBIL00C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN02C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/INTCALC | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COACTUPC.cl2 | 50.0% (Low) | GAP-0151, GAP-0152, GAP-0153, GAP-0157, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CAUP, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CAVW, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CB00, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CT02, UNIT-0004, UNIT-0018, UNIT-0021, UNIT-0029 |
+| C7 | PRTCATBL (UNIT-0045) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/PRTCATBL.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/PRTCATBL | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/PRTCATBL.jcl | 100.0% (High) | None found |
+| C8 | READACCT (UNIT-0046) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READACCT.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/READACCT | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READACCT.jcl | 50.0% (Low) | UNIT-0001 |
+| C9 | READCARD (UNIT-0047) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READCARD.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/READCARD | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READCARD.jcl | 50.0% (Low) | UNIT-0002 |
+| C10 | READCUST (UNIT-0048) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READCUST.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/READCUST | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READCUST.jcl | 50.0% (Low) | UNIT-0005 |
+| C11 | READXREF (UNIT-0049) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READXREF.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/READXREF | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/READXREF.jcl | 50.0% (Low) | UNIT-0003 |
+| C12 | REPTFILE (UNIT-0050) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/REPTFILE.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/REPTFILE | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/REPTFILE.jcl | 100.0% (High) | None found |
+| C13 | TRANIDX (UNIT-0055) | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANIDX.jcl, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANIDX | OUTSIDE:samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/TRANIDX.jcl | 100.0% (High) | None found |
+| C14 | COCRDLIC (UNIT-0015) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDLIC.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDLIC.cl2 | 40.0% (Low) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDSLC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDUPC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CCLI, UNIT-0016, UNIT-0017, UNIT-0018 |
+| C15 | COCRDUPC (UNIT-0017) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDUPC.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDUPC.cl2 | 66.7% (Medium) | GAP-0155, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COCRDLIC.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CCUP, UNIT-0015, UNIT-0018 |
+| C16 | COSGN00C (UNIT-0021) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COSGN00C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COSGN00C.cl2 | 50.0% (Low) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COADM01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COBIL00C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/CORPT00C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN00C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN02C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR00C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR02C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR03C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CC00, UNIT-0013, UNIT-0018 |
+| C17 | COTRN00C (UNIT-0022) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN00C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN00C.cl2 | 50.0% (Low) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN01C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CT00, UNIT-0018, UNIT-0021, UNIT-0023 |
+| C18 | COTRN01C (UNIT-0023) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN01C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN01C.cl2 | 66.7% (Medium) | GAP-0156, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COMEN01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COTRN00C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CT01, UNIT-0018, UNIT-0021, UNIT-0022 |
+| C19 | COUSR00C (UNIT-0025) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR00C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR00C.cl2 | 40.0% (Low) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COADM01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR02C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR03C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CU00, UNIT-0013, UNIT-0021, UNIT-0027, UNIT-0028 |
+| C20 | COUSR01C (UNIT-0026) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR01C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR01C.cl2 | 66.7% (Medium) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COADM01C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CU01, UNIT-0013, UNIT-0021 |
+| C21 | COUSR02C (UNIT-0027) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR02C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR02C.cl2 | 66.7% (Medium) | GAP-0158, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COADM01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR00C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CU02, UNIT-0013, UNIT-0021, UNIT-0025 |
+| C22 | COUSR03C (UNIT-0028) | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR03C.cl2 | OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR03C.cl2 | 66.7% (Medium) | GAP-0159, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COADM01C.cl2, OUTSIDE:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COUSR00C.cl2, TRAN:samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/catlg/tpe/pct.lst:CU03, UNIT-0013, UNIT-0021, UNIT-0025 |
+
+**Inferred co-moves:** the named variant peers in each dataset-sharing cluster are potential co-moves if they use the same deployed data contract; the source does not show a physical allocation or owner. The missing `COCRDSEC` target and candidate-only peers remain unresolved dependencies, not proven running participants. There is no implied migration order.
+
+**Platform services** are excluded from D8–D10 and reference readiness ([call-edges.csv](call-edges.csv), [units.csv](units.csv)); D5 asks separately whether a platform layer is in use.
+
+| Service | Called from or used by | Evidence |
+| --- | --- | --- |
+| Language Environment date/abend routines `CEEDAYS`, `CEE3ABD` | Date routine and batch error paths | [app/cbl/CSUTLDTC.cbl:116], [app/cbl/CBTRN02C.cbl:711] |
+| `IDCAMS` | Indexed dataset definition and copy utilities | [app/jcl/ACCTFILE.jcl:36-49], [app/proc/REPROC.prc:21-28] |
+| `SORT` and `IEBGENER` | Report filtering, sequential copy | [app/proc/TRANREPT.prc:35-46], [app/jcl/DUSRSECJ.jcl:32-34] |
+| `IEFBR14` | Allocation/deletion step | [app/jcl/PRTCATBL.jcl:21-26] |
+| `SDSF` | Jobs sending operator commands to CICS | [app/jcl/CLOSEFIL.jcl:22-30], [app/jcl/OPENFIL.jcl:22-30] |
+| `DFHCSDUP` | Definition update utility in `CBADMCDJ` | [app/jcl/CBADMCDJ.jcl:27-32] |
+| CICS command services and internal reader | Online programs and `CORPT00C` job submission | [app/cbl/COMEN01C.cbl:107-110], [app/cbl/CORPT00C.cbl:515-535], [app/csd/CARDDEMO.CSD:499-503] |
+| Supplied copybooks `DFHAID`, `DFHBMSCA` | Screen attention codes and map attributes | [app/cbl/COADM01C.cbl:60-61] |
+
+**Runtime variants, both OUTSIDE** ([D1 comparison](dimensions.csv)):
+
+- **MF** = `samples/m2/mf/CardDemo_runtime.zip`: holds job/proc members, `csd/CARDDEMO.CSD`, compiled `loadlib/` modules and `xa/ESPGSQLXA64.so`, a PostgreSQL module outside the base.
+- **UK** = `samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip`: `migrated_app/` holds source, jobs, maps, layouts and catalogue tables, including a variant-only `SDSF` program.
+
+The comparison matches MF `catalog/{jcl,proc}` and UK `migrated_app/{jcl,proc,cbl,cpy,bms}` against the corresponding base types by case-insensitive stem. It uses line equality after removing carriage returns and trailing blanks; `__MACOSX/` metadata is excluded. Every added or different selected member is listed below. The comparison does not claim equivalence of compiled modules.
+
+| Comparison | Archive | Member |
+| --- | --- | --- |
+| Added | MF | `catalog/jcl/MFCATLG1.JCL` |
+| Added | MF | `catalog/jcl/MFCATLG2.JCL` |
+| Added | UK | `migrated_app/cbl/SDSF.cbl` |
+| Added | UK | `migrated_app/jcl/MFCATLG1` |
+| Different | MF | `catalog/proc/TRANREPT.PRC` |
+| Different | UK | `migrated_app/bms/COACTUP.bms` |
+| Different | UK | `migrated_app/bms/COACTVW.bms` |
+| Different | UK | `migrated_app/cbl/CBSTM03A.cbl` |
+| Different | UK | `migrated_app/cbl/COACTUPC.cl2` |
+| Different | UK | `migrated_app/cbl/COCRDUPC.cl2` |
+| Different | UK | `migrated_app/cbl/CSUTLDTC.cbl` |
+| Different | UK | `migrated_app/cpy/CSUTLDPY` |
+| Different | UK | `migrated_app/cpy/CUSTREC` |
+| Different | UK | `migrated_app/jcl/COMBTRAN` |
+| Different | UK | `migrated_app/jcl/CREASTMT` |
+| Different | UK | `migrated_app/jcl/DUSRSECJ` |
+| Different | UK | `migrated_app/jcl/POSTTRAN` |
+| Different | UK | `migrated_app/jcl/TRANBKP` |
+| Different | UK | `migrated_app/jcl/TRANREPT` |
+| Different | UK | `migrated_app/proc/TRANREPT` |
+
+## 12. Size basis
+
+The assessed source is a clean standalone snapshot, and the recorded size totals separate invocable units from shared supporting definitions.
+
+**Measure snapshot** `93e0b6cd07cfab029c53848b3e63e946749bd1f2`, run date **2026-12-31** ([score.csv](score.csv)); **pre-write checkout HEAD** `c1405df4f2a5f8e0d1c42214d3c3dc392d590ecd` on the same date. The full source inventory matches both commits outside `docs/complexity/`; intervening commits changed assessment artifacts only. There were no modified, untracked, ignored, missing or unreadable evidence files and no `+local` suffix; no local file deviations need hashes. Source totals are not lower bounds for the readable base. Counts about schedules, runtime calls and actual allocations are not in these totals.
+
+**Attribution:** 148 INSIDE, 19 OUTSIDE, 0 unattributed physical files ([D1](dimensions.csv)). The variant test takes precedence: no alternate build was found inside `app/`, and both archives and their contents are OUTSIDE supporting evidence. Base unit roles are `app/{cbl,jcl,proc}`. `app/{cpy,cpy-bms,bms,csd,ctl}` provides support; `app/{catlg,data}` supplies names and records, not counted lines. `.gitkeep` marks directories, not source. OUTSIDE compile sample jobs and procs are code context, the README and diagrams are leads, and the four root governance files are governance. Neither `.git/` nor `docs/complexity/` belongs to the evidence inventory. Archive member contents are inspected without extraction into the checkout; member counts are not added to the physical file denominator.
+
+[Units](units.csv), [D1](dimensions.csv) and [dead-code basis](dead-code.csv): 14,727 active own lines, 15,953 all own lines. Supporting lines are counted once per distinct member, not once per usage. Blank/comment lines are excluded. Generated job `TRNRPT00` has no separate own lines; its source belongs to `CORPT00C` (UNIT-0019).
+
+| Language | Active unit lines | Active support lines | Inactive support lines | All INSIDE lines |
+| --- | --- | --- | --- | --- |
+| BMS | 0 | 4113 | 0 | 4113 |
+| CICS definitions | 0 | 505 | 0 | 505 |
+| COBOL | 13885 | 7492 | 7 | 22332 |
+| Control statements | 0 | 1 | 0 | 1 |
+| JCL | 842 | 0 | 0 | 1120 |
+
+**Unit counts** ([units.csv](units.csv)) and **support counts** ([D1](dimensions.csv)); active means reachable under the documented roots. Job rows include the generated job.
+
+| Unit class | All | Active |
+| --- | --- | --- |
+| program | 28 | 23 |
+| job | 30 | 20 |
+| proc | 2 | 2 |
+
+| Support class | All | Active |
+| --- | --- | --- |
+| Copybooks (including symbolic screen layouts) | 45 | 44 |
+| BMS maps | 17 | 17 |
+| CICS definitions | 1 | 1 |
+| Control members | 1 | 1 |
+
+[Workflows](workflows.csv): 122 expanded batch step rows across manual, submitted and isolated chains; repeats count, online rows do not. [Dimensions](dimensions.csv) D3/D9 report no relational tables or IMS segments evidenced in base, not a closed D9 band. D10 identifies 215 base dataset names: 73 from unit references and 142 additional definition/catalogue names. JCL and catalogue discrepancies and exceptional DD names are logged in [gaps.csv](gaps.csv). D6's actual scheduled step count is unknown.
+
+**Denominator commands.** In the score-linked measures, the source manifest was built by hashing every readable file outside `.git/` and `docs/complexity/`, sorting paths, and retaining the filename from each SHA-256 entry (`evidence.txt`). The scoring tool is the canonical source for the scenario, support, attribution, table and definition-only metrics. The following reconciliation command uses the corresponding CSV fields, without scanning unowned files or the narrative for additional evidence.
+
+```bash
+python3 -B - <<'PY'
+import csv
+from collections import Counter
+from pathlib import Path
+
+def rows(name):
+    with (Path('docs/complexity') / (name + '.csv')).open(newline='') as source:
+        return list(csv.DictReader(source))
+
+units = rows('units')
+active = [x for x in units if x['active'] == 'yes']
+for group in (units, active):
+    print('unit types:', Counter(x['unit_type'] for x in group))
+    print('own lines:', {lang: sum(int(x['active_lines']) for x in group
+                                  if x['language'] == lang)
+                         for lang in sorted({x['language'] for x in group})})
+print('all unit lines:', sum(int(x['active_lines']) for x in units))
+print('basis lines:', {(x['language'], x['unit_class']): int(x['basis_lines'])
+                       for x in rows('dead-code') if x['row_kind'] == 'basis'})
+print('steps by kind:', Counter(x['wf_kind'] for x in rows('workflows')))
+print('distinct unit dataset names:', len({ref.split('=', 1)[0]
+      for x in units for ref in x['dsn_refs'].split(';') if ref}))
+for x in rows('dimensions'):
+    if x['number'] in {'1', '3', '6', '9', '10'}:
+        keys = dict(pair.split('=', 1) for pair in x['raw_metric'].split(';'))
+        print('D' + x['number'], {k: v for k, v in keys.items()
+              if not k.startswith('variant_') and not k.endswith('_query')})
+PY
+```
+
+## 13. Representation
+
+The record layouts rely on byte positions, overlapping fields and fixed numeric representations, and the exact data code page remains unspecified.
+
+[Dimension 3](dimensions.csv) counts a single indexed store (VSAM) and five flags: packed or binary fields, `REDEFINES` overlays, unspecified code page, unkeyed in-memory tables and byte-offset layouts. `OCCURS` defines repeated storage; it does not imply a database table. Copybook declarations enter this measure once per source member. The filler share uses declarations, not allocated bytes, and the packed-field count measures packed fields, not every binary declaration under the broader flag.
+
+| Feature | Value |
+| --- | --- |
+| Packed fields | 545 |
+| REDEFINES overlays | 554 |
+| OCCURS declarations | 29 |
+| Unkeyed in-memory tables | 29 |
+| Filler declarations (not bytes) | 1605/7331 (21.9%) |
+| Key fields | FD-ACCT-ID, FD-CARD-NUM, FD-CUST-ID, FD-DISCGRP-KEY, FD-TRAN-CAT-KEY, FD-TRAN-TYPE, FD-TRANS-ID, FD-TRNXS-ID, FD-XREF-ACCT-ID, FD-XREF-CARD-NUM |
+| Alternate indexes | 3 |
+| Relational tables or IMS segments evidenced in base | 0 |
+
+Key definitions are tied to their indexed files: account key 11 bytes at offset 0 [app/jcl/ACCTFILE.jcl:36-49]; card key 16 at offset 0 and its alternate key 11 at offset 16 [app/jcl/CARDFILE.jcl:48-55], [app/jcl/CARDFILE.jcl:83-87]; card cross-reference key 16 at offset 0 and its alternate key 11 at offset 25 [app/jcl/XREFFILE.jcl:39-45], [app/jcl/XREFFILE.jcl:72-76]; transaction alternate key 26 at offset 304 [app/jcl/TRANIDX.jcl:25-29]. Base definitions bind card, cross-reference and transaction index paths to named files [app/csd/CARDDEMO.CSD:13-90]. The report sort also reads literal byte ranges [app/jcl/TRANREPT.jcl:41-42], and account update uses reference modification against the communication area [app/cbl/COACTUPC.cbl:1010-1013]. Extended Binary Coded Decimal Interchange Code (EBCDIC) is named as an encoding family by the sample data path, not as a code page (GAP-0164); this is a positive D3 flag and an open readiness decision.
+
+## 14. Readiness
+
+Most source references resolve, but shared-object ownership and platform decisions keep the lowest readiness category at zero.
+
+The six categories below come from the committed [score.csv](score.csv) row. Each counts resolved divided by applicable items; an empty known denominator is N/A and an unknown denominator is not a percentage. Distinct platform services and crossings from OUTSIDE into the base are not readiness inputs. A named target with no source can still be a known static construct. The transaction definition artifact is present in source; this does not prove installation.
+
+| Category | Item basis | Resolved | Applicable | Readiness |
+| --- | --- | --- | --- | --- |
+| Source resolution | Distinct targets, copybooks, dataset names and any database objects | 162 | 179 | 90.5% |
+| Static constructs | Distinct call/transfer sites and dataset names; SQL statements if present | 126 | 135 | 93.3% |
+| Required artifacts present | Scheduler definitions, transaction definitions and calendar | 1 | 3 | 33.3% |
+| Finding confidence | Labelled findings and distinct signal-type/unit pairs | 907 | 1019 | 89.0% |
+| Shared-object visibility | Other side present with a named owner | 0 | 73 | 0.0% |
+| Decisions made | Source- or owner-set platform decisions | 0 | 9 | 0.0% |
+
+**Headline and band:** **0.0% · Low** (FINAL). The headline is the lowest known applicable percentage, not an average. Readiness status describes completeness of these denominators; it is separate from the provisional complexity score. [Backlog](backlog.csv), [integrations](integrations.csv) and [gaps](gaps.csv) explain the open artifacts, ownerless objects and platform decisions. A signal pair contributes one item; every label for the pair must qualify for the numerator.
+
+## 15. Gaps and validation backlog
+
+The open items show where source evidence cannot establish what runs, what owns the data, or how accurately the control flow is measured.
+
+The [gap ledger](gaps.csv) gives the exact evidence and band effect for each ID below. Groups list IDs with the same classification limits and label; range notation includes each ID between its endpoints. Confirmed skips and catalogue reconciliations are audits, not new unresolved dependencies. The [validation backlog](backlog.csv) records the associated artifacts, questions and signals. No value is substituted for an unresolved item.
+
+| Impacted classification or audit | Label | Gap IDs |
+| --- | --- | --- |
+| D10 count audit | CONFIRMED | GAP-0001–GAP-0003, GAP-0006, GAP-0014–GAP-0016, GAP-0018, GAP-0020, GAP-0022, GAP-0024, GAP-0027–GAP-0029, GAP-0032–GAP-0034, GAP-0194–GAP-0227, GAP-0348–GAP-0374 |
+| D10 count audit;proc DD binding | CONFIRMED | GAP-0031 |
+| OUTSIDE compilation peer readiness | INFERRED | GAP-0112–GAP-0114 |
+| catalogue/JCL reconciliation | INFERRED | GAP-0009, GAP-0228–GAP-0239 |
+| cluster peer readiness;possible crossings | INFERRED | GAP-0121–GAP-0125, GAP-0129, GAP-0139, GAP-0146–GAP-0150 |
+| cluster peer readiness;possible crossings | REQUIRES-SME | GAP-0035–GAP-0042, GAP-0046, GAP-0050, GAP-0055, GAP-0059–GAP-0061, GAP-0071, GAP-0074, GAP-0077, GAP-0081, GAP-0085–GAP-0086, GAP-0092, GAP-0126–GAP-0128, GAP-0130–GAP-0132 |
+| control-flow certainty;paragraph reachability;dead-code private items | INFERRED | GAP-0162 |
+| dataset operation direction;dead-code dataset classification | INFERRED | GAP-0013 |
+| dataset operation direction;dead-code dataset classification;cluster peer readiness | INFERRED | GAP-0241–GAP-0245 |
+| dead-code dataset classification;catalogue/JCL reconciliation | INFERRED | GAP-0007–GAP-0008, GAP-0176 |
+| dead-code dataset classification;input provenance | INFERRED | GAP-0175 |
+| dead-code dataset classification;output provenance | INFERRED | GAP-0187–GAP-0190 |
+| endpoint classification;endpoint owner | INFERRED | GAP-0167 |
+| fragile hand-off;shared-object visibility;readiness 5 | INFERRED | GAP-0192 |
+| fragile hand-off;workflow order;shared-object visibility | INFERRED | GAP-0191 |
+| input provenance;dead-code dataset classification | INFERRED | GAP-0177–GAP-0186 |
+| platform attribution | INFERRED | GAP-0163 |
+| platform attribution;readiness 6 | INFERRED | GAP-0240 |
+| possible crossings;cluster peer readiness | INFERRED | GAP-0043–GAP-0044, GAP-0047, GAP-0049, GAP-0051, GAP-0053–GAP-0054, GAP-0056, GAP-0058, GAP-0062–GAP-0064, GAP-0068–GAP-0070, GAP-0072, GAP-0075, GAP-0078, GAP-0080, GAP-0082, GAP-0084, GAP-0087–GAP-0088, GAP-0091, GAP-0093, GAP-0095–GAP-0096, GAP-0098, GAP-0100, GAP-0102, GAP-0104, GAP-0106, GAP-0108, GAP-0110, GAP-0133, GAP-0135, GAP-0137, GAP-0140, GAP-0142, GAP-0144 |
+| possible crossings;cluster peer readiness;dead-code unit classification | INFERRED | GAP-0045, GAP-0048, GAP-0052, GAP-0057, GAP-0065–GAP-0067, GAP-0073, GAP-0076, GAP-0079, GAP-0083, GAP-0089–GAP-0090, GAP-0094, GAP-0097, GAP-0099, GAP-0101, GAP-0103, GAP-0105, GAP-0107, GAP-0109, GAP-0111, GAP-0134, GAP-0136, GAP-0138, GAP-0141, GAP-0143, GAP-0145 |
+| potential source resolution;dead-code units;dead-code copybooks | INFERRED | GAP-0170–GAP-0174 |
+| readiness 1;online successor and depth;dead-code units;dead-code copybooks;dead-code control decks | INFERRED | GAP-0115 |
+| readiness 1;other side;dataset operation direction;dead-code dataset classification | INFERRED | GAP-0004 |
+| readiness 1;other side;dead-code dataset classification | INFERRED | GAP-0011 |
+| readiness 1;possible crossings;dead-code units;dead-code copybooks | INFERRED | GAP-0116–GAP-0120 |
+| readiness 1;readiness 2;online successor and depth;dead-code unit classification | INFERRED | GAP-0151–GAP-0159 |
+| readiness 3;active status;dead-code job classification;workflow day offset and external waits | INFERRED | GAP-0005, GAP-0010, GAP-0012, GAP-0017, GAP-0019, GAP-0021, GAP-0023, GAP-0025–GAP-0026, GAP-0030 |
+| readiness 3;readiness 6;workflow day offsets;cross-day successors | INFERRED | GAP-0161 |
+| readiness 3;readiness 6;workflow schedules;external waits;day offsets;dead-code jobs | INFERRED | GAP-0160 |
+| readiness 4;business-rule signal meaning | REQUIRES-SME | GAP-0246–GAP-0347 |
+| readiness 5;shared dataset owner;peer deployment | INFERRED | GAP-0193 |
+| readiness 6 | INFERRED | GAP-0164–GAP-0166 |
+| readiness 6;entry point confirmation;possible crossings | INFERRED | GAP-0169 |
+| submission confirmation;workflow external wait;endpoint owner | INFERRED | GAP-0168 |
+
+**Open artifact and platform decisions** ([backlog.csv](backlog.csv)).
+
+| Item | Open artifact or decision | Gap |
+| --- | --- | --- |
+| BL-0001 | Scheduler definitions | GAP-0160 |
+| BL-0003 | Execution calendars | GAP-0161 |
+| BL-0004 | Base data code page | GAP-0164 |
+| BL-0005 | Base COBOL compiler level | GAP-0165 |
+| BL-0006 | Base COBOL numeric options | GAP-0165 |
+| BL-0007 | Deployed scheduler | GAP-0160 |
+| BL-0008 | Deployed calendar and day boundaries | GAP-0161 |
+| BL-0009 | Deployed security manager | GAP-0166 |
+| BL-0010 | Installed CICS definition set | GAP-0169 |
+| BL-0011 | Deployed operating system release | GAP-0240 |
+| BL-0012 | Deployed CICS runtime version | GAP-0240 |
+
+**Unresolved signal rows** ([backlog.csv](backlog.csv)); each row carries all its location evidence. An occurrence count measures sites rather than independent rules.
+
+| Signal type | Unresolved backlog IDs | Occurrence count in unresolved rows |
+| --- | --- | --- |
+| collation-or-bit-level-logic | BL-0028, BL-0038, BL-0041, BL-0045, BL-0049, BL-0052, BL-0055, BL-0059, BL-0063, BL-0066, BL-0069, BL-0073, BL-0076, BL-0078, BL-0081, BL-0085, BL-0088, BL-0092, BL-0096, BL-0099, BL-0102, BL-0107–BL-0108, BL-0112, BL-0116, BL-0120 | 364 |
+| date-and-calendar-logic | BL-0014, BL-0018, BL-0022, BL-0026, BL-0030, BL-0034, BL-0036, BL-0039, BL-0047, BL-0050, BL-0053, BL-0056, BL-0061, BL-0064, BL-0067, BL-0070–BL-0071, BL-0079, BL-0083, BL-0086, BL-0089, BL-0094, BL-0097, BL-0100, BL-0103–BL-0104, BL-0115, BL-0119 | 1110 |
+| hard-coded-constants | BL-0013, BL-0016, BL-0019, BL-0021, BL-0024, BL-0027, BL-0031–BL-0032, BL-0035, BL-0040, BL-0044, BL-0048, BL-0051, BL-0054, BL-0058, BL-0062, BL-0065, BL-0068, BL-0072, BL-0077, BL-0080, BL-0084, BL-0087, BL-0091, BL-0095, BL-0098, BL-0101, BL-0106, BL-0109, BL-0111, BL-0113, BL-0117, BL-0121 | 2438 |
+| rounded-or-fixed-point-arithmetic | BL-0015, BL-0017, BL-0020, BL-0025, BL-0029, BL-0033, BL-0037, BL-0043, BL-0046, BL-0057, BL-0060, BL-0074, BL-0082, BL-0090, BL-0093 | 68 |
+
+## 16. Ambiguities
+
+These interpretations distinguish what the repository actually says from assumptions in the supplied description and from conventions needed to compute the assessment.
+
+**Model readings** ([dimensions.csv](dimensions.csv), [units.csv](units.csv), [call-edges.csv](call-edges.csv), [workflows.csv](workflows.csv), [integrations.csv](integrations.csv), [dead-code.csv](dead-code.csv), [score.csv](score.csv)).
+
+- **Activation and generated source.** The README supplies manual roots, not a scheduler. Activation scenarios are sensitivity checks. `TRNRPT00` is its own unit because it has a `JOB` statement and invokes a proc, but its literal lines count only in `CORPT00C`. `OPENFIL` and the `TRANREPT` proc use member names although their statements say `OEPNFIL` and `REPROC` [app/jcl/OPENFIL.jcl:1], [app/proc/TRANREPT.prc:1].
+- **Volume band.** Documented-active unit lines are band 1. Adding active support would yield 26,838 lines, band 2; D1 intentionally uses units only. Missing `COCRDSEC` is an OUTSIDE side, not missing bytes of any base member, so it opens D7–D9 rather than D1/D2 or estate coverage.
+- **Variants and data names.** Same-named programs or jobs stay scoped to their source; absent library binding preserves candidates, not guaranteed local or base execution. A generation suffix denotes a version of the base dataset. Different cluster, component, alternate-index and path names are not collapsed.
+- **Exact bands and gates.** Numeric zero bands use their literal limits; a zero floor on an open band is not proof of absence. The highest satisfied execution band wins because the band wording overlaps. `CEEDAYS` and `CEE3ABD` are inferred Language Environment routines and could be part of the base language runtime rather than an extra layer. The manual lists and generated submission do not count as scheduled workflows. JCL gates belong to each job occurrence; a utility-internal predicate is not a gate.
+- **Flow and liveness.** Essential complexity is an estimate from region reduction; exits from performed ranges can be overcounted. Cognitive complexity follows SonarSource's nesting approach, with this assessment mapping `EVALUATE` and looping `PERFORM` to nesting constructs. Units reached only from dead code can be DEAD-LIKELY despite a static reference. DEAD-CONFIRMED requires evidence that rules out other relevant paths.
+- **Readiness.** Percentages below 60% are Low, 60% to below 90% Medium, and 90% or more High. An unknown category leaves the band unknown unless a known category already fixes it at Low. Platform services are excluded from reference readiness, and outside peer readiness is member-specific.
+- **Register design and exclusions.** Extra join, basis and state fields preserve reproducibility. Only private data leaf declarations with the same no-name/no-enclosing-group-use result within one program are grouped in dead findings; every member range stays in `item_ranges`. The 59 rows therefore represent 121 items, not one item per row. The backlog groups distinct statement or declaration sites (including `COPY` evidence) per signal type, INSIDE unit and label: **4,003 occurrences, 109 rows, 105 signal pairs and 4 mixed-label pairs**. Any unresolved label keeps the entire pair out of readiness category 4's numerator. The gap table groups IDs for navigation, not as a change of register grain. Shared objects are kept in `integrations.csv`, separate from endpoint types.
+- **Documentation tooling.** The Python scripts are documentation deliverables only. A blocked output would remain explicitly missing, not reconstructed from an older run; any affected check belongs in part 15. Opaque variant binaries are evidence of artifacts, not executable inputs to this assessment. Sensitive values are redacted (for example, [README.md:157-158] and [app/jcl/DUSRSECJ.jcl:35-44]); path and line evidence does not reproduce those values.
+
+**Checked input claims** (the supplied stack description and README are leads, not runtime facts; source references and [technology query results](#2-languages-and-adapters) show the other side):
+
+| Claim | Evidence-based reading |
+| --- | --- |
+| No JCL job streams are included. | The unit register includes 29 job members plus the generated job; for example [app/jcl/POSTTRAN.jcl:1]. |
+| There are 18 online and 10 batch programs. | The enabled CSD mappings have 18 distinct handler names, 17 with base program source and one missing (CDV1 → `COCRDSEC`). 10 other programs serve batch paths, including the report writer `CBTRN03C` invoked by JCL even though its component is ONLINE-REPORT; `CSUTLDTC` is a shared date routine called from the online code, not an additional enabled transaction handler [app/csd/CARDDEMO.CSD:306-488], [app/cbl/COTRN02C.cbl:393-413], [app/cbl/CSUTLDTC.cbl:116]. `CBADMCDJ` also defines five different candidate transaction mappings; those definitions do not add enabled base source handlers [app/jcl/CBADMCDJ.jcl:147-157]. |
+| Transaction IDs include `CCVW`, `CBIL` and `CRPT`. | Neither definition set has these IDs; the CSD maps card view, bill payment and reports as `CCDL`, `CB00` and `CR00` [app/csd/CARDDEMO.CSD:306-488], [app/jcl/CBADMCDJ.jcl:147-157]. |
+| At least 13 CICS files are defined. | Eight file resources are defined in the CSD, none in the job's definition deck; this counts file resources, not DDs, programs or datasets [app/csd/CARDDEMO.CSD:1-98], [app/jcl/CBADMCDJ.jcl:44-159]. |
+| Programs use CICS LINK and HANDLE CONDITION. | The scoped queries in part 2 find neither. Source has `XCTL` and `HANDLE ABEND` instead [app/cbl/COACTUPC.cbl:956-959], [app/cbl/COACTUPC.cbl:862-864]. |
+| `CEESECS`, `CEEDATE` and `CEECBLDY` are used. | The vendor-routine search finds only `CEEDAYS` and `CEE3ABD` [app/cbl/CSUTLDTC.cbl:116], [app/cbl/CBTRN02C.cbl:711]; no matching routine source is present. |
+| The communication area is 1,024 bytes. | The shared layout totals 160 bytes; a calling program may append state, as in the 2,000-byte account update return [app/cpy/COCOM01Y.cpy:19-44], [app/cbl/COACTUPC.cbl:850], [app/cbl/COACTUPC.cbl:1010-1018]. |
+| Online report requests run the statement program `CBSTM03A`. | The generated job invokes `TRANREPT`, which runs `CBTRN03C`; `CREASTMT` invokes `CBSTM03A` for statements [app/cbl/CORPT00C.cbl:84-94], [app/proc/TRANREPT.prc:57], [app/jcl/CREASTMT.JCL:79-96]. |
+| Statements are written to generation data groups. | The statement outputs are ordinary dataset names; the report proc writes a generation [app/jcl/CREASTMT.JCL:87-96], [app/proc/TRANREPT.prc:74-78]. |
+| `CBACT01C`, `CBACT02C` and `CBACT03C` load the master files. | Each opens its named file for input only [app/cbl/CBACT01C.cbl:135], [app/cbl/CBACT02C.cbl:120], [app/cbl/CBACT03C.cbl:120]. |
+| `CLOSEFIL` and `OPENFIL` execute `IEFBR14` [README.md:247-252]. | Both run `SDSF` [app/jcl/CLOSEFIL.jcl:22], [app/jcl/OPENFIL.jcl:22]. |
+| RACF is used [README.md:37]. | The technology query finds no application-source calls and only negative catalogue attributes; the deployed security manager is not established [app/catlg/LISTCAT.txt:43]. |
+| IMS or a relational database is established by repository material. | The diagram's IMS-named page and the variant's PostgreSQL module do not support a base store; the base queries in D5 and D9 find neither IMS nor relational SQL [diagrams/CARDDEMO-DataModel.drawio:1]. |
+| Enterprise COBOL, z/OS, Language Environment and JES identify the deployed base stack. | COBOL and the internal-reader path are evidenced; the vendor/runtime and operating-system attributions are inferred, with no deployed release, compiler options or JES execution established [samples/proc/BUILDBAT.prc:24-35], [app/catlg/LISTCAT.txt:13], [app/csd/CARDDEMO.CSD:499-503]. |
