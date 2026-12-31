@@ -2782,8 +2782,12 @@ def readiness(registers, model):
         if not is_inside_origin(edge['from_unit']) or edge['target_state'] == 'platform':
             continue
         rowsites, resolutions = fields(edge['sites']), fields(edge['resolution'])
-        target = ('target', edge['to_unit'])
-        presence[target] = presence.get(target, False) or edge['target_state'] == 'present'
+        if edge['target_state'] == 'unknown':
+            for site in rowsites:
+                presence['unknown-target-site', site] = False
+        else:
+            target = ('target', edge['to_unit'])
+            presence[target] = presence.get(target, False) or edge['target_state'] == 'present'
         if edge['kind'] in ('call', 'xctl', 'return-transid'):
             for site, resolution in zip(rowsites, resolutions, strict=True):
                 key = 'transfer', site
@@ -2796,7 +2800,8 @@ def readiness(registers, model):
                 key = kind, name
                 presence[key] = presence.get(key, False) or state in ('resolved', 'present')
                 if column in ('dsn_refs', 'db_refs'):
-                    static_key = kind, site or name
+                    # Dataset names deduplicate across sites; SQL deduplicates by statement.
+                    static_key = kind, name if kind == 'dataset' else site or name
                     static[static_key] = static.get(static_key, True) and binding == 'literal'
     required, decisions = {}, {}
     good = {'CONFIRMED', 'INFERRED'}
@@ -2825,7 +2830,7 @@ def readiness(registers, model):
         other_side = any(path in model.sources and (model.sources[path].text is not None
                          or model.sources[path].role == 'data' and path not in model.universe.unreadable) for path in peer_paths)
         visibility.append(owner not in ('', '-', 'unknown', 'unresolved', 'n/a') and other_side
-                          and row['other_side_missing'].lower() not in ('yes', 'true'))
+                          and row['other_side_missing'].strip().lower() == 'no')
     complete_refs = {'units.csv', 'call-edges.csv'} <= available and all(
         u.end is not None for u in model.units) and {u.id for u in model.units} == {row['unit_id'] for row in units}
     complete_artifacts = 'backlog.csv' in available and bool(required)
@@ -2865,14 +2870,22 @@ def score_row(dimensions, readiness_counts, gaps, snapshot, run_date, *, coverag
         if not matching:
             warn(f'Readiness {index}: denominator cannot be established and no corresponding GAP ID was supplied')
         gap_ids.update(matching)
+    labels = {dimension['label'] for dimension in dimensions}
+    if unknown:
+        labels.add('REQUIRES-SME')
+    # Computing a bound does not strengthen the evidence behind it.
+    label = next(value for value in ('REQUIRES-SME', 'ASSUMED', 'INFERRED', 'CONFIRMED') if value in labels)
     reason = 'Weighted rating bounds and minimum known readiness; no runtime execution inferred'
+    if label in ('REQUIRES-SME', 'ASSUMED'):
+        reason += '; retains the weakest label of the rating or readiness basis'
     if unknown:
         reason += '; unknown readiness denominators: ' + ', '.join(READINESS[i - 1] for i in unknown)
     row.update(headline=f'{headline:.1f}' if headline is not None else 'unknown',
                headline_status='PROVISIONAL' if unknown else 'FINAL' if headline is not None else 'unknown',
                band=readiness_band, snapshot_id=snapshot, run_date=run_date, method='script',
-               label='INFERRED', label_reason=reason, gap_id=joined(sorted(gap_ids)),
-               evidence='dimensions.csv weighted bounds; units.csv, call-edges.csv, backlog.csv, dead-code.csv, integrations.csv and workflows.csv readiness inputs')
+               label=label, label_reason=reason, gap_id=joined(sorted(gap_ids)),
+               evidence=('In-run dimensions.csv weighted bounds; units.csv, call-edges.csv, backlog.csv, dead-code.csv, '
+                         'integrations.csv and workflows.csv readiness inputs; gaps.csv limitations'))
     return row
 
 
