@@ -1232,11 +1232,11 @@ PY
 
 The record layouts rely on byte positions, overlapping fields and fixed numeric representations, and the exact data code page remains unspecified.
 
-[Dimension 3](dimensions.csv) counts a single indexed store (VSAM) and five flags: packed or binary fields, `REDEFINES` overlays, unspecified code page, unkeyed in-memory tables and byte-offset layouts. `OCCURS` defines repeated storage; it does not imply a database table. Copybook declarations enter this measure once per source member. The filler share uses declarations, not allocated bytes, and the packed-field count measures packed fields, not every binary declaration under the broader flag.
+[Dimension 3](dimensions.csv) counts a single indexed store (VSAM) and five flags: packed or binary fields, `REDEFINES` overlays, unspecified code page, unkeyed in-memory tables and byte-offset layouts. `OCCURS` defines repeated storage; it does not imply a database table. Copybook declarations enter this measure once per source member. The filler share uses declarations, not allocated bytes. The packed or binary count (`packed_fields` in D3) covers every declaration with a packed-decimal or binary `USAGE`, the same declarations that raise the flag; most are the binary length fields that the symbolic screen copybooks hold for each map field [app/cpy-bms/COSGN00.CPY:19].
 
 | Feature | Value |
 | --- | --- |
-| Packed fields | 545 |
+| Packed or binary fields | 545 |
 | REDEFINES overlays | 554 |
 | OCCURS declarations | 29 |
 | Unkeyed in-memory tables | 29 |
