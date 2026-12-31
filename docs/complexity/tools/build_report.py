@@ -221,9 +221,14 @@ svg text { fill:var(--ink); font-family:system-ui,sans-serif; font-variant-numer
 .guide { stroke:#6e7e8a; stroke-dasharray:5 4; }
 .strong { font-weight:700; }
 .arc { fill:none; stroke:#566b7b; stroke-width:1; opacity:.58; }
-.crossing { stroke:#58370d; stroke-dasharray:6 3; opacity:.84; }
-.possible { stroke-dasharray:1 3; }
-.crossing.possible { stroke-dasharray:6 3 1 3; }
+.arc.possible { stroke-dasharray:1 3; }
+.arc.crossing { stroke:#58370d; stroke-width:2; stroke-dasharray:6 3; opacity:1; }
+.arc.crossing.possible { stroke-dasharray:6 3 1 3; }
+.arc-swatch { width:4.5rem; max-width:100%; height:auto; vertical-align:middle; margin-right:.4rem; }
+.arc-swatch .arc { stroke-width:2; opacity:1; }
+.crossing-routes th:nth-child(2) { width:18%; }
+.crossing-routes :is(th,td):nth-child(2) { text-align:center; }
+.crossing-route { display:block; width:100%; max-width:7.5rem; height:auto; margin-inline:auto; }
 .legend { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin:.6rem 0; padding:0;
   list-style:none; font-size:.9rem; }
 .legend li { min-width:0; }
@@ -240,13 +245,20 @@ svg .bar { fill:#a8ccd9; stroke:#234d65; }
 .chunk { margin:1rem 0; }
 .track { width:100%; height:1rem; display:flex; border:1px solid #527080; background:#edf1f4; }
 .track span { display:block; min-width:0; border-right:1px solid #527080; }
-.segment-key { padding:0; margin:.3rem 0; display:flex; flex-wrap:wrap; gap:.25rem 1rem;
-  list-style:none; font-size:.85rem; }
 .p0 { background:#b6d8e6; }
 .p1 { background:repeating-linear-gradient(45deg,#e2edf3 0 4px,#647985 4px 5px); }
 .p2 { background:repeating-linear-gradient(90deg,#d7e4ec 0 5px,#728593 5px 7px); }
-.p3 { background:repeating-linear-gradient(135deg,#c5dbe4 0 2px,#f5f7f9 2px 5px); }
-.p4 { background:repeating-linear-gradient(0deg,#bbcbd3 0 3px,#e9eff3 3px 6px); }
+.dead-share-track { width:100%; height:1rem; display:flex; border:1px solid #555; background:#fff; }
+.dead-share-segment { flex:none; }
+.dead-share-locators { padding-inline:1px; }
+.dead-share-locator { position:relative; height:1rem; }
+.dead-share-locator span { position:absolute; border-left:1px solid #333; padding-inline:.25rem;
+  font-size:.75rem; font-weight:700; line-height:1rem; }
+.dead-share-locator .label-before { transform:translateX(-100%); border-left:0; border-right:1px solid #333; }
+.segment-key { padding:0; margin:.3rem 0; display:flex; flex-wrap:wrap; gap:.25rem 1rem;
+  list-style:none; font-size:.85rem; }
+.segment-key li { display:flex; align-items:flex-start; gap:.35rem; min-width:0; }
+.dead-share-swatch { flex:none; width:2rem; height:1rem; border:1px solid #555; }
 .heat-0 { background:#f0f6f8; } .heat-1 { background:#d6e9ee; } .heat-2 { background:#b9d9e3; }
 .heat-3 { background:#95c3d1; } .heat-4 { background:#6baabd; }
 .unknown { color:#4b3540; background:#f1e8ea; }
@@ -385,10 +397,11 @@ def build_page(data, unavailable):
                   for i, (title, _, _) in enumerate(VIEWS, 1))
     sections = '\n'.join(render_section(i, title, inputs, data, unavailable, builder)
                          for i, (title, inputs, builder) in enumerate(VIEWS, 1))
+    # Inline script is allowed so that an offline page probe can run; no resource can be loaded.
     return ('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
             '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; '
-            'style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">\n'
+            'script-src \'unsafe-inline\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">\n'
             f'<title>CardDemo modernization complexity</title><style>{CSS}</style></head>\n'
             '<body><header><p class="kicker">Application assessment · Model v2.2</p>'
             '<h1>CardDemo modernization complexity</h1>\n'
@@ -786,15 +799,63 @@ def graph_arc(a, b, offset, css, title):
     return f'<path class="{css}" d="{path}" marker-end="url(#arrow)"><title>{text(title)}</title></path>'
 
 
+def arc_style(boundary, possible):
+    return 'arc' + (' crossing' if boundary else '') + (' possible' if possible else '')
+
+
+def graph_key():
+    swatches = []
+    for boundary, possible, label in ((False, False, 'Established, non-crossing'),
+                                      (False, True, 'Possible, non-crossing'),
+                                      (True, False, 'Established crossing'),
+                                      (True, True, 'Possible crossing')):
+        css = arc_style(boundary, possible)
+        swatches.append(f'<li><svg class="arc-swatch" aria-hidden="true" viewBox="0 0 72 14">'
+                        f'<path class="{css}" d="M2 7H70"/></svg>{label}</li>')
+    return f'<ul class="legend" aria-label="Edge line styles">{"".join(swatches)}</ul>'
+
+
+def crossing_panel(groups):
+    panel = ['<h3 id="graph-crossings">Boundary crossings</h3>']
+    if not any(groups.values()):
+        return panel[0] + '<p>No drawable boundary crossings.</p>'
+    panel.append('<p class="explanation">Each route points from its source on the left to its target on the right. '
+                 'Full scoped endpoints are shown for every edge.</p>')
+    for possible, group in groups.items():
+        if not group:
+            continue
+        status = 'Possible' if possible else 'Established'
+        css = arc_style(True, possible)
+        unit = 'edge row' if len(group) == 1 else 'edge rows'
+        panel.append(f'<table class="crossing-routes"><caption>{status} crossings · {len(group):,} {unit}</caption>'
+                     '<thead><tr><th scope="col">From</th><th scope="col">Direction / kind</th>'
+                     '<th scope="col">To</th></tr></thead><tbody>')
+        for start, end, kind in group:
+            panel.append(f'<tr><td>{text(start)}</td><td><svg class="crossing-route" aria-hidden="true" '
+                         f'viewBox="0 0 120 16"><path class="{css}" d="M4 8H111"/>'
+                         '<polygon fill="#314856" points="108,3 116,8 108,13"/></svg>'
+                         f'{text(kind)}</td><td>{text(end)}</td></tr>')
+        panel.append('</tbody></table>')
+    return '\n'.join(panel)
+
+
 def call_graph(units, rows):
     unit_index = {row['unit_id']: row for row in sorted(units, key=unit_order) if scope(row['unit_id']) == 'UNIT'}
     edges, omitted = [], [(unit_key(row), missing(row, 'Invalid unit ID'))
                           for row in units if scope(row['unit_id']) != 'UNIT']
-    endpoints = set(unit_index)
-    for row in sorted(rows, key=lambda r: (r['from_unit'], r['to_unit'], r['kind'], r.get('sites', ''))):
-        start, end, kind = (row[field] for field in ('from_unit', 'to_unit', 'kind'))
-        sites = aligned(row, ('sites', 'binding', 'resolution'))
+    overview_endpoints = set(unit_index)
+    endpoints = set()
+    edge_rows = defaultdict(list)
+    for row in rows:
+        edge_rows[row['from_unit'], row['to_unit'], row['kind']].append(row)
+    for (start, end, kind), matching in sorted(edge_rows.items()):
         edge_key = f'{start} → {end} · {kind}'
+        if len(matching) != 1:
+            omitted.extend((edge_key, reason) for reason in sorted(
+                missing(row, 'Duplicate directed endpoints and edge kind') for row in matching))
+            continue
+        row = matching[0]
+        sites = aligned(row, ('sites', 'binding', 'resolution'))
         if (not scope(start) or not scope(end)
                 or any(scope(node) == 'UNIT' and node not in unit_index for node in (start, end))):
             omitted.append((edge_key, missing(row, 'Unrecognized or unavailable scoped endpoint')))
@@ -808,24 +869,28 @@ def call_graph(units, rows):
             omitted.append((edge_key, missing(row, 'Edge kind or boundary status unknown')))
             continue
         endpoints.update((start, end))
+        if row['crosses_boundary'] == 'no':
+            overview_endpoints.update((start, end))
         edges.append((row, sites, all(site[2] == 'candidate' for site in sites)))
-    positions, legend, height = graph_layout(unit_index, endpoints)
+    positions, legend, height = graph_layout(unit_index, overview_endpoints)
     defs = (pattern_defs('graph', units=True) + '<defs><marker id="arrow" viewBox="0 0 8 8" '
             'refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto">'
             '<path fill="#314856" d="M0 0L8 4L0 8Z"/></marker></defs>')
+    crossings = {False: [], True: []}
     curves, edge_data = [], []
     pair_index = defaultdict(int)
     for row, sites, possible in edges:
-        start, end = row['from_unit'], row['to_unit']
-        boundary = row['crosses_boundary'] == 'yes'
+        start, end, kind = row['from_unit'], row['to_unit'], row['kind']
         status = 'Possible' if possible else 'Established'
-        css = 'arc' + (' crossing' if boundary else '') + (' possible' if possible else '')
-        kind = row['kind']
-        pair = tuple(sorted((start, end)))
-        i = pair_index[pair]
-        pair_index[pair] += 1
-        offset = 0 if not i else (1 if i % 2 else -1) * ((i + 1) // 2) * 30
-        curves.append(graph_arc(positions[start], positions[end], offset, css, f'{start} → {end} · {kind} · {status}'))
+        if row['crosses_boundary'] == 'yes':
+            crossings[possible].append((start, end, kind))
+        else:
+            pair = tuple(sorted((start, end)))
+            i = pair_index[pair]
+            pair_index[pair] += 1
+            offset = 0 if not i else (1 if i % 2 else -1) * ((i + 1) // 2) * 30
+            curves.append(graph_arc(positions[start], positions[end], offset, arc_style(False, possible),
+                                    f'{start} → {end} · {kind} · {status}'))
         edge_status = f'{status} · crossing: {row["crosses_boundary"]}\nTarget: {known(row.get("target_state"))}'
         edge_data.append((start, end, kind, edge_status,
                           '\n'.join(f'{site} · {binding} · {resolution}' for site, binding, resolution in sites),
@@ -842,16 +907,27 @@ def call_graph(units, rows):
                      + svg_text(x, y + 3.5, display, size=9, anchor='middle', css='strong'))
         node_data.append((display, node, row['name'] if row else 'Endpoint from a plotted edge',
                           provenance(row) if row else 'call-edges.csv', evidence(row) if row else 'See edge rows'))
-    chart = (f'<p class="explanation">{len(unit_index)} unit nodes; {len(positions) - len(unit_index)} scoped '
-             f'endpoint nodes; {len(edges)} directed edge rows. Dashed lines cross the boundary; dotted '
-             f'lines are possible bindings (dash-dot when both apply). {TIER_HELP}.</p>')
-    chart += svg_graphic('Directed call graph; arrowheads point to targets', height,
-                         '\n'.join(legend + curves + nodes), defs=defs) if positions else '<p>No drawable nodes.</p>'
-    detail = table('Node keys: units.csv or endpoints of the call-edges.csv rows below',
+    crossing_pairs = {(start, end) for group in crossings.values() for start, end, _ in group}
+    chart = (f'<p class="explanation">{len(unit_index):,} unit nodes; '
+             f'{len(endpoints - unit_index.keys()):,} non-unit scoped endpoints; {len(edges):,} directed edge rows. '
+             f'{len(curves):,} non-crossing edge rows in the overview and {len(edges) - len(curves):,} crossing '
+             f'edge rows ({len(crossing_pairs):,} distinct directed pairs) in the boundary panel.</p>')
+    chart += graph_key()
+    if crossing_pairs:
+        chart += '<p><a href="#graph-crossings">Jump to boundary crossings</a></p>'
+    chart += f'<h3>Non-crossing overview</h3><p class="explanation">{TIER_HELP}.</p>'
+    if positions:
+        chart += svg_graphic('Non-crossing call graph; arrowheads point to targets', height,
+                             '\n'.join(legend + curves + nodes), defs=defs)
+    else:
+        chart += '<p>No drawable overview nodes.</p>'
+    chart += crossing_panel(crossings)
+    detail = table('Overview node keys: units.csv or endpoints of the call-edges.csv rows below',
                    ('Map key', 'Scoped endpoint', 'Name or origin', 'Method', 'Evidence'), node_data)
     detail += table('Directed edges from call-edges.csv',
-                    ('From', 'To', 'Kind', 'Status', 'Aligned statement sites', 'Peer readiness', 'Method', 'Evidence'), edge_data)
-    return chart, len(unit_index) + len(edge_data), omitted, detail
+                    ('From', 'To', 'Kind', 'Status', 'Aligned statement sites',
+                     'Peer readiness', 'Method', 'Evidence'), edge_data)
+    return chart, len(unit_index) + len(edge_data), sorted(omitted), detail
 
 
 BATCH_KINDS = {'documented-batch', 'submitted-batch', 'single-job'}
@@ -946,6 +1022,21 @@ def workflow_chains(rows):
         ('Workflow / step', 'Identity', 'Proc path', 'Data', 'Aligned gates', 'Schedule and restart', 'Method', 'Evidence'), details)
 
 
+# Distinct black-and-white samples for the ten classes in the dead-code analysis.
+DEAD_SHARE_PATTERNS = (
+    '#353535',
+    'repeating-linear-gradient(0deg,#fafafa 0 4px,#444 4px 6px)',
+    'radial-gradient(circle at 2px 2px,#333 0 1.4px,#fafafa 1.6px) 0 0 / 6px 6px',
+    'repeating-linear-gradient(90deg,#fafafa 0 4px,#444 4px 6px)',
+    'repeating-linear-gradient(45deg,#fafafa 0 4px,#444 4px 6px)',
+    'repeating-conic-gradient(#444 0% 25%,#fafafa 25% 50%) 0 0 / 8px 8px',
+    'repeating-linear-gradient(135deg,#fafafa 0 4px,#444 4px 6px)',
+    'linear-gradient(#444 1px,transparent 1px) 0 0 / 6px 6px,'
+    'linear-gradient(90deg,#444 1px,#fafafa 1px) 0 0 / 6px 6px',
+    'repeating-linear-gradient(0deg,#333 0 1px,#fafafa 1px 2px,#333 2px 3px,#fafafa 3px 8px)',
+    'radial-gradient(circle,#fafafa 0 1px,#333 1.2px 2px,#fafafa 2.2px) 0 0 / 7px 7px',
+)
+
 
 def share_bar(name, basis, counts, codes):
     if basis is None or basis <= 0 or counts is None or sum(counts.values()) > basis:
@@ -953,19 +1044,36 @@ def share_bar(name, basis, counts, codes):
         return (f'<div class="chunk"><h4>{text(name)}</h4><p>Basis: {denominator} lines. '
                 'Share unavailable: missing, empty or inconsistent line measures.</p></div>')
     total = sum(counts.values())
-    segments, legend = [], []
+    segments, legend, locators = [], [], []
+    start = 0
     for label, count in sorted(counts.items()):
         if not count:
             continue
         number = codes[label]
+        code = f'C{number:02d}'
+        pattern = DEAD_SHARE_PATTERNS[number - 1] if number <= len(DEAD_SHARE_PATTERNS) else None
+        fill = pattern or '#a5a5a5'
         percent = Decimal(100) * count / basis
-        segments.append(f'<span class="p{(number - 1) % 5}" style="width:{percent:.10f}%" '
-                        f'title="C{number:02d} · {text(label)}: {count:,} lines"></span>')
-        legend.append(f'<li>C{number:02d} · {text(label)}: {count:,} ({percent:.1f}%)</li>')
+        segments.append(f'<span class="dead-share-segment" style="width:calc(100% * {count} / {basis}); '
+                        f'background:{fill}" title="{code} · {text(label)}: {count:,} lines"></span>')
+        locator_note = ''
+        if count * 50 < basis or pattern is None:
+            midpoint = 2 * start + count
+            # One lane per locator so nearby subpixel segments cannot hide each other's labels.
+            side = ' class="label-before"' if midpoint > basis else ''
+            locators.append(f'<div class="dead-share-locator"><span{side} '
+                            f'style="left:calc(100% * {midpoint} / {2 * basis})">{code}</span></div>')
+            if pattern is None:
+                locator_note = ' · no distinct pattern; see tick'
+        legend.append(f'<li><span class="dead-share-swatch" style="background:{fill}" aria-hidden="true"></span>'
+                      f'<span><strong>{code}</strong> · {text(label)}: {count:,} ({percent:.1f}%)'
+                      f'{locator_note}</span></li>')
+        start += count
+    marks = f'<div class="dead-share-locators" aria-hidden="true">{"".join(locators)}</div>' if locators else ''
     percent = Decimal(100) * total / basis
     return (f'<div class="chunk"><h4>{text(name)}</h4><p>{total:,} dead / {basis:,} basis lines '
-            f'({percent:.1f}%)</p><div class="track" role="img" aria-label="{percent:.1f}% dead lines">'
-            f'{"".join(segments)}</div><ul class="segment-key">{"".join(legend)}</ul></div>')
+            f'({percent:.1f}%)</p><div class="dead-share-track" role="img" aria-label="{percent:.1f}% dead lines">'
+            f'{"".join(segments)}</div>{marks}<ul class="segment-key">{"".join(legend)}</ul></div>')
 
 
 def dead_code(rows, units):
@@ -978,7 +1086,9 @@ def dead_code(rows, units):
             bases[pair].append(row)
         elif row['row_kind'] == 'finding':
             findings.append((pair, row))
-        elif row['row_kind'] != 'run':
+        elif row['row_kind'] == 'run':
+            omitted.append((f'Run · pass {known(row.get("pass"))}', missing(row, 'Pass count, not a line share')))
+        else:
             omitted.append((row['dead_id'] or 'Unkeyed row', missing(row, 'Unrecognized dead-code row kind')))
     net_by_pair, unknown_pairs = defaultdict(lambda: defaultdict(int)), set()
     basis_numbers = {}
@@ -1005,8 +1115,10 @@ def dead_code(rows, units):
             net_by_pair[pair][label] += amount_net
     classes = sorted({label for counts in net_by_pair.values() for label in counts})
     codes = {label: i for i, label in enumerate(classes, 1)}
-    intro = ('<p class="explanation">The bars use net lines, with overlapping findings counted only once '
-             'as recorded in dead-code.csv. The denominator comes from basis rows, not unit metrics.</p>')
+    intro = ('<p class="explanation">Bar widths use net lines, with overlapping findings counted only once '
+             'as recorded in dead-code.csv. The denominator comes from basis rows, not unit metrics. '
+             'Labeled ticks below a bar locate the centers of segments under 2% or without a distinct pattern. '
+             'Key swatches and ticks are not to scale.</p>')
     chart = [intro]
     plotted_pairs = set()
     for axis, title in enumerate(('By language', 'By unit class')):
