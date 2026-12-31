@@ -747,7 +747,7 @@ class Model:
             else:
                 rules = {
                     'bin/compile': (
-                        ('program', 'migrated_app/cbl', r'^\s*mv\s+"\$filename\.class"\s+"\$PR/loadlib/"'),
+                        ('built-program', 'migrated_app/cbl', r'^\s*mv\s+"\$filename\.class"\s+"\$PR/loadlib/?"'),
                         ('copybook', 'migrated_app/cpy', r'^export COBCPY=.*:\$MIGAPP_DIR/cpy:'),
                         ('copybook', 'migrated_app/cpy-bms', r'^export COBCPY=.*:\$MIGAPP_DIR/cpy-bms:'),
                     ),
@@ -881,7 +881,10 @@ class Model:
             labs = [option for option in local if option.path.split('!', 1)[1].startswith(proc_folder)]
             if labs:
                 return labs, False
-        folders = tuple(folder + '/' for folder in self.archive_libraries[source.scope].get(role, ()))
+        # Only a step that searches the default JOBLIB is known to use the folder
+        # the archive's build fills. A STEPLIB or CICS search stays unproved.
+        held = 'built-program' if role == 'program' and library == 'default' else role
+        folders = tuple(folder + '/' for folder in self.archive_libraries[source.scope].get(held, ()))
         scoped = [option for option in local
                   if folders and option.path.split('!', 1)[1].startswith(folders)]
         if scoped and (library or role in ('copybook', 'proc') or source.role == 'CICS definition'):
@@ -951,7 +954,7 @@ class Model:
             if source.scope == target.scope and source.side == 'OUTSIDE' and not competing:
                 library_sites.extend(self.archive_library_sites[source.scope, role])
                 if library == 'default':
-                    for default in ('joblib', 'linklib'):
+                    for default in ('built-program', 'joblib', 'linklib'):
                         library_sites.extend(self.archive_library_sites[source.scope, default])
             self.record(origin, identity, kind, 'present' if target.text is not None else 'missing',
                         crossing, site, binding, actual, gap, end=end, related=(*related, *library_sites))
