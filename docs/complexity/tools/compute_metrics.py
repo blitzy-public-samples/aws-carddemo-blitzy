@@ -141,7 +141,8 @@ def open_regular(path, mode, **options):
             for part in absolute.parts[1:-1]:
                 parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
                 stack.callback(os.close, parent)
-            fd = os.open(absolute.name, (flags & ~os.O_TRUNC) | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+            fd = os.open(absolute.name, (flags & ~os.O_TRUNC) | os.O_NOFOLLOW | os.O_NONBLOCK,
+                         mode=0o666, dir_fd=parent)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise AssessmentError(f'Not a regular file: {path}')
@@ -502,23 +503,36 @@ def definitions(lines):
 
 
 def generated_jobs(source, lines):
+    """Yield each deck's source start separately from its literal lines."""
+    data_item = rf'\s*(?:0?[1-9]|[1-4][0-9]|77)\s+{NAME}'
+    item_start = re.compile(rf'{data_item}(?=\s|$)', re.I)
+    value_declaration = re.compile(rf"""{data_item}\s+(?:[^'".]*\s+)?VALUE(?:\s+IS)?\s*""")
     current = []
-    for line in lines:
+    for index, line in enumerate(lines):
         literal = re.fullmatch(rf'\s*({LITERAL})\s*\.?\s*', line.text)
         if not literal:
             continue
         text = literal[1][1:-1]
         match = JCL_CARD.match(text)
         if match and match['op'] == 'JOB':
+            start = line.number
+            for previous in reversed(range(index)):
+                candidate = lines[previous]
+                if '.' in candidate.text:
+                    break
+                if item_start.match(candidate.text):
+                    if value_declaration.fullmatch(logical(lines[previous:index])):
+                        start = candidate.number
+                    break
             current = [Line(source.path, line.number, text)]
         elif current:
             if text == '/*EOF':
-                yield [*current, Line(source.path, line.number, text)]
+                yield start, [*current, Line(source.path, line.number, text)]
                 current = []
             elif text.startswith('//') and not text.startswith('//*'):
                 current.append(Line(source.path, line.number, text))
     if current:
-        yield current
+        yield start, current
 
 
 def has_name(value):
@@ -669,14 +683,14 @@ class Model:
             self.units.append(Unit(source, source.name, source.role, 1,
                                    len(source.lines) if source.text is not None else None, lines))
             if source.role == 'program':
-                for deck in generated_jobs(source, lines):
+                for start, deck in generated_jobs(source, lines):
                     job = next(jcl_cards(deck))
-                    self.units.append(Unit(source, job.name, 'job', job.site.number, deck[-1].number, deck))
+                    self.units.append(Unit(source, job.name, 'job', start, deck[-1].number, deck))
         self.units.sort(key=lambda unit: (unit.source.path, unit.start))
         for i, unit in enumerate(self.units, 1):
             unit.id = f'UNIT-{i:04d}'
             self.by_id[unit.id] = unit
-            if unit.start == 1:
+            if unit.kind == unit.source.role:
                 self.ids[unit.source.path] = unit.id
             else:
                 unit.host = self.ids[unit.source.path]
@@ -793,7 +807,12 @@ class Model:
                             for before, after in replacements:
                                 if before:
                                     pattern = re.escape(before).replace(r'\ ', r'\s+')
-                                    content = re.sub(rf'(?<![\w-]){pattern}(?![\w-])', lambda _: after, content, flags=re.I)
+                                    # Punctuation edges can abut identifier characters.
+                                    if re.fullmatch(r'[\w-]', before[0]):
+                                        pattern = r'(?<![\w-])' + pattern
+                                    if re.fullmatch(r'[\w-]', before[-1]):
+                                        pattern += r'(?![\w-])'
+                                    content = re.sub(pattern, lambda _: after, content, flags=re.I)
                             result.append(Line(line.path, line.number, content, line.included_from or lines[i].site))
                 elif name not in PLATFORM:
                     unit.gaps.add(pregap('copybook', source=target, name=name))
