@@ -29,6 +29,7 @@ import csv
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import date
+import json
 from pathlib import Path, PurePosixPath
 import os
 import re
@@ -264,6 +265,12 @@ class Universe:
                 seen.add(member)
                 components = PurePosixPath(member)
                 role = EXTENSIONS.get(components.suffix.lower(), 'unattributed')
+                if (role == 'unattributed' and len(components.parts) > 2
+                        and components.parts[0] in ('catalog', 'migrated_app')
+                        and not components.name.startswith('.')):
+                    role = ROLES.get(components.parent.name.lower(), role)
+                if member.endswith('/catlg/tpe/pct.lst'):
+                    role = 'CICS definition'
                 if role == 'unattributed' and 'catalog' in components.parts and 'listcat' in member.lower():
                     role = 'catalogue'
                 if any(p.lower() in ('data', 'datasets', 'records') for p in components.parts[:-1]):
@@ -354,6 +361,14 @@ class Line:
     @property
     def site(self):
         return f'{self.path}:{self.number}'
+
+    @property
+    def copy_sites(self):
+        """COPY statements that brought this line in, outermost first; '@' joins them so a site stays one list item."""
+        return tuple(filter(None, self.included_from.split('@')))
+
+    def through(self, last):
+        return self.site if self.number == last.number else f'{self.site}-{last.number}'
 
 
 INLINE_COMMENT = re.compile(rf'{LITERAL}|\*>.*$')
@@ -499,7 +514,11 @@ def definitions(lines):
     starts = list(re.finditer(rf'\bDEFINE\s+(?P<kind>TRANSACTION|PROGRAM|MAPSET|FILE|TDQUEUE)\s*\(\s*(?P<name>{NAME})\s*\)', text))
     for i, match in enumerate(starts):
         end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
-        yield match['kind'], match['name'], text[match.end():end], lines[text.count('\n', 0, match.start())]
+        body = text[match.end():end]
+        start_site = lines[text.count('\n', 0, match.start())]
+        operand_match = re.search(r'\bPROGRAM\s*\([^)]*\)', body) if match['kind'] == 'TRANSACTION' else None
+        end_site = lines[text.count('\n', 0, match.end() + operand_match.end() - 1)] if operand_match else start_site
+        yield match['kind'], match['name'], body, start_site, end_site
 
 
 def generated_jobs(source, lines):
@@ -578,16 +597,17 @@ class Edge:
     kind: str
     state: str
     crossing: bool
-    sites: set[tuple[str, str, str]] = field(default_factory=set)
+    sites: set[tuple[str, int, str, str, str]] = field(default_factory=set)
     gaps: set[str] = field(default_factory=set)
+    evidence: set[str] = field(default_factory=set)
 
     @property
     def established(self):
-        return any(resolution != 'candidate' for _, _, resolution in self.sites)
+        return any(site[-1] != 'candidate' for site in self.sites)
 
     @property
     def literal(self):
-        return any(resolution == 'literal' for _, _, resolution in self.sites)
+        return any(site[-2:] == ('static', 'literal') for site in self.sites)
 
 
 def manual_roots(source):
@@ -617,7 +637,7 @@ COMPONENTS = {
 TRAN_COMPONENT = {name: group for group, names_ in COMPONENTS.items() for name in names_.split()}
 COMMAND = re.compile(r'\bEXEC\s+CICS\s+(.*?)\bEND-EXEC\b', re.S)
 CALL = re.compile(rf'\bCALL\s+({LITERAL}|{NAME})', re.I)
-VALUE = re.compile(rf'(?m)^\s*\d{{1,2}}\s+({NAME})\s+[^.\n]*?\bVALUE\s+(?:IS\s+)?({LITERAL})')
+VALUE = re.compile(rf'(?m)^[ \t]*\d{{1,2}}\s+({NAME})\s+[^.]*?\bVALUE\s+(?:IS\s+)?({LITERAL})')
 MOVE = re.compile(rf'\bMOVE\s+({LITERAL}|{NAME})\s+TO\s+({NAME})')
 DSN_VALUE = r"[A-Z0-9&*@$#_.-]+(?:\([A-Z0-9@$#+-]+\))?"
 CATALOGUE = re.compile(rf'^\s*[01 -]*(?:NONVSAM|CLUSTER|DATA|INDEX|PATH|AIX|GDG|ALTERNATEINDEX|USERCATALOG)\s+-+\s+({DSN_VALUE})', re.M)
@@ -657,9 +677,13 @@ class Model:
         self.edges = {}
         self.trans = defaultdict(list)
         self.file_defs = {}
+        self.queue_defs = {}
+        self.archive_libraries = defaultdict(dict)
+        self.archive_library_sites = defaultdict(list)
         self.datasets = defaultdict(set)
         self.operations = defaultdict(set)
         self.peer_refs = defaultdict(dict)
+        self.peer_sites = defaultdict(dict)
         self.setup, self.daily = manual_roots(self.sources.get('README.md'))
         for source in universe.sources:
             if source.role in LANGUAGES:
@@ -673,7 +697,46 @@ class Model:
             elif re.search(r'!loadlib/[^/]+\.(?:so|mod)$', source.path, re.I):
                 self.index['program', source.name].append(source)
         self.inventory()
+        self.read_archive_libraries()
         self.read_definitions()
+
+    def read_archive_libraries(self):
+        for source in self.universe.sources:
+            if source.text is None or '!' not in source.path:
+                continue
+            member = source.path.split('!', 1)[1]
+            if member == 'app_config.json':
+                try:
+                    definition = json.loads(source.text)['definition']
+                    batch_jcl = definition['batch-settings']['jcl-file-location']
+                    cics_load = definition['cics-settings']['binary-file-location']
+                except (TypeError, KeyError, json.JSONDecodeError):
+                    continue
+                for role, location, key in (('job', batch_jcl, 'jcl-file-location'),
+                                            ('program', cics_load, 'binary-file-location')):
+                    if isinstance(location, str):
+                        location = re.sub(r'^\$\{[^}]+\}/', '', location).rstrip('/')
+                        if safe_relative(location):
+                            self.archive_libraries[source.scope][role] = location
+                            for line in self.lines[source.path]:
+                                if f'"{key}"' in line.text:
+                                    self.archive_library_sites[source.scope, role].append(line.site)
+                                    break
+            else:
+                rules = {
+                    'bin/compile': (('program', 'migrated_app/cbl', r'^\s*mv\s+"\$filename\.class"\s+"\$PR/loadlib/"'),),
+                    'bin/deploy_app': (('job', 'migrated_app/jcl', r'^cp \$MIGAPP_DIR/jcl/\* \$PR/jcl/'),
+                                       ('proc', 'migrated_app/proc', r'^cp \$MIGAPP_DIR/proc/\* \$PR/jcl/')),
+                    'bin/carddemo.env': (('joblib', '', r'^export JOBLIB=\$PROJECT_ROOT/loadlib\s*$'),),
+                    'migrated_app/catlg/bpe/BPECAT.nonvsam.csv': (('linklib', '', r'^nonvsam,SYS1\.LINKLIB,DIR,,0,\$JOBLIB,'),),
+                }
+                for role, location, pattern in rules.get(member, ()):
+                    for line in self.lines[source.path]:
+                        if re.search(pattern, line.text):
+                            if location:
+                                self.archive_libraries[source.scope][role] = location
+                            self.archive_library_sites[source.scope, role].append(line.site)
+                            break
 
     def inventory(self):
         for source in self.universe.inside():
@@ -706,60 +769,98 @@ class Model:
                 text = logical(lines)
                 for match in re.finditer(r'\bDEFINE\s+(?:CLUSTER|PATH|ALTERNATEINDEX|GENERATIONDATAGROUP)\b(.+?)(?=\b(?:DEFINE|DELETE|REPRO|IF|SET)\b|$)', text, re.S):
                     self.datasets[source.scope].update(DSNAME.findall(match[1]))
+            if source.path.endswith('/catlg/tpe/pct.lst'):
+                for site in lines:
+                    columns = next(csv.reader([site.text]))
+                    if (len(columns) >= 3 and has_name(columns[0].strip().upper())
+                            and re.fullmatch(r'[A-Z0-9]{4}', columns[2].strip().upper())):
+                        program, tran = columns[0].strip().upper(), columns[2].strip().upper()
+                        self.trans[source.scope, tran].append((source, program, site, site, False, True))
+                continue
             if source.role not in ('CICS definition', 'job'):
                 continue
             decks = [(lines, True)] if source.role == 'CICS definition' else [
                 (card.deck, False) for card in jcl_cards(lines) if card.deck
             ]
             for deck, installed in decks:
-                for kind, name, body, site in definitions(deck):
+                for kind, name, body, site, end in definitions(deck):
                     if kind == 'TRANSACTION':
                         program = operand(body, 'PROGRAM').strip("'\"")
                         if program:
                             enabled = installed and 'STATUS(ENABLED)' in re.sub(r'\s+', '', body)
-                            self.trans[source.scope, name].append((source, program, site, enabled, installed))
+                            self.trans[source.scope, name].append((source, program, site, end, enabled, installed))
                     elif kind == 'FILE' and installed:
                         dsn = next(iter(DSNAME.findall(body)), '')
                         if dsn:
                             self.datasets[source.scope].add(dsn)
                             self.file_defs[source.scope, name] = dsn
+                    elif kind == 'TDQUEUE' and installed and operand(body, 'DDNAME') in ('INREADER', 'INTRDR'):
+                        self.queue_defs[source.scope, name] = site
 
-    def lookup(self, source, role, name):
+    def lookup(self, source, role, name, *, library=''):
         options = self.index[role, name]
         if source.scope == 'base':
             local = [s for s in options if s.scope == 'base']
-            return (local or options), not local and len(options) > 1
+            return (local or options), len(local or options) > 1
         local = [s for s in options if s.scope == source.scope]
-        # A named PROC library or a deployed transaction resource fixes the archive scope.
-        local_jcl = role == 'proc' and bool(re.search(r'\bJCLLIB\s+ORDER\s*=', logical(self.lines.get(source.path, []))))
-        local_csd = source.role == 'CICS definition' and role == 'program' and '!' in source.path
-        if local and (local_jcl or local_csd):
-            return local, False
+        if ('!' in source.path and role == 'proc'
+                and re.search(r"\bJCLLIB\s+ORDER\s*=\s*\(?[\s']*[A-Z0-9.]+\.PROC(?:LIB)?\b",
+                              logical(self.lines.get(source.path, [])))):
+            proc_folder = source.path.split('!', 1)[1].split('/', 1)[0] + '/proc/'
+            labs = [option for option in local if option.path.split('!', 1)[1].startswith(proc_folder)]
+            if labs:
+                return labs, False
+        folder = self.archive_libraries[source.scope].get(role)
+        scoped = [option for option in local
+                  if folder and option.path.split('!', 1)[1].startswith(folder + '/')]
+        if scoped and (library or role == 'proc' or source.role == 'CICS definition'):
+            return scoped, len(scoped) > 1
         return options, len({s.scope for s in options}) > 1
 
-    def record(self, origin, target, kind, state, crossing, site, binding='static', resolution='literal', gap=''):
+    def record(self, origin, target, kind, state, crossing, site, binding='static', resolution='literal', gap='',
+               *, end=None, related=()):
         key = origin, target, kind
         edge = self.edges.setdefault(key, Edge(origin, target, kind, state, crossing))
-        edge.sites.add((site.site, binding, resolution))
+        occurrence = '@'.join(filter(None, (site.site, site.included_from)))
+        edge.sites.add((site.path, site.number, occurrence, binding, resolution))
+        end = end or site
+        if end.path == site.path and end.number > site.number:
+            edge.evidence.add(f'{site.site}-{end.number}')
+        else:
+            edge.evidence.add(site.site)
+            if end.path != site.path:
+                edge.evidence.add(end.site)
+        edge.evidence.update(site.copy_sites)
+        edge.evidence.update(related)
         if gap:
             edge.gaps.add(gap)
 
-    def link(self, source, origin, kind, name, site, resolution='literal', binding='static'):
+    def peer_transfer(self, source, role, name, site, *, present, known):
+        if source.side == 'OUTSIDE':
+            refs, sites = self.peer_refs[source.path], self.peer_sites[source.path]
+            key = role, name or site.site
+            refs[key] = (refs.get(key, (False, False))[0] or present, False)
+            occurrence = (site.site, site.included_from)
+            sites[occurrence] = sites.get(occurrence, True) and known
+
+    def link(self, source, origin, kind, name, site, resolution='literal', binding='static',
+             *, end=None, related=(), library=''):
         role = 'proc' if kind == 'exec-proc' else 'job' if kind == 'submit-jcl' else 'program'
         inside = source.side == 'INSIDE'
-        if name in PLATFORM and role == 'program':
-            self.record(origin, f'PLATFORM:{name}', kind, 'platform', False, site, binding, resolution)
+        options, competing = self.lookup(source, role, name, library=library) if name else ([], False)
+        if name in PLATFORM and role == 'program' and not (
+                library and options and all(option.scope == source.scope for option in options)):
+            self.record(origin, f'PLATFORM:{name}', kind, 'platform', False, site, binding, resolution,
+                        end=end, related=related)
             return
-        options, competing = self.lookup(source, role, name) if name else ([], False)
-        if not options and not inside:
-            self.peer_refs[source.path][role, name or site.site] = False, bool(name and resolution != 'candidate')
+        self.peer_transfer(source, role, name, site,
+                           present=any(option.text is not None for option in options),
+                           known=bool(name) and not competing and resolution != 'candidate')
         if not options:
-            gap = pregap(role if name else kind, name=name, caller=origin, site=site)
+            gap = pregap(role if name else kind, name=name, caller=origin, site=site, side=f'OUTSIDE:{source.scope}')
             self.record(origin, gap, kind, 'missing' if name else 'unknown', inside,
-                        site, binding, resolution, gap)
+                        site, binding, resolution, gap, end=end, related=related)
             return
-        if not inside:
-            self.peer_refs[source.path][(role, name)] = (any(s.text is not None for s in options), not competing and resolution != 'candidate')
         seen = set()
         for target in options:
             identity = self.ids.get(target.path, target.key)
@@ -771,10 +872,18 @@ class Model:
             gap = ''
             if competing or resolution == 'candidate' and crossing:
                 gap = pregap('crossing', source=target, name=name)
+            if actual == 'candidate' and not gap:
+                gap = pregap(kind, caller=origin, site=site)
             if target.text is None:
                 gap = pregap('unreadable', source=target, name=name)
+            library_sites = []
+            if source.scope == target.scope and source.side == 'OUTSIDE' and not competing:
+                library_sites.extend(self.archive_library_sites[source.scope, role])
+                if library == 'default':
+                    for default in ('joblib', 'linklib'):
+                        library_sites.extend(self.archive_library_sites[source.scope, default])
             self.record(origin, identity, kind, 'present' if target.text is not None else 'missing',
-                        crossing, site, binding, actual, gap)
+                        crossing, site, binding, actual, gap, end=end, related=(*related, *library_sites))
 
     def copies(self, unit):
         source = unit.source
@@ -800,6 +909,7 @@ class Model:
                     unit.support.add(target.path)
                     copied = expand(self.lines[target.path], stack | {target.path}, procedural or match.start() >= procedure_start)
                     if procedural or match.start() >= procedure_start:
+                        call_site = lines[i].through(lines[j])
                         replacements = [(a.removeprefix('==').removesuffix('=='), b.removeprefix('==').removesuffix('=='))
                                         for a, b in REPLACE.findall(match[2] or '')]
                         for line in copied:
@@ -813,7 +923,8 @@ class Model:
                                     if re.fullmatch(r'[\w-]', before[-1]):
                                         pattern += r'(?![\w-])'
                                     content = re.sub(pattern, lambda _: after, content, flags=re.I)
-                            result.append(Line(line.path, line.number, content, line.included_from or lines[i].site))
+                            result.append(Line(line.path, line.number, content,
+                                               '@'.join(filter(None, (call_site, line.included_from)))))
                 elif name not in PLATFORM:
                     unit.gaps.add(pregap('copybook', source=target, name=name))
                 cursor = j + 1
@@ -824,7 +935,7 @@ class Model:
 
     def edge_rows(self):
         for edge in sorted(self.edges.values(), key=lambda e: (e.origin, e.target, e.kind)):
-            sites = sorted(edge.sites, key=lambda s: (s[0].rsplit(':', 1)[0], int(s[0].rsplit(':', 1)[1]), s[1:]))
+            sites = sorted(edge.sites)
             peer = next((end.removeprefix('OUTSIDE:') for end in (edge.origin, edge.target)
                          if end.startswith('OUTSIDE:')), '')
             if not peer and edge.crossing:
@@ -832,19 +943,22 @@ class Model:
                              if end.startswith('TRAN:') and self.sources[end.rsplit(':', 1)[0].removeprefix('TRAN:')].side == 'OUTSIDE'), '')
             yield dict(from_unit=edge.origin, to_unit=edge.target, kind=edge.kind, target_state=edge.state,
                        crosses_boundary=yes(edge.crossing), peer_readiness=self.peer_readiness(peer) if peer else ('unknown' if edge.crossing and edge.state != 'present' else ''),
-                       sites=joined(s[0] for s in sites), binding=joined(s[1] for s in sites), resolution=joined(s[2] for s in sites),
+                       sites=joined(s[2] for s in sites), binding=joined(s[3] for s in sites), resolution=joined(s[4] for s in sites),
                        method='script', label='INFERRED', label_reason='Static source binding; execution is not observed' if edge.established else 'Scope or dynamic value cannot be closed',
-                       evidence=joined(s[0] for s in sites), gap_id=joined(sorted(edge.gaps)))
+                       evidence=joined(sorted(edge.evidence)), gap_id=joined(sorted(edge.gaps)))
 
     def peer_readiness(self, path):
         source = self.sources.get(path)
         if not source or source.text is None:
             return 'unknown'
-        refs = self.peer_refs[path].values()
-        if not refs:
+        refs = self.peer_refs[path]
+        static = list(self.peer_sites[path].values()) + [known for (role, _), (_, known) in refs.items()
+                                                        if role in ('dataset', 'sql')]
+        if not refs and not static:
             return 'N/A'
-        n = len(refs)
-        return f'present={sum(p for p, _ in refs)}/{n}|static={sum(s for _, s in refs)}/{n}'
+        presence = f'{sum(p for p, _ in refs.values())}/{len(refs)}' if refs else 'N/A'
+        certainty = f'{sum(static)}/{len(static)}' if static else 'N/A'
+        return f'present={presence}|static={certainty}'
 
     def source_edges(self):
         program_lines = {}
@@ -855,139 +969,210 @@ class Model:
         for source in self.universe.sources:
             if source.role == 'program' and source.path not in program_lines and source.text is not None:
                 program_lines[source.path] = self.lines[source.path]
+
         assignments = {}
         for path, lines in program_lines.items():
             text = logical(lines)
+            unquoted = strip_quoted(text)
             source = self.sources[path]
+            books = set(self.by_id[self.ids[path]].support) if path in self.ids else set()
             if source.side == 'OUTSIDE':
-                unquoted = strip_quoted(text)
                 for match in COPY.finditer(text):
                     name = match[1].strip("'\"")
                     if unquoted.startswith('COPY', match.start()) and name not in PLATFORM:
                         choices, competing = self.lookup(source, 'copybook', name)
-                        self.peer_refs[path]['copybook', name] = any(choice.text is not None for choice in choices), not competing
+                        self.peer_refs[path]['copybook', name] = any(option.text is not None for option in choices), False
+                        if not competing:
+                            books.update(option.path for option in choices if option.text is not None)
+            menu = defaultdict(set)
+            menu_evidence = defaultdict(set)
+            for copied in sorted(books):
+                for line in self.lines[copied]:
+                    group = re.fullmatch(rf'\s*\d{{2}}\s+({NAME})\s+PIC\s+X\(0?8\)\s*\.', line.text.upper())
+                    if not group or 'PGMNAME' not in group[1]:
+                        continue
+                    for candidate in self.lines[copied]:
+                        value = re.search(r"\bPIC\s+X\(0?8\)\s+VALUE\s+'([A-Z][A-Z0-9]{6,7})'", candidate.text.upper())
+                        if value:
+                            menu[group[1]].add(value[1])
+                            menu_evidence[group[1], value[1]].add(candidate.site)
             vals = defaultdict(set)
             for key, value in VALUE.findall(text):
                 if (name := literal_name(value)):
                     vals[key].add(name)
-            moves = MOVE.findall(text)
+            moves = [match for match in MOVE.finditer(text) if unquoted.startswith('MOVE', match.start())]
+            passed_fields = {'CDEMO-FROM-PROGRAM'}
+            for _ in range(len(moves) + 1):
+                size = len(passed_fields)
+                for match in moves:
+                    if match[1] in passed_fields:
+                        passed_fields.add(match[2])
+                if size == len(passed_fields):
+                    break
             for _ in range(len(moves) + 1):
                 before = sum(map(len, vals.values()))
-                for src, dest in moves:
+                for match in moves:
+                    src, dest = match.groups()
                     if (name := literal_name(src)):
                         vals[dest].add(name)
-                    else:
+                    elif src not in passed_fields:
                         vals[dest].update(vals[src])
                 if sum(map(len, vals.values())) == before:
                     break
-            assignments[path] = (vals, moves)
+            commands = []
+            for match in COMMAND.finditer(text):
+                if not unquoted.startswith('EXEC', match.start()):
+                    continue
+                tokens = match[1].split(None, 1)
+                if tokens:
+                    commands.append((tokens[0], tokens[1] if len(tokens) > 1 else '', match))
+            assignments[path] = text, unquoted, moves, vals, menu, menu_evidence, commands, passed_fields
+
         passed = defaultdict(set)
-        for path, lines in program_lines.items():
-            if self.sources[path].side != 'INSIDE':
-                continue
-            vals, _ = assignments[path]
-            for match in COMMAND.finditer(logical(lines)):
-                text = match[1].strip()
-                if text.startswith('XCTL ') and 'COMMAREA(' in re.sub(r'\s+', '', text):
-                    token = operand(text, 'PROGRAM')
-                    for target in ({literal_name(token)} if literal_name(token) else vals[token]):
-                        passed[target].update(vals['CDEMO-FROM-PROGRAM'])
+        for path, (_, unquoted, moves, vals, menu, _, commands, _) in assignments.items():
+            source = self.sources[path]
+            previous_exit = 0
+            for verb, body, match in commands:
+                if verb == 'XCTL' and operand(body, 'COMMAREA'):
+                    token = operand(body, 'PROGRAM')
+                    targets = {literal_name(token)} if literal_name(token) else menu[token] or vals[token]
+                    local = [assignment for assignment in moves
+                             if previous_exit <= assignment.start() < match.start() and assignment[2] == 'CDEMO-FROM-PROGRAM']
+                    if local:
+                        assignment = local[-1]
+                        between = unquoted[assignment.end():match.start()]
+                        # A transfer with no reaching field assignment is not a caller identity.
+                        if not re.search(r'(?m)(?:^ {0,2}[A-Z0-9][A-Z0-9-]+\.\s*$|\b(?:WHEN|END-EVALUATE|INITIALIZE)\b)', between):
+                            names = {literal_name(assignment[1])} if literal_name(assignment[1]) else vals[assignment[1]]
+                            for target in targets:
+                                passed[source.scope, target].update(names)
+                if verb in ('XCTL', 'RETURN', 'ABEND'):
+                    previous_exit = match.end()
+
+        submitted = defaultdict(list)
         for path, lines in program_lines.items():
             source = self.sources[path]
             origin = self.ids.get(path, source.key)
-            vals, moves = assignments[path]
-            site_text = logical(lines)
-            unquoted = strip_quoted(site_text)
-            menu = defaultdict(set)
-            if origin in self.by_id:
-                unit = self.by_id[origin]
-                for copied in sorted(unit.support):
-                    copy_text = logical(self.lines[copied])
-                    for group in re.finditer(rf'(?m)^\s*\d{{2}}\s+({NAME})\s+PIC\s+X\(0?8\)\s*\.', copy_text):
-                        if 'PGMNAME' in group[1]:
-                            menu[group[1]].update(re.findall(r"\bPIC\s+X\(0?8\)\s+VALUE\s+'([A-Z][A-Z0-9]{6,7})'", copy_text))
+            text, unquoted, moves, vals, menu, menu_evidence, commands, inherited = assignments[path]
             incoming = defaultdict(set)
-            incoming['CDEMO-FROM-PROGRAM'].update(passed[source.name])
-            for _ in range(len(moves)):
+            incoming['CDEMO-FROM-PROGRAM'].update(passed[source.scope, source.name])
+            for _ in range(len(moves) + 1):
                 before = sum(map(len, incoming.values()))
-                for src, dest in moves:
+                for match in moves:
+                    src, dest = match.groups()
                     incoming[dest].update(incoming[src])
                 if sum(map(len, incoming.values())) == before:
                     break
 
+            def locator(index):
+                return lines[text.count('\n', 0, index)]
+
             def bind(kind, token, match):
-                site = lines[site_text.count('\n', 0, match.start())]
+                site, end = locator(match.start()), locator(match.end() - 1)
+                library = 'cics' if kind == 'xctl' else ''
                 if (name := literal_name(token)):
-                    self.link(source, origin, kind, name, site)
+                    self.link(source, origin, kind, name, site, end=end, library=library)
                 elif token:
                     closed = menu[token] or vals[token]
-                    uncertain = incoming[token] - closed
-                    clobbered = any(dest == token and not literal_name(src) and not vals[src] for src, dest in moves)
-                    for name_ in sorted(closed | uncertain):
+                    clobbered = any(a[2] == token and not literal_name(a[1]) and not vals[a[1]] for a in moves)
+                    for name_ in sorted(closed | incoming[token]):
+                        resolved = name_ in closed and (not clobbered or token in inherited)
                         self.link(source, origin, kind, name_, site,
-                                  'resolved' if name_ in closed and not clobbered else 'candidate', 'dynamic')
-                    if not closed or uncertain or clobbered or token.startswith('CDEMO-FROM-'):
-                        self.link(source, origin, kind, '', site, 'candidate', 'dynamic')
+                                  'resolved' if resolved else 'candidate', 'dynamic', end=end, library=library,
+                                  related=menu_evidence[token, name_])
+                    if not closed or clobbered or token in inherited:
+                        self.link(source, origin, kind, '', site, 'candidate', 'dynamic', end=end)
 
-            for match in CALL.finditer(site_text):
+            def return_to(token, site, end):
+                known = literal_name(token)
+                binding = 'static' if known else 'dynamic'
+                candidates = {known} if known else vals[token]
+                for name in sorted(candidates):
+                    entries = self.trans[source.scope, name]
+                    self.peer_transfer(source, 'transaction', name, site, present=bool(entries),
+                                       known=not entries or len(entries) == 1 and entries[0][-1])
+                    for resource, _, tran_site, _, _, defined in entries:
+                        resolution = ('literal' if known else 'resolved') if defined else 'candidate'
+                        gap = '' if defined else pregap('transaction-set', source=resource, name=name)
+                        self.record(origin, f'TRAN:{resource.path}:{name}', 'return-transid', 'present',
+                                    False, site, binding, resolution, gap, end=end, related=(tran_site.site,))
+                    if not entries:
+                        gap = pregap('transaction', name=name, side=f'OUTSIDE:{source.scope}')
+                        self.record(origin, gap, 'return-transid', 'missing', True, site,
+                                    binding, 'literal' if known else 'resolved', gap, end=end)
+                if not candidates or token in inherited:
+                    self.peer_transfer(source, 'transaction', '', site, present=False, known=False)
+                    gap = pregap('return-transid', caller=origin, site=site)
+                    self.record(origin, gap, 'return-transid', 'unknown', True, site,
+                                binding, 'candidate', gap, end=end)
+
+            for match in CALL.finditer(text):
                 if unquoted.startswith('CALL', match.start()):
                     bind('call', match[1], match)
-            for match in COMMAND.finditer(site_text):
-                if not unquoted.startswith('EXEC', match.start()):
-                    continue
-                body = match[1].strip()
-                if body.startswith('XCTL '):
+            for verb, body, match in commands:
+                site, end = locator(match.start()), locator(match.end() - 1)
+                if verb == 'XCTL':
                     bind('xctl', operand(body, 'PROGRAM'), match)
-                elif body.startswith('RETURN '):
-                    token = operand(body, 'TRANSID')
-                    site = lines[site_text.count('\n', 0, match.start())]
-                    if not token:
-                        continue
-                    known = literal_name(token)
-                    candidates = {known} if known else vals[token]
-                    for name in sorted(candidates):
-                        for definition, _, _, _, installed in self.trans[source.scope, name]:
-                            self.record(origin, f'TRAN:{definition.path}:{name}', 'return-transid', 'present',
-                                        False, site, 'static' if known else 'dynamic',
-                                        ('literal' if known else 'resolved') if installed else 'candidate')
-                        if not self.trans[source.scope, name]:
-                            gap = pregap('transaction', name=name)
-                            self.record(origin, gap, 'return-transid', 'missing', False, site,
-                                        'static' if known else 'dynamic', 'literal' if known else 'resolved', gap)
-                    if not candidates:
-                        gap = pregap('return-transid', caller=origin, site=site)
-                        self.record(origin, gap, 'return-transid', 'unknown', False, site, 'dynamic', 'candidate', gap)
+                elif verb == 'RETURN' and (token := operand(body, 'TRANSID')):
+                    return_to(token, site, end)
+                elif verb == 'WRITEQ' and re.match(r'^TD\b', body):
+                    queue = literal_name(operand(body, 'QUEUE'))
+                    data = operand(body, 'FROM')
+                    if data and (definition := self.queue_defs.get((source.scope, queue))):
+                        if re.search(rf'\bMOVE\s+JOB-LINES\s*\([^)]*\)\s+TO\s+{re.escape(data)}\b', unquoted):
+                            submitted[origin].append((site, end, definition.site))
+
         for (scope, tran), entries in sorted(self.trans.items()):
-            for source, program, site, enabled, installed in entries:
+            for source, program, site, end, enabled, defined in entries:
                 origin = f'TRAN:{source.path}:{tran}'
-                self.link(source, origin, 'entry', program, site, 'literal' if installed else 'candidate')
+                self.link(source, origin, 'entry', program, site, 'literal' if defined else 'candidate', end=end)
                 if scope == 'base' and enabled:
                     for edge in self.edges.values():
-                        if edge.origin == origin and edge.target in self.by_id:
+                        if edge.origin == origin and edge.literal and edge.target in self.by_id:
                             self.by_id[edge.target].roots.add('confirmed-transaction')
                             self.by_id[edge.target].component = TRAN_COMPONENT.get(tran, 'ONLINE-NAV')
+
         sources = [(unit.source, unit.id, unit.lines) for unit in self.units if unit.kind in ('job', 'proc')]
         sources += [(s, s.key, self.lines[s.path]) for s in self.universe.sources
                     if s.side == 'OUTSIDE' and s.role in ('job', 'proc') and s.path in self.lines]
         for source, origin, lines in sources:
             symbols = {}
+            steps = []
             for card in jcl_cards(lines):
                 if card.op in ('SET', 'PROC'):
-                    symbols.update(params(card.args))
+                    symbols.update(params(substitute(card.args, symbols)))
                 elif card.op == 'EXEC':
-                    kind, name = execution(card)
-                    name = substitute(name, symbols)
-                    self.link(source, origin, kind, name if has_name(name) else '', card.site,
-                              'literal' if has_name(name) else 'candidate', 'static' if has_name(name) else 'dynamic')
+                    steps.append((card, symbols.copy(), []))
+                elif card.op == 'DD' and steps:
+                    steps[-1][2].append(card)
+            for card, symbols, dd in steps:
+                kind, name = execution(card)
+                name = substitute(name, symbols)
+                load = next((entry for entry in dd if entry.name == 'STEPLIB' and
+                             re.search(r'\bDSN\s*=\s*[^,]+\.LOADLIB\b', substitute(entry.args, symbols))), None)
+                library = ''
+                if kind == 'exec-pgm':
+                    if load:
+                        library = 'loadlib'
+                    elif not any(entry.name == 'STEPLIB' for entry in dd) and all(
+                            self.archive_library_sites[source.scope, item] for item in ('joblib', 'linklib')):
+                        library = 'default'
+                self.link(source, origin, kind, name if has_name(name) else '', card.site,
+                          'literal' if has_name(name) else 'candidate', 'static' if has_name(name) else 'dynamic',
+                          library=library, related=(load.site.site,) if load else ())
+                if (kind, name) != ('exec-pgm', 'IEBGENER'):
+                    continue
+                reader = next((entry for entry in dd if entry.name == 'SYSUT2' and re.search(r'\bINTRDR\b', entry.args)), None)
+                if reader is not None:
+                    for entry in dd:
+                        match = re.search(rf'\bDSN\s*=\s*[^,()]+\(({NAME})\)', entry.args)
+                        if entry.name == 'SYSUT1' and match:
+                            self.link(source, origin, 'submit-jcl', match[1], entry.site,
+                                      related=(card.site.site, reader.site.site), library='jcl')
             if origin in self.by_id and (host := self.by_id[origin].host):
-                self.record(host, origin, 'submit-jcl', 'present', False, lines[0])
-            if source.side == 'OUTSIDE':
-                for card in jcl_cards(lines):
-                    if card.op != 'DD':
-                        continue
-                    match = re.search(rf'\bDSN\s*=\s*[^,()]+\(({NAME})\)', card.args)
-                    if match and 'INTRDR' in logical(lines) and self.index['job', match[1]]:
-                        self.link(source, origin, 'submit-jcl', match[1], card.site, 'candidate')
+                for site, end, queue in submitted[host]:
+                    self.record(host, origin, 'submit-jcl', 'present', False, site, end=end,
+                                related=(self.by_id[origin].evidence, queue))
 
     def activation(self):
         for unit in self.units:
@@ -1287,13 +1472,18 @@ CONTROL = frozenset(('ACCEPT', 'ADD', 'ALTER', 'CALL', 'CANCEL', 'CLOSE', 'COMPU
                      'MULTIPLY', 'NEXT', 'OPEN', 'PERFORM', 'READ', 'RELEASE', 'RETURN',
                      'REWRITE', 'SEARCH', 'SET', 'SORT', 'START', 'STOP', 'STRING',
                      'SUBTRACT', 'UNSTRING', 'WHEN', 'WRITE'))
+SCOPE_END = frozenset('END-' + verb for verb in (
+    'ACCEPT ADD CALL COMPUTE DELETE DISPLAY DIVIDE EVALUATE EXEC IF JSON MULTIPLY PERFORM '
+    'READ RETURN REWRITE SEARCH START STRING SUBTRACT UNSTRING WRITE XML').split())
+STATEMENT_BOUNDARY = CONTROL | SCOPE_END | {'.'}
+CONDITION_BOUNDARY = STATEMENT_BOUNDARY | {'UNTIL', 'AFTER'}
 CONDITION_WORDS = frozenset(('IS', 'NOT', 'NUMERIC', 'ALPHABETIC', 'POSITIVE', 'NEGATIVE', 'ZERO', 'ZEROS',
                             'ZEROES', 'EQUAL', 'GREATER', 'LESS', 'THAN', 'TO', 'OR', 'AND', 'TRUE', 'FALSE',
                             'SPACES', 'SPACE', 'ALL', 'HIGH-VALUES', 'LOW-VALUES', 'HIGH-VALUE', 'LOW-VALUE',
                             'OTHER', 'ALSO', 'THROUGH', 'THRU', 'QUOTES', 'QUOTE', 'NULL', 'NULLS'))
 PARAGRAPH = re.compile(rf'^ {{0,3}}({NAME})(?:\s+(SECTION)(?:\s+\d+)?)?\s*\.(?:\s|$)')
-PACKED = re.compile(r'\b(?:COMP(?:UTATIONAL)?(?:-[345])?|PACKED-DECIMAL|BINARY(?:-(?:CHAR|SHORT|LONG|DOUBLE))?)\b')
-REFMOD = re.compile(rf'\b{NAME}\s*\([^()\n:]*:[^()\n]*\)')
+PACKED = re.compile(r'(?<![\w-])(?:COMP(?:UTATIONAL)?(?:-[345])?|PACKED-DECIMAL|BINARY(?:-(?:CHAR|SHORT|LONG|DOUBLE))?)(?![\w-])')
+REFMOD = re.compile(rf'\b{NAME}\s*\([^():]*:[^()]*\)')
 
 
 def yes(condition):
@@ -1365,7 +1555,7 @@ class CobolFlow:
         for line in lines:
             text = line.text.upper()
             match = PARAGRAPH.match(text)
-            if match and match[1] not in CONTROL and not match[1].startswith('END-'):
+            if match and match[1] not in STATEMENT_BOUNDARY:
                 current.last = len(self.tokens)
                 current = Paragraph(match[1], len(self.tokens), 0, [], bool(match[2]))
                 self.starts.setdefault(current.name, len(self.tokens))
@@ -1385,7 +1575,7 @@ class CobolFlow:
 
     def condition(self, start):
         end = start
-        while end < len(self.words) and self.words[end] not in CONTROL and not self.words[end].startswith('END-') and self.words[end] not in ('.', 'UNTIL', 'AFTER'):
+        while end < len(self.words) and self.words[end] not in CONDITION_BOUNDARY:
             end += 1
         return self.words[start:end], end
 
@@ -1489,7 +1679,7 @@ class CobolFlow:
                     j += 2
                 header = []
                 k = j
-                while k < len(words) and words[k] not in CONTROL and not words[k].startswith('END-') and words[k] != '.':
+                while k < len(words) and words[k] not in STATEMENT_BOUNDARY:
                     header.append(words[k])
                     k += 1
                 looping = any(w in ('UNTIL', 'TIMES', 'VARYING') for w in header)
@@ -1614,24 +1804,32 @@ class CobolFlow:
         return reached
 
     def essential(self):
+        """Count the decisions that stay: each belongs to its innermost region, because nested structured regions collapse first."""
         regions = self.regions + [Region('loop', target, site) for site, targets in self.jumps.items()
                                   for target in targets if target < site]
-        broken = [(region.head, region.end) for region in regions
+        broken = {id(region) for region in regions
                   if any((region.head <= site < region.end and not region.head <= target <= region.end)
                          or (not region.head <= site <= region.end and region.head < target < region.end)
-                         for site, targets in self.jumps.items() for target in targets)]
-        residual = (site for site in self.decisions if any(start <= site <= end for start, end in broken)
-                    or site in self.jumps or site in self.handlers)
-        return 1 + sum(self.decisions[site] for site in residual)
+                         for site, targets in self.jumps.items() for target in targets)}
+
+        def stays(site):
+            if site in self.jumps or site in self.handlers:
+                return True
+            # A loop can start at the token that heads a statement region; max() then keeps the statement region, listed first.
+            owner = max((region for region in regions if region.head <= site <= region.end),
+                        key=lambda region: region.head, default=None)
+            return id(owner) in broken
+
+        return 1 + sum(count for site, count in self.decisions.items() if stays(site))
 
     def values(self):
-        reached = self.reachable()
+        live = {self.paragraph_at[pc].first for pc in self.reachable()}
         recursive = defaultdict(set)
         for site, (entry, _, _, _) in self.performs.items():
             if entry < len(self.paragraph_at):
                 recursive[self.paragraph_at[site].name].add(self.paragraph_at[entry].name)
         cycles = components((src, dest) for src, targets in recursive.items() for dest in targets)
-        return dict(vg=1 + sum(self.decisions.values()), vg_floor=1 + len(reached & self.floor_sites),
+        return dict(vg=1 + sum(self.decisions.values()), vg_floor=1 + sum(self.paragraph_at[site].first in live for site in self.floor_sites),
                     evg=self.essential(), cognitive=self.cognitive + len(cycles),
                     max_nesting=max(self.nestings, default=0), avg_nesting=f'{sum(self.nestings) / len(self.nestings):.2f}' if self.nestings else '0.00',
                     **{'fr_' + key: value for key, value in self.friction.items()})
@@ -1700,17 +1898,21 @@ def paragraph_rows(unit, flow):
     for paragraph in flow.paragraphs:
         if not paragraph.lines:
             continue
-        primary = paragraph.lines[0]
-        own = [line for line in paragraph.lines if line.path == primary.path and line.included_from == primary.included_from]
-        column = [primary.site, own[-1].site]
-        includes = sorted({line.included_from for line in paragraph.lines if line.included_from})
-        evidence = joined({(line.path, line.included_from): line.site for line in paragraph.lines}.values())
+        spans = {}
+        includes = {}
+        for line in paragraph.lines:
+            key = line.path, line.included_from
+            spans.setdefault(key, [line, line])[1] = line
+            includes.update(dict.fromkeys(line.copy_sites))
+        primary, last = next(iter(spans.values()))
+        evidence = dict.fromkeys(first.through(end) for first, end in spans.values())
+        evidence.update(includes)
         yield dict(unit_id=unit.id, paragraph=paragraph.name, path=primary.path,
-                   line_start=primary.number, line_end=own[-1].number, included_from=joined(includes),
+                   line_start=primary.number, line_end=last.number, included_from=joined(includes),
                    vg=1 + paragraph.decisions, nesting=paragraph.nesting, lines=len(paragraph.lines),
                    flag_vg=yes(paragraph.decisions >= 10), flag_lines=yes(len(paragraph.lines) > 100),
                    method='script', label='INFERRED', label_reason='Fixed-format paragraph and keyword analysis',
-                   evidence=joined(column + [evidence] + includes), gap_id='')
+                   evidence=joined(evidence), gap_id='')
 
 
 def collect_metrics(model):
