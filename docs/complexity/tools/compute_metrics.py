@@ -1,17 +1,29 @@
 #!/usr/bin/env python3
 """Measure CardDemo source and rate it using complexity model v2.2.
 
-Run at the repository root; the caller inventories evidence and authorizes
-registers before invoking either command:
+Run from the repository root after preparing the evidence inventory and the
+ownership helpers (`pick`, `can_write`, `have`, `made`) in the assessment plan:
 
-    python3 -B docs/complexity/tools/compute_metrics.py metrics --pass 1 \
-        --evidence "$E" --write units.csv,paragraphs.csv,call-edges.csv
-    python3 -B docs/complexity/tools/compute_metrics.py score --evidence "$E" \
-        --read "$REG" --write dimensions.csv,score.csv --snapshot "$SNAP" \
-        --run-date "$DATE"
+    E="$WORK/evidence.txt"
+    REG="units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv"
+    metrics() {
+        W="$(pick can_write units.csv paragraphs.csv call-edges.csv)"
+        [ -n "$W" ] && have tools/compute_metrics.py &&
+            python3 -B docs/complexity/tools/compute_metrics.py metrics --pass "$1" --evidence "$E" --write "$W" &&
+            made ${W//,/ }
+    }
+    score() {
+        W="$(pick can_write dimensions.csv score.csv)"
+        [ -n "$W" ] && have tools/compute_metrics.py &&
+            python3 -B docs/complexity/tools/compute_metrics.py score --evidence "$E" --read "$(pick have $REG)" --write "$W" --snapshot "$SNAP_ID" --run-date "$RUN_DATE" &&
+            made ${W//,/ }
+    }
+    metrics 1
+    # Record gaps.csv, dead-code.csv, workflows.csv, integrations.csv and backlog.csv.
+    have gaps.csv && have dead-code.csv && metrics 2
+    score
 
-Use --pass 2 only after gaps.csv and dead-code.csv are finished. ZIP evidence is
-read in memory. No source, control deck, or vendor executable is run.
+ZIP evidence is read in memory. No source, control deck, or vendor executable is run.
 
 All adapters are static scripts. Count nonblank physical lines once: COBOL code
 is columns 8–72, with * and / in column 7 marking comments; JCL omits //* and
@@ -22,23 +34,43 @@ keyword decisions and contextual paragraph reachability, not a compiler CFG.
 Essential complexity is approximate (including jumps to a performed range's
 end); it never provides a rating floor. Source bindings do not prove execution.
 CICS data bindings use same-build definitions (a CSD, or an archive's own file
-table joined to its cluster catalogue) and conservative literal proof; metrics
-prints scoped unresolved CICS keys, including sites with no unit row.
+table joined to its cluster catalogue) and conservative literal proof. Metrics
+reports unresolved bindings by source location, with registered GAP IDs in pass 2.
+A deployment script in an archive names no dataset when it copies a data folder,
+so each such copy counts in peer readiness as one reference that is not resolved.
 """
 
 import argparse
+from binascii import crc32
+from bisect import bisect_right
 from collections import Counter, defaultdict, deque
 import csv
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
+from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath
 import os
 import re
 import stat
+from struct import Struct
 import sys
-from zipfile import BadZipFile, ZipFile
+from urllib.parse import unquote
+from zipfile import BadZipFile, ZIP_BZIP2, ZIP_DEFLATED, ZIP_LZMA, ZIP_STORED, ZipFile
+
+try:
+    import bz2
+except ImportError:
+    bz2 = None
+try:
+    import lzma
+except ImportError:
+    lzma = None
+try:
+    import zlib
+except ImportError:
+    zlib = None
 
 
 OUT = Path('docs/complexity')
@@ -68,12 +100,17 @@ SCORE_FILES = frozenset(('dimensions.csv', 'score.csv'))
 INPUT_FIELDS = {
     'units.csv': HEADERS['units.csv'] + COMMON,
     'call-edges.csv': HEADERS['call-edges.csv'] + COMMON,
-    'gaps.csv': 'gap_id gap_key item limits_dimensions limits_classifications band_effect'.split(),
-    'workflows.csv': ('wf_id wf_kind entry unit invokes occurrence gate_key gate_type '
-                      'external_wait day_offset label').split(),
-    'integrations.csv': 'endpoint type d7_scope other_side_missing fragile_handoff owner outside_peers label'.split(),
-    'dead-code.csv': 'row_kind class unit_id language unit_class classification label'.split(),
-    'backlog.csv': 'item kind signal_type unit_id affects state label'.split(),
+    'gaps.csv': ('gap_key item limits_dimensions limits_classifications band_effect').split() + COMMON,
+    'workflows.csv': ('wf_id wf_kind entry step_order unit invokes inputs outputs successor step_name proc_path '
+                      'occurrence gate_key gate_type gate_condition external_wait restart_point day_offset '
+                      'state_key screen tran_current tran_next state_passed depth').split() + COMMON,
+    'integrations.csv': ('int_id endpoint type object_kind d7_scope other_side_missing fragile_handoff owner '
+                         'owning_unit mechanism direction layout_or_dataset outside_peers peer_readiness '
+                         'schedule failure_handling').split() + COMMON,
+    'dead-code.csv': ('row_kind dead_id class unit_id member language unit_class line_start line_end item_count '
+                      'item_ranges lines net_lines basis_lines query query_result reference_state '
+                      'contrary_reference pass classification').split() + COMMON,
+    'backlog.csv': 'bl_id item kind signal_type unit_id occurrences resolver affects state'.split() + COMMON,
 }
 ROLES = {
     'cbl': 'program', 'jcl': 'job', 'proc': 'proc', 'cpy': 'copybook',
@@ -94,6 +131,10 @@ PLATFORM = frozenset(('CEEDAYS', 'CEE3ABD', 'IDCAMS', 'SORT', 'IEBGENER', 'IEFBR
 NAME = r'[A-Z0-9@$#][A-Z0-9@$#_-]*'
 LITERAL = r"(?:'(?:[^'\n]|'')*'|\"(?:[^\"\n]|\"\")*\")"
 GAP_ID = re.compile(r'GAP-\d{4,}')
+JCL_INVOCATION_ROOTS = 'JCL invocation roots: '
+STATEFUL_RETURN = 'RETURN with TRANSID and COMMAREA'
+STATELESS_RETURN_SITE = 'RETURN without COMMAREA at '
+MENU_TABLE_TRANSFER = 'literal-backed menu table'
 
 
 class AssessmentError(Exception):
@@ -110,6 +151,18 @@ def fields(value):
 
 def joined(values):
     return ';'.join(str(value) for value in values)
+
+
+def require_safe_filesystem():
+    """Fail closed when the host cannot pin directories or reject symlinks."""
+    flags = ('O_DIRECTORY', 'O_NOFOLLOW', 'O_NONBLOCK')
+    dir_fd = getattr(os, 'supports_dir_fd', ())
+    follow = getattr(os, 'supports_follow_symlinks', ())
+    if (not all(hasattr(os, flag) for flag in flags)
+            or not all(operation in dir_fd for operation in (os.open, os.stat, os.unlink, os.rename))
+            or os.stat not in follow or os.scandir not in getattr(os, 'supports_fd', ())):
+        raise AssessmentError('Safe filesystem access unavailable: require O_DIRECTORY, O_NOFOLLOW, '
+                              'O_NONBLOCK and descriptor-relative open, stat, scandir, unlink and rename')
 
 
 def guarded(path, *, missing=False):
@@ -134,24 +187,35 @@ def guarded(path, *, missing=False):
         raise AssessmentError(f'Not a regular file: {path}')
 
 
+@contextmanager
+def open_directory(path):
+    """Pin a directory reached without following any symlink."""
+    absolute = path.absolute()
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    if '..' in absolute.parts:
+        raise AssessmentError(f'Unsafe directory: {path}')
+    with ExitStack() as stack:
+        directory = os.open(absolute.anchor, flags)
+        stack.callback(os.close, directory)
+        for part in absolute.parts[1:]:
+            directory = os.open(part, flags, dir_fd=directory)
+            stack.callback(os.close, directory)
+        yield directory
+
+
 def open_regular(path, mode, **options):
-    guarded(path, missing='w' in mode)
+    """Open regular evidence or a register for reading only."""
+    if mode not in ('r', 'rb'):
+        raise ValueError('open_regular accepts only read modes')
+    guarded(path)
 
     def opener(name, flags):
-        absolute = Path(name).absolute()
-        with ExitStack() as stack:
-            parent = os.open(absolute.anchor, os.O_RDONLY | os.O_DIRECTORY)
-            stack.callback(os.close, parent)
-            for part in absolute.parts[1:-1]:
-                parent = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
-                stack.callback(os.close, parent)
-            fd = os.open(absolute.name, (flags & ~os.O_TRUNC) | os.O_NOFOLLOW | os.O_NONBLOCK,
-                         mode=0o666, dir_fd=parent)
+        leaf = Path(name)
+        with open_directory(leaf.parent) as directory:
+            fd = os.open(leaf.name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise AssessmentError(f'Not a regular file: {path}')
-            if flags & os.O_TRUNC:
-                os.ftruncate(fd, 0)
         except BaseException:
             os.close(fd)
             raise
@@ -162,31 +226,388 @@ def open_regular(path, mode, **options):
 
 def names(value, allowed, *, empty=False):
     parts = value.split(',') if value else []
-    if (not parts and not empty) or len(set(parts)) != len(parts) or set(parts) - allowed:
-        raise AssessmentError('CSV list must contain distinct, permitted exact basenames')
+    if not parts and not empty:
+        raise argparse.ArgumentTypeError('select at least one CSV basename')
+    seen = set()
+    for name in parts:
+        if name not in allowed:
+            raise argparse.ArgumentTypeError(f'invalid CSV basename {name!r}')
+        if name in seen:
+            raise argparse.ArgumentTypeError(f'duplicate CSV basename {name!r}')
+        seen.add(name)
     return parts
 
 
-def read_register(name):
+UNIT_ID = re.compile(r'UNIT-[0-9]{4,}')
+WORKFLOW_ID = re.compile(r'WF-[0-9]{3,}')
+STEP_ID = r'(?:[1-9][0-9]*|[A-Z]-[0-9]{2,})'
+SITE_ID = re.compile(r'[^;\r\n]+:[1-9][0-9]*(?:-[1-9][0-9]*)?(?:#[1-9][0-9]*)?')
+DEAD_CLASSES = ('DEAD-CONFIRMED', 'DEAD-LIKELY', 'POSSIBLY-LIVE')
+REGISTER_IDENTITIES = {
+    'units.csv': {'unit_id'}, 'call-edges.csv': {'from_unit', 'to_unit', 'kind'},
+    'gaps.csv': {'gap_id', 'gap_key'}, 'workflows.csv': {'wf_id', 'step_order'},
+    'integrations.csv': {'int_id'}, 'dead-code.csv': {'dead_id', 'row_kind'},
+    'backlog.csv': {'bl_id'},
+}
+
+
+@dataclass
+class RegisterIssue:
+    columns: tuple[str, ...]
+    message: str
+    row: dict | None = None
+
+
+def register_list(value):
+    return value.split(';') if value else []
+
+
+def valid_count(value, *, minimum=0):
+    if not re.fullmatch(r'[0-9]+', value):
+        return False
+    try:
+        return int(value) >= minimum
+    except ValueError:
+        return False
+
+
+def scoped_gap_key(value):
+    return bool(re.fullmatch(r'KEY:[^:;\s]+:[^;\r\n]+', value))
+
+
+def valid_endpoint(value):
+    return bool(UNIT_ID.fullmatch(value) or GAP_ID.fullmatch(value)
+                or re.fullmatch(r'(?:PLATFORM|OUTSIDE|INSIDE):[^;\r\n]+|TRAN:[^;\r\n]+:[^:;\s]+', value))
+
+
+def valid_ref(column, ref):
+    name, separator, metadata = ref.partition('=')
+    if not separator or not name or any(c.isspace() for c in name):
+        return False
+    if column == 'copy_refs':
+        return metadata in ('resolved', 'present', 'missing', 'platform', 'unknown', 'candidate')
+    status, at, site = metadata.partition('@')
+    state, _, binding = status.partition(':')
+    return (state in ('resolved', 'present', 'missing', 'platform', 'unknown', 'candidate')
+            and binding in ('literal', 'symbolic') and (not at or SITE_ID.fullmatch(site))
+            and (column != 'db_refs' or name != SQL_STATEMENT or bool(at)))
+
+
+def validate_register_row(name, row, seen, missing):
+    """Yield affected columns and safe diagnostics; blanks are checked by grain."""
+    def check(column, predicate, description, *, optional=False):
+        value = row[column]
+        if (value or not optional) and not predicate(value):
+            yield (column,), description
+
+    def enum(column, allowed, *, optional=False):
+        yield from check(column, allowed.__contains__, 'invalid enum', optional=optional)
+
+    def count(column, minimum=0, *, optional=True):
+        yield from check(column, lambda value: valid_count(value, minimum=minimum),
+                         'expected a nonnegative integer' if minimum == 0 else 'expected a positive integer',
+                         optional=optional)
+
+    def items(column, predicate):
+        yield from check(column, lambda value: all(predicate(x) for x in register_list(value)),
+                         'invalid list item', optional=True)
+
+    def align(columns, *, nonempty=False):
+        columns = tuple(column for column in columns if column not in missing)
+        values = [register_list(row[column]) for column in columns]
+        if values and (len({len(items) for items in values}) != 1 or nonempty and not values[0]
+                       or any('' in items for items in values)):
+            yield columns, 'unaligned lists or missing list item'
+
+    def identity(*columns, optional=False):
+        key = tuple(row[column] for column in columns)
+        if any(not value for value in key):
+            if not optional:
+                yield columns, 'missing identity'
+            return
+        entries = seen.setdefault(columns, set())
+        if key in entries:
+            yield columns, 'duplicate identity'
+        entries.add(key)
+
+    yield from enum('label', ('CONFIRMED', 'INFERRED', 'ASSUMED', 'REQUIRES-SME'))
+    yield from enum('method', ('parser', 'cfg', 'script', 'manual'))
+    if name != 'gaps.csv':
+        yield from items('gap_id', lambda value: GAP_ID.fullmatch(value)
+                         or name in ('units.csv', 'call-edges.csv') and scoped_gap_key(value))
+
+    if name == 'units.csv':
+        yield from check('unit_id', UNIT_ID.fullmatch, 'invalid UNIT ID')
+        yield from identity('unit_id')
+        yield from enum('unit_type', ('program', 'job', 'proc'))
+        yield from enum('language', ('COBOL', 'JCL'))
+        yield from enum('active', ('yes', 'no'))
+        yield from items('root_evidence', ('confirmed-transaction', 'confirmed-scheduler', 'active-submission',
+                                           'documented-daily', 'documented-setup').__contains__)
+        for column in ('name', 'path', 'component'):
+            yield from check(column, str.strip, 'required unit field is blank')
+        yield from enum('dead_class', DEAD_CLASSES, optional=True)
+        yield from enum('tier', ('Low', 'Medium', 'High', 'Very high'), optional=True)
+        for column in ('flag_nesting', 'flag_cognitive'):
+            yield from enum(column, ('yes', 'no'), optional=True)
+        for column in ('line_start', 'line_end', 'vg', 'vg_floor', 'evg', 'rank_vg', 'rank_cognitive', 'rank_density'):
+            yield from count(column, 1)
+        for column in ('active_lines', 'cognitive', 'max_nesting', 'friction_sum', 'fan_in', 'fan_out',
+                       *('fr_' + key for key in FRICTION)):
+            yield from count(column, optional=not (column in ('fan_in', 'fan_out') and bool(row['vg'])))
+        for column in ('avg_nesting', 'density'):
+            yield from check(column, lambda value: re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', value),
+                             'expected a nonnegative decimal', optional=True)
+        yield from check('lines_counted_in', UNIT_ID.fullmatch, 'invalid UNIT ID', optional=True)
+        for column in ('copy_refs', 'dsn_refs', 'db_refs'):
+            yield from items(column, lambda ref: valid_ref(column, ref))
+            names_ = []
+            for ref in register_list(row[column]):
+                identifier, _, metadata = ref.partition('=')
+                if column == 'db_refs' and identifier == SQL_STATEMENT:
+                    identifier += '@' + metadata.partition('@')[2]
+                names_.append(identifier)
+            if len(set(names_)) != len(names_):
+                yield (column,), 'duplicate reference'
+    elif name == 'call-edges.csv':
+        yield from identity('from_unit', 'to_unit', 'kind')
+        for column in ('from_unit', 'to_unit'):
+            yield from check(column, lambda value: valid_endpoint(value) or scoped_gap_key(value), 'invalid endpoint ID')
+        yield from enum('kind', ('call', 'xctl', 'entry', 'exec-pgm', 'exec-proc', 'submit-jcl', 'return-transid'))
+        yield from enum('target_state', ('present', 'missing', 'platform', 'unknown'))
+        yield from enum('crosses_boundary', ('yes', 'no'))
+        yield from check('peer_readiness', valid_peer_readiness, 'invalid peer readiness', optional=True)
+        yield from items('sites', SITE_ID.fullmatch)
+        yield from items('binding', ('static', 'dynamic').__contains__)
+        yield from items('resolution', ('literal', 'resolved', 'candidate').__contains__)
+        yield from align(('sites', 'binding', 'resolution'), nonempty=True)
+    elif name == 'gaps.csv':
+        yield from check('gap_id', GAP_ID.fullmatch, 'invalid GAP ID')
+        yield from identity('gap_id')
+        yield from check('gap_key', scoped_gap_key, 'invalid scoped gap key', optional=True)
+        yield from identity('gap_key', optional=True)
+    elif name == 'workflows.csv':
+        yield from check('wf_id', WORKFLOW_ID.fullmatch, 'invalid workflow ID')
+        yield from identity('wf_id', 'step_order')
+        yield from enum('wf_kind', ('documented-batch', 'submitted-batch', 'single-job', 'online'))
+        kind_by_id = seen.setdefault(('wf_id', 'wf_kind'), {})
+        if kind_by_id.setdefault(row['wf_id'], row['wf_kind']) != row['wf_kind']:
+            yield ('wf_kind',), 'workflow ID has conflicting kinds'
+        for column in ('entry', 'unit'):
+            yield from check(column, valid_endpoint, 'invalid or missing endpoint ID')
+        yield from items('invokes', valid_endpoint)
+        yield from items('proc_path', lambda value: all(re.fullmatch(NAME, part, re.I)
+                                                      for part in value.split('/')))
+        yield from check('step_order', lambda value: re.fullmatch(STEP_ID, value), 'invalid workflow step ID')
+        yield from items('successor', lambda value: GAP_ID.fullmatch(value) or value == 'END'
+                         or re.fullmatch(rf'WF-[0-9]{{3,}}/{STEP_ID}', value))
+        yield from check('state_key', lambda value: re.fullmatch(r'S-[0-9]{2,}', value),
+                         'invalid workflow state ID', optional=True)
+        yield from check('occurrence', lambda value: re.fullmatch(r'[1-9][0-9]*(?:\.[1-9][0-9]*)*', value),
+                         'invalid occurrence', optional=True)
+        yield from items('gate_key', SITE_ID.fullmatch)
+        yield from items('gate_type', ('IF', 'COND', 'WAIT', 'CROSS-DAY').__contains__)
+        yield from align(('gate_key', 'gate_type', 'gate_condition'))
+        yield from enum('restart_point', ('yes', 'no'), optional=True)
+        yield from check('day_offset', lambda value: valid_count(value.removeprefix('+')) if not value.startswith('-')
+                         else valid_count(value[1:]), 'expected an integer day offset', optional=True)
+        yield from count('depth')
+    elif name == 'integrations.csv':
+        yield from check('int_id', lambda value: re.fullmatch(r'INT-[0-9]{4,}', value), 'invalid integration ID')
+        yield from identity('int_id')
+        yield from enum('type', ENDPOINT_TYPES | SHARED_TYPES)
+        yield from check('endpoint', str.strip, 'required endpoint is blank')
+        yield from enum('d7_scope', ('confirmed', 'candidate', 'unknown', '-'), optional=True)
+        yield from enum('other_side_missing', ('yes', 'no', 'unknown', '-'), optional=True)
+        yield from enum('fragile_handoff', ('yes', 'no', 'unknown', 'candidate', 'proved', 'unproved', '-'), optional=True)
+        yield from items('owning_unit', lambda value: value == '-' or valid_endpoint(value))
+        yield from items('outside_peers', lambda value: value == '-' or valid_endpoint(value))
+        yield from items('peer_readiness', valid_peer_readiness)
+        yield from items('failure_handling', ('wired', 'fail-closed', 'unknown', '-').__contains__)
+        yield from align(('owning_unit', 'mechanism', 'direction', 'layout_or_dataset', 'outside_peers',
+                          'peer_readiness', 'schedule', 'failure_handling', 'evidence'), nonempty=True)
+    elif name == 'dead-code.csv':
+        finding = row['row_kind'] == 'finding'
+        yield from enum('row_kind', ('finding', 'basis', 'run'))
+        yield from check('dead_id', lambda value: re.fullmatch(r'DEAD-[0-9]{4,}', value),
+                         'invalid dead-code ID', optional=not finding)
+        yield from identity('dead_id', optional=not finding)
+        yield from check('unit_id', UNIT_ID.fullmatch, 'invalid UNIT ID', optional=True)
+        yield from enum('classification', DEAD_CLASSES, optional=not finding)
+        for column in ('line_start', 'line_end', 'item_count'):
+            yield from count(column, 1)
+        for column in ('lines', 'net_lines', 'basis_lines'):
+            yield from count(column, optional=column != 'basis_lines' or row['row_kind'] != 'basis')
+        yield from count('pass', 1, optional=row['row_kind'] != 'run')
+        if row['row_kind'] == 'basis':
+            yield from identity('language', 'unit_class')
+    elif name == 'backlog.csv':
+        yield from check('bl_id', lambda value: re.fullmatch(r'BL-[0-9]{4,}', value), 'invalid backlog ID')
+        yield from identity('bl_id')
+        yield from enum('kind', ('question', 'artifact', 'required-artifact', 'decision', 'platform-decision', 'signal'))
+        yield from enum('resolver', ('artifact', 'SME', 'client'))
+        yield from enum('state', ('open', 'resolved'))
+        yield from check('item', str.strip, 'required item is blank')
+        yield from check('affects', str.strip, 'required affects field is blank')
+        yield from check('unit_id', UNIT_ID.fullmatch, 'invalid UNIT ID', optional=row['kind'] != 'signal')
+        yield from check('signal_type', str.strip, 'missing signal type', optional=row['kind'] != 'signal')
+        yield from count('occurrences', 1, optional=row['kind'] != 'signal')
+
+
+def read_register(name, *, issues=None):
+    line = 1
     try:
         with open_regular(OUT / name, 'r', encoding='utf-8', newline='') as stream:
             reader = csv.DictReader(stream, strict=True)
             header = reader.fieldnames or []
-            if len(header) != len(set(header)) or set(INPUT_FIELDS[name]) - set(header):
-                raise AssessmentError(f'Invalid header: {name}')
-            rows = list(reader)
-            if any(None in row or None in row.values() for row in rows):
-                raise AssessmentError(f'Invalid row width: {name}')
+            missing = set(INPUT_FIELDS[name]) - set(header)
+            if len(header) != len(set(header)) or '' in header:
+                raise AssessmentError(f'{name}: row 1, duplicate or blank header column')
+            identity = REGISTER_IDENTITIES[name]
+            if missing:
+                message = f'{name}: row 1, missing columns: {", ".join(sorted(missing))}'
+                if issues is None or missing & identity:
+                    raise AssessmentError(message)
+                issues.append(RegisterIssue(tuple(sorted(missing)), message))
+            rows, seen = [], {}
+            for row in reader:
+                line = reader.line_num
+                if None in row or None in row.values():
+                    raise AssessmentError(f'{name}: row {line}, row width does not match header')
+                row.update(dict.fromkeys(missing, ''))
+                for columns, reason in validate_register_row(name, row, seen, missing):
+                    if missing.intersection(columns):
+                        continue
+                    message = f'{name}: row {line}, {"/".join(columns)}: {reason}'
+                    if (issues is None or identity.intersection(columns)
+                            or reason in ('missing identity', 'duplicate identity')):
+                        raise AssessmentError(message)
+                    issues.append(RegisterIssue(columns, message, row))
+                rows.append(row)
+            if name == 'dead-code.csv' and sum(row['row_kind'] == 'run' for row in rows) != 1:
+                raise AssessmentError(f'{name}: requires exactly one run row (and basis rows for measured groups)')
             return rows
     except (OSError, UnicodeError, csv.Error) as exc:
-        raise AssessmentError(f'Cannot read register {name}: {type(exc).__name__}') from None
+        if isinstance(exc, csv.Error):
+            line = max(1, reader.line_num)
+        raise AssessmentError(f'{name}: cannot read register at row {line} ({type(exc).__name__})') from None
 
 
-def write_register(name, rows):
-    with open_regular(OUT / name, 'w', encoding='utf-8', newline='') as stream:
+def output_entry(directory, name, *, display=None):
+    try:
+        entry = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+        raise AssessmentError(f'{display or name}: destination must be a regular, singly linked file')
+    return entry
+
+
+def same_output(a, b):
+    if a is None or b is None:
+        return a is b
+    return (os.path.samestat(a, b) and a.st_mode == b.st_mode and a.st_nlink == b.st_nlink == 1
+            and a.st_mtime_ns == b.st_mtime_ns and a.st_size == b.st_size)
+
+
+def check_output(directory, name, expected, *, display=None):
+    if not same_output(expected, output_entry(directory, name, display=display)):
+        raise AssessmentError(f'{display or name}: file changed during publication')
+
+
+def remove_stage(directory, name):
+    try:
+        os.unlink(name, dir_fd=directory)
+    except FileNotFoundError:
+        # A successful rename consumes the staging name.
+        pass
+
+
+def stage_file(directory, cleanup):
+    while True:
+        name = f'.compute-metrics-{os.urandom(12).hex()}'
+        try:
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666, dir_fd=directory)
+        except FileExistsError:
+            continue
+        cleanup.callback(remove_stage, directory, name)
+        return name, fd
+
+
+def write_register(name, rows, directory, cleanup, previous):
+    """Finish and close a staged CSV before making it visible at its final name."""
+    stage, fd = stage_file(directory, cleanup)
+    with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:
+        if previous is not None:
+            os.fchmod(fd, stat.S_IMODE(previous.st_mode))
         writer = csv.DictWriter(stream, HEADERS[name] + COMMON, lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
+        stream.flush()
+        os.fsync(fd)
+        entry = os.fstat(fd)
+    return stage, entry
+
+
+def save_register(name, directory, cleanup, previous):
+    """Make a rollback copy without giving the original another name or mutating it."""
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, 'rb') as source:
+        if not same_output(previous, os.fstat(fd)):
+            raise AssessmentError(f'{name}: file changed before rollback copy')
+        backup, saved_fd = stage_file(directory, cleanup)
+        with os.fdopen(saved_fd, 'wb') as saved:
+            while chunk := source.read(65536):
+                saved.write(chunk)
+            if not same_output(previous, os.fstat(fd)):
+                raise AssessmentError(f'{name}: file changed during rollback copy')
+            os.fchmod(saved_fd, stat.S_IMODE(previous.st_mode))
+            saved.flush()
+            os.fsync(saved_fd)
+            entry = os.fstat(saved_fd)
+    return backup, entry
+
+
+def publish_registers(directory, previous, outputs):
+    staged, backups, committed = {}, {}, []
+    with ExitStack() as cleanup:
+        try:
+            for name, rows in outputs.items():
+                staged[name] = write_register(name, rows, directory, cleanup, previous[name])
+            # Only earlier replacements need rollback if a later replacement fails.
+            for name in list(outputs)[:-1]:
+                if previous[name] is not None:
+                    backups[name] = save_register(name, directory, cleanup, previous[name])
+            with open_directory(OUT) as current:
+                if not os.path.samestat(os.fstat(directory), os.fstat(current)):
+                    raise AssessmentError(f'Output directory changed: {OUT}')
+            for name, (stage, entry) in staged.items():
+                check_output(directory, stage, entry, display=name)
+                check_output(directory, name, previous[name])
+            for name, (stage, entry) in staged.items():
+                check_output(directory, stage, entry, display=name)
+                check_output(directory, name, previous[name])
+                os.replace(stage, name, src_dir_fd=directory, dst_dir_fd=directory)
+                committed.append(name)
+        except BaseException as exc:
+            failures = []
+            for written in reversed(committed):
+                try:
+                    check_output(directory, written, staged[written][1])
+                    if written in backups:
+                        backup, entry = backups[written]
+                        check_output(directory, backup, entry, display=written)
+                        os.replace(backup, written, src_dir_fd=directory, dst_dir_fd=directory)
+                    else:
+                        os.unlink(written, dir_fd=directory)
+                except (AssessmentError, OSError):
+                    failures.append(written)
+            if failures:
+                raise AssessmentError(f'{name}: publication failed; could not restore {joined(failures)}') from exc
+            if isinstance(exc, (OSError, UnicodeError, csv.Error, ValueError)):
+                cause = getattr(exc, 'strerror', None) or type(exc).__name__
+                raise AssessmentError(f'{name}: publication failed ({cause})') from None
+            raise
 
 
 @dataclass
@@ -200,7 +621,9 @@ class Source:
 
     @property
     def name(self):
-        return PurePosixPath(self.path.rsplit('!', 1)[-1]).stem.upper()
+        leaf = PurePosixPath(self.path.rsplit('!', 1)[-1]).stem.upper()
+        raw = unquote(leaf)
+        return raw if re.fullmatch(NAME, raw) else leaf
 
     @property
     def key(self):
@@ -211,147 +634,653 @@ class Source:
         return self.text.splitlines() if self.text is not None else []
 
 
+MAX_INVENTORY_BYTES = 4 * 1024 * 1024
+MAX_INVENTORY_PATHS = 16_384
+LOCATOR_DELIMITERS = str.maketrans({char: f'%{ord(char):02X}' for char in '%!;@#:=,'})
+
+
 def safe_relative(value):
     return bool(value and not value.startswith('/') and '\\' not in value
                 and not any(p in ('', '.', '..') for p in value.split('/'))
-                and not any(ord(c) < 32 for c in value))
+                and not any(ord(c) < 32 or 127 <= ord(c) <= 159 or 0xD800 <= ord(c) <= 0xDFFF
+                            for c in value))
 
 
-def attribute(path):
+def normalize_evidence_path(value):
+    start = 0
+    while value.startswith('./', start):
+        start += 2
+    return value[start:]
+
+
+def encode_locator(path):
+    """Percent-escape CSV and locator syntax; retain '/' and ordinary spaces."""
+    return path.translate(LOCATOR_DELIMITERS)
+
+
+def inventory_paths(inventory):
+    try:
+        with open_regular(inventory, 'rb') as stream:
+            if os.fstat(stream.fileno()).st_size > MAX_INVENTORY_BYTES:
+                raise AssessmentError('inventory exceeds the byte limit')
+            data = stream.read(MAX_INVENTORY_BYTES + 1)
+        if len(data) > MAX_INVENTORY_BYTES:
+            raise AssessmentError('inventory exceeds the byte limit')
+        paths = set()
+        entries = data.decode('utf-8-sig').split('\n', MAX_INVENTORY_PATHS + 1)
+        for number, raw in enumerate(entries, 1):
+            if number > MAX_INVENTORY_PATHS and raw:
+                raise AssessmentError('inventory exceeds the path limit')
+            if raw in ('', '\r'):
+                continue
+            path = normalize_evidence_path(raw.removesuffix('\r'))
+            if not safe_relative(path):
+                raise AssessmentError(f'invalid relative path at inventory line {number}')
+            if path == '.git' or path.startswith('.git/') or path == str(OUT) or path.startswith(f'{OUT}/'):
+                continue
+            paths.add(path)
+        return sorted(paths)
+    except (OSError, UnicodeError, AssessmentError) as exc:
+        if isinstance(exc, UnicodeError):
+            reason = 'not valid UTF-8'
+        elif isinstance(exc, OSError):
+            reason = exc.strerror or type(exc).__name__
+        else:
+            reason = str(exc)
+        raise AssessmentError(f'Cannot read --evidence {str(inventory)!r}: {reason}') from None
+
+
+def attribute(path, variant_root=''):
     p = PurePosixPath(path)
     parts = p.parts
-    extension = p.suffix.lower()
-    if extension == '.zip':
-        return 'OUTSIDE', 'variant archive', path
-    if parts[0] == 'app' and len(parts) > 2:
+    if variant_root:
+        role = 'archive' if p.suffix.lower() == '.zip' else archive_role(path)
+        return 'OUTSIDE', role, variant_root
+    side, scope = ('INSIDE', 'base') if parts[0] == 'app' else ('OUTSIDE', 'checkout')
+    if p.suffix.lower() == '.zip':
+        return side, 'archive', path
+    if side == 'INSIDE':
         if p.name == '.gitkeep':
-            return 'INSIDE', 'placeholder', 'base'
-        if parts[1] in ROLES:
-            return 'INSIDE', ROLES[parts[1]], 'base'
-        if extension in EXTENSIONS and any(x.lower() in ROLES for x in parts[2:-1]):
-            return 'OUTSIDE', EXTENSIONS[extension], '/'.join(parts[:2])
-        return 'INSIDE', 'unattributed', 'base'
-    if parts[0] in ('diagrams',) or path == 'README.md':
-        return 'OUTSIDE', 'lead', 'checkout'
+            return side, 'placeholder', scope
+        if len(parts) > 2 and parts[1] in ROLES:
+            return side, ROLES[parts[1]], scope
+        return side, 'unattributed', scope
+    if parts[0] == 'samples' and len(parts) > 2 and parts[1] in ('jcl', 'proc'):
+        return side, ROLES[parts[1]], scope
+    if parts[0] == 'diagrams' or path == 'README.md':
+        return side, 'lead', scope
     if path in ('LICENSE', 'NOTICE', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md'):
-        return 'OUTSIDE', 'governance', 'checkout'
-    return 'OUTSIDE', EXTENSIONS.get(extension, 'unattributed'), 'checkout'
+        return side, 'governance', scope
+    return side, 'unattributed', scope
 
 
-def decode(data, role):
-    if role in ('data', 'placeholder') or b'\0' in data:
-        return None
-    return data.decode('utf-8-sig', errors='replace')
+# Keep evidence well below the memory needed to model the expanded source.
+# ZIP size and central-directory budgets also apply before ZipFile allocates entries.
+MAX_MEMBER_BYTES = 2 * 1024 * 1024
+MAX_EVIDENCE_BYTES = 32 * 1024 * 1024
+MAX_MEMBER_LINES = 50_000
+MAX_EVIDENCE_LINES = 250_000
+MAX_ZIP_BYTES = 8 * 1024 * 1024
+MAX_ZIP_DIRECTORY_BYTES = 1024 * 1024
+MAX_ZIP_ENTRIES = 8_192
+MAX_TOTAL_ZIP_ENTRIES = 32_768
+MAX_ZIP_COUNT = 128
+MAX_ZIP_DEPTH = 4
+READ_CHUNK = 64 * 1024
+COMPILED_SUFFIXES = frozenset(('.so', '.mod', '.gnt', '.int', '.dll', '.class', '.o', '.a'))
+BINARY_SUFFIXES = frozenset(('.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.idx', '.dta'))
+RECORD_SUFFIXES = frozenset(('.dat', '.ps', '.init'))
+BINARY_CONTROL = re.compile(r'[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]')
+TEXT_LINE_BREAKS = ('\r', '\n', '\f', '\u2028', '\u2029')
+ZIP_CODECS = {ZIP_DEFLATED: zlib, ZIP_BZIP2: bz2, ZIP_LZMA: lzma}
+ZIP_CODEC_ERRORS = ((zlib.error,) if zlib is not None else ()) + ((lzma.LZMAError,) if lzma is not None else ())
+ARCHIVE_ERRORS = (OSError, AssessmentError, BadZipFile, EOFError, NotImplementedError, UnicodeError) + ZIP_CODEC_ERRORS
+ZIP_SIGNATURES = (b'PK\x03\x04', b'PK\x05\x06')
+ZIP_LOCAL_HEADER = Struct('<4s2xHH16xHH')  # signature, flags, method, name and extra lengths
+ZIP_LZMA_HEADER = Struct('<2xHBI')  # version, properties length, LZMA1 property byte and dictionary size
+ZIP_EXPLICIT_LIMIT = frozenset((ZIP_BZIP2, ZIP_LZMA))
+COMPARE_ROLES = frozenset(('job', 'proc', 'program', 'copybook', 'map'))
+VARIANT_MARKERS = dict(
+    program=r'\b(?:PROGRAM-ID|PROCEDURE DIVISION)\b', job=r'^//\S+\s+JOB\b',
+    proc=r'^//(?:\S+\s+|\s*)(?:PROC|EXEC)\b', map=r'\bDFHM(?:SD|DI|DF)\b',
+    copybook=r'\b(?:PIC|COPY|PERFORM|IF|MOVE)\b|^\s*\d{2}\s+\S',
+)
+VARIANT_MARKERS['CICS definition'] = r'\bDEFINE\s+(?:TRANSACTION|FILE|PROGRAM|TDQUEUE|MAPSET)\b'
+VARIANT_MARKERS['control member'] = r'\b(?:DEFINE|REPRO|SORT|INCLUDE)\b'
+OPTIONAL_LAYER = re.compile(r'\b(?:EXEC\s+(?:SQL|DLI)|DCLGEN|CREATE\s+TABLE|CBLTDLI|AIBTDLI|'
+                            r'MQPUT1?|MQGET|MQOPEN|MQCONN|MQCLOSE)\b', re.I)
+TYPED_REFERENCE = re.compile(rf'\b(?:CALL|COPY|PROGRAM\s*\(|PGM\s*=|PROC\s*=)\s*[\'\"]?({NAME})', re.I)
+
+
+def is_compiled_module(path):
+    parts = PurePosixPath(path).parts
+    suffix = PurePosixPath(path).suffix.lower()
+    return suffix in COMPILED_SUFFIXES or not suffix and any(part.lower() == 'loadlib' for part in parts[:-1])
+
+
+def is_known_binary(path, role):
+    name = PurePosixPath(path)
+    return role == 'binary module' or name.suffix.lower() in BINARY_SUFFIXES or name.name == '.DS_Store'
+
+
+def archive_role(member):
+    path = PurePosixPath(member)
+    if path.name == '.gitkeep':
+        return 'placeholder'
+    if path.suffix.lower() == '.zip':
+        return 'archive'
+    folders = tuple(part.lower() for part in path.parts[:-1])
+    if member.lower().endswith(('/catlg/tpe/pct.lst', '/catlg/tpe/fct.lst')):
+        return 'CICS definition'
+    if any(folder in ('data', 'datasets', 'records') for folder in folders):
+        return 'data'
+    if 'catalog' in folders and 'listcat' in path.name.lower():
+        return 'catalogue'
+    extension = path.suffix.lower()
+    if folders and not path.name.startswith('.'):
+        return ROLES.get(folders[-1], EXTENSIONS.get(extension, 'unattributed'))
+    return EXTENSIONS.get(extension, 'unattributed')
+
+
+def expected_record_encoding(path, role):
+    p = PurePosixPath(path)
+    return role == 'data' and (p.suffix.lower() in RECORD_SUFFIXES
+                               or 'ebcdic' in (part.lower() for part in p.parts[:-1]))
+
+
+def decode(data, role, path=''):
+    records = expected_record_encoding(path, role)
+    try:
+        text = data.decode('utf-8-sig')
+    except UnicodeError:
+        if records:
+            return None
+        raise AssessmentError('not valid UTF-8') from None
+    if BINARY_CONTROL.search(text):
+        if records:
+            return None
+        raise AssessmentError('not UTF-8 source text (binary controls)')
+    return text
+
+
+class ArchiveInput:
+    """Bound ZipFile's metadata reads before it parses the central directory."""
+
+    def __init__(self, stream, size):
+        self.stream = stream
+        self.size = size
+
+    def read(self, size=-1):
+        requested = size if size >= 0 else max(0, self.size - self.tell())
+        if requested > MAX_ZIP_DIRECTORY_BYTES:
+            raise AssessmentError('ZIP metadata exceeds the byte limit')
+        return self.stream.read(requested)
+
+    def seek(self, offset, whence=0):
+        return self.stream.seek(offset, whence)
+
+    def tell(self):
+        return self.stream.tell()
+
+    def seekable(self):
+        return True
+
+
+def zip_read_exact(stream, size):
+    data = stream.read(size)
+    if len(data) != size:
+        raise AssessmentError('truncated ZIP member')
+    return data
+
+
+def bounded_zip_payload(stream, info, boundary):
+    """Read a BZIP2 or LZMA member without relying on ZipExtFile's output buffering."""
+    if not 0 <= info.header_offset <= boundary - ZIP_LOCAL_HEADER.size:
+        raise AssessmentError('ZIP member header lies outside its entry')
+    stream.seek(info.header_offset)
+    signature, flags, method, name_size, extra_size = ZIP_LOCAL_HEADER.unpack(
+        zip_read_exact(stream, ZIP_LOCAL_HEADER.size))
+    if signature != ZIP_SIGNATURES[0] or flags != info.flag_bits or method != info.compress_type:
+        raise AssessmentError('ZIP member header does not match the directory')
+    if flags & 0x60:
+        raise AssessmentError('unsupported ZIP member flags')
+    if stream.tell() + name_size + extra_size + info.compress_size > boundary:
+        raise AssessmentError('ZIP member extends outside its entry')
+    encoding = 'utf-8' if flags & 0x800 else 'cp437'
+    if zip_read_exact(stream, name_size).decode(encoding) != info.orig_filename:
+        raise AssessmentError('ZIP member name does not match the directory')
+    stream.seek(extra_size, os.SEEK_CUR)
+    remaining = info.compress_size
+    if method == ZIP_BZIP2:
+        # The BZIP2 format bounds its own block size; cap each decoded chunk too.
+        decoder = bz2.BZ2Decompressor()
+        needs_end_marker = True
+    else:
+        if remaining < ZIP_LZMA_HEADER.size:
+            raise AssessmentError('truncated ZIP LZMA properties')
+        props_size, properties, dictionary = ZIP_LZMA_HEADER.unpack(zip_read_exact(stream, ZIP_LZMA_HEADER.size))
+        remaining -= ZIP_LZMA_HEADER.size
+        lc, lp, pb = properties % 9, properties // 9 % 5, properties // 45
+        if props_size != 5 or lc + lp > 4 or pb > 4:
+            raise AssessmentError('invalid ZIP LZMA properties')
+        # Valid back-references cannot reach past the output already decoded.
+        # Keep liblzma's 4 KiB minimum without allocating an advertised large dictionary.
+        decoder = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[dict(
+            id=lzma.FILTER_LZMA1, lc=lc, lp=lp, pb=pb, dict_size=max(4096, min(dictionary, info.file_size)))])
+        needs_end_marker = bool(flags & 0x02)
+
+    data = bytearray()
+    while not decoder.eof:
+        chunk = b''
+        if decoder.needs_input:
+            if not remaining:
+                break
+            chunk = zip_read_exact(stream, min(READ_CHUNK, remaining))
+            remaining -= len(chunk)
+        data.extend(decoder.decompress(chunk, max_length=min(READ_CHUNK, info.file_size - len(data) + 1)))
+        if len(data) > info.file_size:
+            raise AssessmentError('ZIP member exceeds its declared size')
+    if (len(data) != info.file_size or remaining or (needs_end_marker and not decoder.eof)
+            or decoder.unused_data or crc32(data) != info.CRC):
+        raise AssessmentError('ZIP member failed size or integrity validation')
+    return data
 
 
 @dataclass
 class Universe:
     sources: list[Source] = field(default_factory=list)
     unreadable: set[str] = field(default_factory=set)
+    by: dict[str, Source] = field(default_factory=dict, init=False)
+    _reasons: dict[str, str] = field(default_factory=dict, init=False)
+    _bytes: int = field(default=0, init=False)
+    _text_lines: int = field(default=0, init=False)
+    _zip_count: int = field(default=0, init=False)
+    _zip_entries: int = field(default=0, init=False)
+    _loose_variants: set[str] = field(default_factory=set, init=False)
+    _archive_variants: set[str] = field(default_factory=set, init=False)
 
-    def add(self, path, scope, side, role, text):
-        self.sources.append(Source(path, scope, side, role, text, LANGUAGES.get(role, '')))
+    def __post_init__(self):
+        self.by.update((source.path, source) for source in self.sources)
 
-    def archive(self, source_path):
-        with open_regular(Path(source_path), 'rb') as stream, ZipFile(stream) as archive:
-            seen = set()
-            for info in sorted(archive.infolist(), key=lambda item: item.filename):
-                member = info.filename
-                if info.is_dir() or member.startswith('__MACOSX/'):
+    def add(self, path, scope, side, role, text=None):
+        source = Source(path, scope, side, role, text, LANGUAGES.get(role, ''))
+        self.sources.append(source)
+        self.by[path] = source
+        return source
+
+    def mark_unreadable(self, path, reason):
+        if path not in self.unreadable:
+            self.unreadable.add(path)
+            self._reasons[path] = reason
+            warn(f'Evidence unavailable: {path} ({reason})')
+
+    @property
+    def unreadable_sources(self):
+        return tuple(self.by[path] for path in sorted(self.unreadable) if path in self.by)
+
+    @property
+    def unreadable_gaps(self):
+        """First-pass keys and path-only reasons, including evidence without a unit row."""
+        return {pregap('unreadable', source=source, name=source.name):
+                self._reasons.get(source.path, 'source not readable')
+                for source in self.unreadable_sources}
+
+    def restore_unreadable(self, gaps):
+        """Retain an inventory omission already recorded in the supplied gap ledger."""
+        for row in gaps:
+            raw_key = row.get('gap_key', '')
+            prefix = 'KEY:unreadable:'
+            if not raw_key.startswith(prefix):
+                continue
+            side, separator, location = raw_key[len(prefix):].partition(':')
+            path, name_separator, _ = location.rpartition(':')
+            if (not separator or not name_separator or side not in ('INSIDE', 'OUTSIDE')
+                    or not all(safe_relative(part) for part in path.split('!')) or path in self.by):
+                continue
+            if '!' in path:
+                scope, member = path.rsplit('!', 1)
+                role = archive_role(member)
+            else:
+                member = path
+                _, role, scope = attribute(path)
+            self.add(path, scope, side, 'binary module' if is_compiled_module(member) else role)
+            self.mark_unreadable(path, 'recorded as unavailable in gaps.csv')
+
+    def read_payload(self, stream, size):
+        if size > MAX_MEMBER_BYTES:
+            raise AssessmentError('exceeds the per-member byte limit')
+        remaining = MAX_EVIDENCE_BYTES - self._bytes
+        if size > remaining:
+            raise AssessmentError('exceeds the remaining evidence byte budget')
+        # Reserve the declared size even for a failed read. A changed file also
+        # cannot bypass the aggregate budget by growing after the size check.
+        self._bytes += size
+        limit = min(remaining, MAX_MEMBER_BYTES)
+        data = bytearray()
+        try:
+            while chunk := stream.read(min(READ_CHUNK, limit - len(data) + 1)):
+                data.extend(chunk)
+                if len(data) > limit:
+                    raise AssessmentError('exceeds the evidence read budget')
+        finally:
+            self._bytes += max(0, min(len(data), limit) - size)
+        return data
+
+    def text_payload(self, data, role, path):
+        text = decode(data, role, path)
+        if text:
+            # Bound per-line object allocation before any reader calls splitlines().
+            lines = (sum(text.count(sep) for sep in TEXT_LINE_BREAKS) - text.count('\r\n')
+                     + (not text.endswith(TEXT_LINE_BREAKS)))
+            if lines > MAX_MEMBER_LINES or self._text_lines + lines > MAX_EVIDENCE_LINES:
+                raise AssessmentError('exceeds the evidence line budget')
+            self._text_lines += lines
+        return text
+
+    def archive(self, stream, size, container, depth=1):
+        if size > MAX_ZIP_BYTES or depth > MAX_ZIP_DEPTH or self._zip_count >= MAX_ZIP_COUNT:
+            raise AssessmentError('exceeds the ZIP size, depth or count limit')
+        self._zip_count += 1
+        with ZipFile(ArchiveInput(stream, size)) as archive:
+            entries = archive.infolist()
+            if len(entries) > MAX_ZIP_ENTRIES or self._zip_entries + len(entries) > MAX_TOTAL_ZIP_ENTRIES:
+                raise AssessmentError('exceeds the ZIP entry count budget')
+            self._zip_entries += len(entries)
+            offsets = sorted({info.header_offset for info in entries if info.header_offset < archive.start_dir})
+            members = defaultdict(list)
+            for info in entries:
+                name = normalize_evidence_path(info.orig_filename)
+                if name.startswith('__MACOSX/') or info.is_dir() and safe_relative(name.removesuffix('/')):
                     continue
-                path = f'{source_path}!{member}'
-                if (not safe_relative(member) or '!' in member or member in seen
-                        or stat.S_ISLNK(info.external_attr >> 16)):
-                    self.unreadable.add(source_path)
-                    warn(f'Archive entry excluded: {source_path} (unsafe or duplicate member)')
+                if not safe_relative(name):
+                    self.mark_unreadable(container.path, 'unsafe ZIP entry name')
                     continue
-                seen.add(member)
-                components = PurePosixPath(member)
-                role = EXTENSIONS.get(components.suffix.lower(), 'unattributed')
-                if (role == 'unattributed' and len(components.parts) > 2
-                        and components.parts[0] in ('catalog', 'migrated_app')
-                        and not components.name.startswith('.')):
-                    role = ROLES.get(components.parent.name.lower(), role)
-                if member.endswith(('/catlg/tpe/pct.lst', '/catlg/tpe/fct.lst')):
-                    role = 'CICS definition'
-                if role == 'unattributed' and 'catalog' in components.parts and 'listcat' in member.lower():
-                    role = 'catalogue'
-                if any(p.lower() in ('data', 'datasets', 'records') for p in components.parts[:-1]):
-                    role = 'data'
+                members[name].append(info)
+            for member, infos in sorted(members.items()):
+                path = f'{container.path}!{encode_locator(member)}'
+                role = 'binary module' if is_compiled_module(member) else archive_role(member)
+                source = self.add(path, container.path, 'OUTSIDE', role)
+                if len(infos) != 1:
+                    self.mark_unreadable(path, 'duplicate ZIP member name')
+                    continue
+                info, = infos
+                mode = stat.S_IFMT(info.external_attr >> 16) if info.create_system == 3 else 0
+                if mode not in (0, stat.S_IFREG):
+                    self.mark_unreadable(path, 'not a regular ZIP member')
+                    continue
+                if is_known_binary(member, role):
+                    continue
                 try:
-                    text = decode(archive.read(info), role)
-                except (OSError, RuntimeError, BadZipFile, NotImplementedError) as exc:
-                    self.unreadable.add(path)
-                    warn(f'Archive evidence unavailable: {path} ({type(exc).__name__})')
-                    text = None
-                self.add(path, source_path, 'OUTSIDE', role, text)
+                    if info.file_size > MAX_MEMBER_BYTES:
+                        raise AssessmentError('exceeds the per-member byte limit')
+                    if info.file_size > MAX_EVIDENCE_BYTES - self._bytes:
+                        raise AssessmentError('exceeds the remaining evidence byte budget')
+                    method = info.compress_type
+                    if method != ZIP_STORED:
+                        if method not in ZIP_CODECS:
+                            raise AssessmentError('unsupported ZIP compression method')
+                        if ZIP_CODECS[method] is None:
+                            raise AssessmentError('ZIP compression method unavailable on this host')
+                    if info.flag_bits & 1:
+                        raise AssessmentError('encrypted ZIP member')
+                    if method in ZIP_EXPLICIT_LIMIT:
+                        # The byte budget is reserved before decoding, even if the codec fails.
+                        self._bytes += info.file_size
+                        next_entry = bisect_right(offsets, info.header_offset)
+                        boundary = offsets[next_entry] if next_entry < len(offsets) else archive.start_dir
+                        data = bounded_zip_payload(stream, info, boundary)
+                    else:
+                        with archive.open(info) as payload:
+                            data = self.read_payload(payload, info.file_size)
+                    if role == 'archive' or data[:4] in ZIP_SIGNATURES:
+                        source.role, source.language = 'archive', ''
+                        with BytesIO(data) as nested:
+                            self.archive(nested, len(data), source, depth + 1)
+                    else:
+                        source.text = self.text_payload(data, role, member)
+                except ARCHIVE_ERRORS as exc:
+                    reason = ('corrupt compressed ZIP stream' if isinstance(exc, ZIP_CODEC_ERRORS)
+                              else str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
+                    self.mark_unreadable(path, reason)
+
+    def include_inventory_omissions(self, listed):
+        """Inspect app/ names, not contents, so omitted members are not counted as zero."""
+        pending = ['app']
+        seen = 0
+        while pending:
+            folder = pending.pop()
+            try:
+                with open_directory(Path(folder)) as directory, os.scandir(directory) as entries:
+                    for entry in entries:
+                        seen += 1
+                        if seen > MAX_INVENTORY_PATHS:
+                            raise AssessmentError('app/ listing exceeds the path limit')
+                        raw = f'{folder}/{entry.name}'
+                        if not safe_relative(raw):
+                            if entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False):
+                                path = encode_locator(folder)
+                                if path not in self.by:
+                                    self.add(path, 'base', 'INSIDE', 'unattributed')
+                                self.mark_unreadable(path, 'unrepresentable inventory path below this directory')
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(raw)
+                        elif entry.is_file(follow_symlinks=False) and raw not in listed:
+                            path = encode_locator(raw)
+                            side, role, scope = attribute(path)
+                            self.add(path, scope, side, 'binary module' if is_compiled_module(raw) else role)
+                            self.mark_unreadable(path, 'omitted from the readable evidence inventory')
+            except (OSError, AssessmentError) as exc:
+                if folder == 'app' and isinstance(exc, FileNotFoundError):
+                    continue
+                path = encode_locator(folder)
+                if path not in self.by:
+                    self.add(path, 'base', 'INSIDE', 'unattributed')
+                self.mark_unreadable(path, str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
+                if seen > MAX_INVENTORY_PATHS:
+                    break
 
     @classmethod
     def load(cls, inventory):
+        require_safe_filesystem()
         universe = cls()
-        with open_regular(inventory, 'r', encoding='utf-8') as stream:
-            paths = sorted(set(stream.read().splitlines()))
+        paths = inventory_paths(inventory)
         for raw in paths:
-            path = raw.removeprefix('./')
-            if not safe_relative(path) or '!' in path:
-                raise AssessmentError('Evidence inventory contains an invalid relative path')
-            if path == '.git' or path.startswith('.git/') or path == str(OUT) or path.startswith(f'{OUT}/'):
-                continue
+            path = encode_locator(raw)
             side, role, scope = attribute(path)
-            text = None
+            source = universe.add(path, scope, side, 'binary module' if is_compiled_module(raw) else role)
             try:
-                if role == 'variant archive':
-                    universe.archive(path)
-                elif role not in ('data', 'placeholder'):
-                    with open_regular(Path(path), 'rb') as stream:
-                        text = decode(stream.read(), role)
-                    if role in LANGUAGES and text is None:
-                        universe.unreadable.add(path)
-                else:
-                    guarded(Path(path))
-            except (OSError, AssessmentError, BadZipFile) as exc:
-                universe.unreadable.add(path)
-                warn(f'Evidence unavailable: {path} ({type(exc).__name__})')
-            universe.add(path, scope, side, role, text)
+                with open_regular(Path(raw), 'rb') as stream:
+                    size = os.fstat(stream.fileno()).st_size
+                    if not is_known_binary(raw, source.role):
+                        signature = stream.read(4)
+                        stream.seek(0)
+                        if source.role == 'archive' or signature in ZIP_SIGNATURES:
+                            source.role, source.language, source.scope = 'archive', '', path
+                            universe.archive(stream, size, source)
+                        else:
+                            source.text = universe.text_payload(universe.read_payload(stream, size), source.role, raw)
+            except ARCHIVE_ERRORS as exc:
+                universe.mark_unreadable(path, str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
+        universe.include_inventory_omissions(set(paths))
+        universe.discover_variants()
         return universe
 
     def inside(self):
         return (s for s in self.sources if s.side == 'INSIDE')
 
+    @property
+    def unattributed_paths(self):
+        return tuple(sorted(s.path for s in self.sources if '!' not in s.path and s.role == 'unattributed'))
+
+    @staticmethod
+    def loose_collection(path):
+        parts = PurePosixPath(path).parts
+        if len(parts) < 2:
+            return ''
+        if parts[0] == 'app' and len(parts) == 3 and parts[1] in ROLES:
+            return ''  # The top-level application collections define the base.
+        parent = parts[:-1]
+        # An explicit member-type folder belongs to its enclosing build. Otherwise
+        # use the nearest folder; a nested build must not take unrelated siblings out.
+        if len(parent) > 1 and parent[-1].lower() in ROLES:
+            build = parent[:-1]
+            if build not in (('app',), ('samples',)):
+                return '/'.join(build)
+        return '/'.join(parent) if parent != ('app',) else ''
+
+    def discover_variants(self):
+        """Qualify independent collections using typed matches or a bound optional layer."""
+        base_names = defaultdict(set)
+        for source in self.inside():
+            if source.role not in VARIANT_MARKERS or '!' in source.path or self.loose_collection(source.path):
+                continue
+            base_names[source.role].add(source.name)
+            if source.role == 'program' and source.text is not None:
+                if name := declared_program_id(code_lines(source)):
+                    base_names[source.role].add(name)
+        base_references = set().union(*base_names.values())
+        loose, archives = defaultdict(list), defaultdict(list)
+        for source in self.sources:
+            if '!' in source.path:
+                archives[source.scope].append(source)
+            elif (root := self.loose_collection(source.path)) and source.role not in ('archive', 'binary module'):
+                loose[root].append(source)
+
+        def qualifies(group):
+            uses_optional_layer = False
+            refers_to_base = False
+            for source in group:
+                if source.text is None:
+                    continue
+                inferred = archive_role(source.path.rsplit('!', 1)[-1])
+                role = source.role if inferred == 'unattributed' else inferred
+                pattern = VARIANT_MARKERS.get(role)
+                if not pattern:
+                    continue
+                lines = list(code_lines(replace(source, role=role)))
+                code = logical(lines)
+                if not re.search(pattern, code, re.M):
+                    continue
+                identities = {source.name}
+                if role == 'program' and (name := declared_program_id(lines)):
+                    identities.add(name)
+                if identities & base_names[role]:
+                    return True
+                uses_optional_layer |= bool(OPTIONAL_LAYER.search(code))
+                refers_to_base |= any(name in base_references for name in TYPED_REFERENCE.findall(code))
+            return uses_optional_layer and refers_to_base
+
+        loose_variants = {root for root, group in loose.items() if qualifies(group)}
+        archive_variants = {root for root, group in archives.items() if qualifies(group)}
+        for source in self.sources:
+            if '!' not in source.path:
+                parents = PurePosixPath(source.path).parents
+                root = next((parent.as_posix() for parent in parents if parent.as_posix() in loose_variants), '')
+                if root:
+                    source.side = 'OUTSIDE'
+                    if source.role != 'archive':
+                        source.scope = root
+                        _, inferred_role, _ = attribute(source.path, root)
+                        if source.role != 'binary module' and inferred_role != 'unattributed':
+                            source.role = inferred_role
+                if source.path in archive_variants:
+                    source.side, source.role = 'OUTSIDE', 'variant archive'
+            else:
+                container = self.by[source.scope]
+                source.side = container.side
+                if source.path in archive_variants:
+                    source.side, source.role = 'OUTSIDE', 'variant archive'
+                elif source.side == 'INSIDE' and source.role in UNITS:
+                    # A non-variant package is evidence, not a deployed base unit.
+                    source.role = 'unattributed'
+            source.language = LANGUAGES.get(source.role, '')
+        self._loose_variants = loose_variants
+        self._archive_variants = archive_variants
+
     def variants(self):
-        base = {(s.role, s.name): s for s in self.inside()}
-        compared = {'job', 'proc', 'program', 'copybook', 'map'}
+        base = {(s.role, s.name): s for s in self.inside() if '!' not in s.path}
+        comparison_roots = {'catalog': {'jcl', 'proc'}, 'migrated_app': {'jcl', 'proc', 'cbl', 'cpy', 'bms'}}
+        known_archives = {source.scope for source in self.sources if '!' in source.path
+                          and source.path.rsplit('!', 1)[1].split('/')[0] in comparison_roots}
         changes = {}
         for source in self.sources:
-            if '!' not in source.path or source.role not in compared:
+            if source.role not in COMPARE_ROLES:
                 continue
-            member = source.path.split('!', 1)[1]
-            if not member.startswith(('catalog/jcl/', 'catalog/proc/', 'migrated_app/')):
+            if '!' in source.path:
+                if source.scope not in self._archive_variants:
+                    continue
+                member = source.path.rsplit('!', 1)[1].split('/')
+                if source.scope in known_archives and (len(member) < 3 or
+                        member[1] not in comparison_roots.get(member[0], ())):
+                    continue
+            elif source.scope not in self._loose_variants:
                 continue
             original = base.get((source.role, source.name))
-            normalized = [line.rstrip() for line in source.lines]
             if source.text is None or original is not None and original.text is None:
                 changes[source.path] = 'unknown'
             elif original is None:
                 changes[source.path] = 'added'
-            elif normalized != [line.rstrip() for line in original.lines]:
+            elif [line.rstrip(' \t\r') for line in source.lines] != [line.rstrip(' \t\r') for line in original.lines]:
                 changes[source.path] = 'different'
         return changes
 
 
+def snapshot_id(value):
+    if not re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})(?:\+local)?', value):
+        raise argparse.ArgumentTypeError('expected a full Git hash with optional +local')
+    return value
+
+
+def run_date(value):
+    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+        raise argparse.ArgumentTypeError('expected YYYY-MM-DD')
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError('expected a valid calendar date') from None
+    return value
+
+
 def cli():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     commands = parser.add_subparsers(dest='mode', required=True)
-    metrics = commands.add_parser('metrics')
+    metrics = commands.add_parser('metrics', allow_abbrev=False)
     metrics.add_argument('--pass', dest='pass_number', type=int, choices=(1, 2), required=True)
-    score = commands.add_parser('score')
-    score.add_argument('--read', required=True)
-    score.add_argument('--snapshot', required=True)
-    score.add_argument('--run-date', required=True)
-    for command in (metrics, score):
+    score = commands.add_parser('score', allow_abbrev=False)
+    score.add_argument('--read', required=True, metavar='CSV,...',
+                       type=lambda value: names(value, INPUT_FIELDS, empty=True),
+                       help='allowed basenames: ' + ', '.join(sorted(INPUT_FIELDS)) + '; an empty list is valid')
+    score.add_argument('--snapshot', required=True, type=snapshot_id)
+    score.add_argument('--run-date', required=True, type=run_date)
+    for command, allowed in ((metrics, METRIC_FILES), (score, SCORE_FILES)):
+        command.set_defaults(command_parser=command)
         command.add_argument('--evidence', required=True, type=Path)
-        command.add_argument('--write', required=True)
+        command.add_argument('--write', required=True, metavar='CSV,...',
+                             type=lambda value, allowed=allowed: names(value, allowed),
+                             help='nonempty list of allowed basenames: ' + ', '.join(sorted(allowed)))
     return parser
+
+
+@dataclass(frozen=True)
+class DeckDeclaration:
+    path: str
+    number: int
+    groups: tuple[tuple[str, int], ...]
+    column: int
+
+    @property
+    def site(self):
+        return f'{self.path}:{self.number}'
+
+
+@dataclass(frozen=True)
+class SymbolicDeckField:
+    name: str
+    offset: int
+    length: int
+    line_start: int
+    line_end: int
 
 
 @dataclass(frozen=True)
@@ -361,6 +1290,13 @@ class Line:
     text: str
     included_from: str = ''
     debug: bool = False
+    end_number: int | None = None
+    continuation: bool = False
+    deck: DeckDeclaration | None = None
+    deck_kind: str = ''
+    symbolic_fields: tuple[SymbolicDeckField, ...] = ()
+    deck_record_column: int = 0
+    jcl_blanks_after: tuple['Line', ...] = ()
 
     @property
     def site(self):
@@ -372,13 +1308,14 @@ class Line:
         return tuple(filter(None, self.included_from.split('@')))
 
     def through(self, last):
-        return self.site if self.number == last.number else f'{self.site}-{last.number}'
+        end = last.end_number or last.number
+        return self.site if self.number == end else f'{self.site}-{end}'
 
 
-INLINE_COMMENT = re.compile(rf'{LITERAL}|\*>.*$')
-COPY = re.compile(rf'\bCOPY\s+({LITERAL}|{NAME})(?=[\s.])(?:\s+REPLACING\s+(.*?))?\s*\.', re.I | re.S)
-REPLACE = re.compile(rf'(==.*?==|{LITERAL}|\S+)\s+BY\s+(==.*?==|{LITERAL}|\S+)', re.I | re.S)
-PROGRAM_ID = re.compile(rf'\bPROGRAM-ID\s*\.\s*[\'\"]?({NAME})', re.I)
+COBOL_QUOTE_OR_COMMENT = re.compile(r"['\"]|\*>")
+IDENTIFICATION_DIVISION = re.compile(r'\s*(?:IDENTIFICATION|ID)\s+DIVISION\s*\.')
+PROGRAM_ID = re.compile(rf'\s*PROGRAM-ID\s*\.\s*({LITERAL}|{NAME})'
+                        rf'(?:\s+AS\s+{LITERAL})?(?:\s+(?:IS|COMMON|INITIAL|RECURSIVE|PROGRAM))*\s*\.')
 PROCEDURE = re.compile(r'\bPROCEDURE\s+DIVISION\b[^.]*\.', re.I)
 JCL_CARD = re.compile(r'^//(?:(?P<name>[\w@$#.-]+)\s+|\s+)(?P<op>[A-Z]+)(?:\s+(?P<args>.*))?$', re.I)
 JCL_OPS = frozenset(('SET', 'JOB', 'EXEC', 'PROC', 'PEND', 'DD', 'JCLLIB', 'IF', 'ELSE', 'ENDIF', 'INCLUDE', 'OUTPUT', 'COMMAND', 'EXPORT'))
@@ -386,53 +1323,301 @@ TOKEN = re.compile(rf'{LITERAL}|[+-]?\d+\.\d+|[A-Z0-9_$@#-]+|[^\s]', re.I)
 
 
 def strip_quoted(text):
+    """Mask complete literals without shifting offsets or record boundaries."""
     return re.sub(LITERAL, lambda m: ' ' * len(m[0]), text)
+
+
+def cobol_segment(text, quote=''):
+    """Return fixed-format code up to an unquoted inline comment, and the open delimiter."""
+    end = 0
+    while match := COBOL_QUOTE_OR_COMMENT.search(text, end):
+        token = match[0]
+        end = match.end()
+        if quote:
+            if token == quote:
+                if text[end:end + 1] == quote:
+                    end += 1
+                else:
+                    quote = ''
+        elif token == '*>':
+            return text[:match.start()], quote
+        else:
+            quote = token
+    return text, quote
+
+
+def cobol_lines(source):
+    """Yield logical code on its first record and empty, countable continuation records.
+
+    Iterate records as before: .number is physical, .end_number covers folded
+    text, and .continuation marks a record whose text was folded into its head.
+    """
+    group = []
+    quote = ''
+    for number, raw in enumerate(source.lines, 1):
+        indicator = raw[6:7]
+        if indicator in ('*', '/'):
+            continue
+        text = raw[7:72]
+        if not text.strip():
+            continue
+        if indicator == '-' and group:
+            segment = text.lstrip()
+            head = group[0]
+            if quote:
+                if segment.startswith(quote):
+                    segment = segment[1:]
+                segment, quote = cobol_segment(segment, quote)
+                joined_text = head.text + segment
+            else:
+                segment, quote = cobol_segment(segment)
+                if not segment.strip():
+                    continue
+                joined_text = head.text.rstrip() + segment
+            group[0] = replace(head, text=joined_text, end_number=number)
+            group.append(Line(source.path, number, '', debug=head.debug, continuation=True))
+            continue
+        text, new_quote = cobol_segment(text)
+        if not text.strip():
+            continue
+        yield from group
+        group = [Line(source.path, number, text, debug=indicator.upper() == 'D')]
+        quote = new_quote
+    yield from group
+
+
+def control_text(text, block):
+    """Remove control statements' line/block comments without inspecting quoted operands."""
+    if block:
+        _, close, text = text.partition('*/')
+        if not close:
+            return '', True
+    elif text.startswith('*'):
+        return '', False
+    clean = []
+    start = 0
+    pattern = re.compile(rf'{LITERAL}|/\*')
+    while match := pattern.search(text, start):
+        if match[0] != '/*':
+            clean.append(text[start:match.end()])
+            start = match.end()
+            continue
+        clean.append(text[start:match.start()])
+        close = text.find('*/', match.end())
+        if close == -1:
+            return ''.join(clean), True
+        clean.append(' ')
+        start = close + 2
+    clean.append(text[start:])
+    return ''.join(clean), False
+
+
+def shell_source(source):
+    if not source.text:
+        return False
+    path = PurePosixPath(source.path.rsplit('!', 1)[-1])
+    shebang = source.text.partition('\n')[0]
+    return (path.suffix.lower() in ('.sh', '.bash', '.ksh', '.env')
+            or bool(re.match(r'^#!.*[/\s](?:sh|bash|dash|ksh|zsh|ash)(?:\s|$)', shebang)))
+
+
+def shell_segment(text, quote, word_start):
+    pos = 0
+    while pos < len(text):
+        token = text[pos]
+        if token == '\\' and quote != "'":
+            if pos == len(text) - 1:
+                return text[:pos], quote, word_start, True
+            pos += 2
+            word_start = False
+            continue
+        if quote:
+            if token == quote:
+                quote = ''
+        elif token in "'\"`":
+            quote = token
+            word_start = False
+        elif token == '#' and word_start:
+            return text[:pos], '', True, False
+        else:
+            word_start = token.isspace() or token in ';|&()<>'
+        pos += 1
+    return text, quote, word_start, False
+
+
+def shell_lines(source):
+    parts = []
+    quote = ''
+    word_start = True
+    for number, raw in enumerate(source.lines, 1):
+        if not parts:
+            first = number
+        text, quote, word_start, escaped = shell_segment(raw, quote, word_start)
+        parts.append(text)
+        if escaped or quote:
+            if not escaped:
+                parts.append(' ')
+            continue
+        joined_text = ''.join(parts)
+        if joined_text.strip():
+            yield Line(source.path, first, joined_text, end_number=number if first != number else None)
+        parts.clear()
+        word_start = True
+    if parts and (joined_text := ''.join(parts)).strip():
+        yield Line(source.path, first, joined_text, end_number=number if first != number else None)
 
 
 def code_lines(source):
     role = source.role
+    if role in ('program', 'copybook'):
+        yield from cobol_lines(source)
+        return
+    if role in ('job', 'proc'):
+        raw = (Line(source.path, number, text) for number, text in enumerate(source.lines, 1))
+        previous = None
+        blanks = []
+        for kind, line, _ in jcl_records(raw):
+            if not line.text.strip():
+                if kind == 'deck':
+                    blanks.append(line)
+                continue
+            if previous is not None:
+                yield replace(previous, jcl_blanks_after=tuple(blanks)) if blanks else previous
+            previous = line
+            blanks.clear()
+        if previous is not None:
+            yield replace(previous, jcl_blanks_after=tuple(blanks)) if blanks else previous
+        return
+    if shell_source(source):
+        yield from shell_lines(source)
+        return
     block = False
     for number, line in enumerate(source.lines, 1):
-        debug = False
-        if role in ('program', 'copybook'):
-            indicator = line[6:7]
-            if indicator in ('*', '/'):
-                continue
-            debug = indicator.upper() == 'D'
-            line = INLINE_COMMENT.sub(lambda m: '' if m[0].startswith('*>') else m[0], line[7:72])
-        elif role == 'map':
-            if line.startswith('*'):
-                continue
-        elif role in ('CICS definition', 'control member', 'job', 'proc'):
-            jcl = role in ('job', 'proc')
-            if jcl and line.startswith('//'):
-                if line.startswith('//*'):
-                    continue
-                line = line[:72]
-            else:
-                if line.startswith('*'):
-                    continue
-                if jcl and line.strip() in ('/*', '/*EOF'):
-                    yield Line(source.path, number, line)
-                    continue
-                if block:
-                    _, close, line = line.partition('*/')
-                    if not close:
-                        continue
-                    block = False
-                while '/*' in line:
-                    left, _, right = line.partition('/*')
-                    _, close, rest = right.partition('*/')
-                    line = left + rest
-                    if not close:
-                        block = True
-                        break
+        if role == 'map' and line.startswith('*'):
+            continue
+        if role in ('CICS definition', 'control member'):
+            line, block = control_text(line, block)
         if line.strip():
-            yield Line(source.path, number, line, debug=debug)
+            yield Line(source.path, number, line)
 
 
 def logical(lines):
+    """Join normalized records, retaining one newline-delimited slot per Line."""
     return '\n'.join(line.text for line in lines).upper()
+
+
+def declared_program_id(lines):
+    """Read the entry declaration, not a PROGRAM-ID phrase elsewhere in the member."""
+    text = logical(line for line in lines if not line.debug)
+    directives = r'[ \t]*(?:(?:CBL|PROCESS)(?=\s|$)|>>)[^\n]*(?:\n|$)'
+    preamble = re.match(rf'(?:[ \t]*\n|{directives})*', text).end()
+    division = IDENTIFICATION_DIVISION.match(text, preamble)
+    declaration = PROGRAM_ID.match(text, division.end() if division else preamble)
+    if not declaration:
+        return ''
+    name = declaration[1]
+    return literal_name(name) if name.startswith(("'", '"')) else name if not name.isdecimal() else ''
+
+
+def copy_words(lines, *, directive=False):
+    pattern = re.compile(rf'==|{TOKEN.pattern}', re.I) if directive else TOKEN
+    return [(match[0], i, match.start(), match.end())
+            for i, line in enumerate(lines) for match in pattern.finditer(line.text)]
+
+
+def copy_directives(lines):
+    """Yield COPY word spans, reading quoted literals and pseudo-text atomically."""
+    words = copy_words(lines, directive=True)
+
+    def replacement_text(tokens):
+        pieces = []
+        previous = None
+        for word, row, start, end in tokens:
+            if previous is not None:
+                pieces.append(lines[row].text[previous[1]:start] if previous[0] == row else ' ')
+            pieces.append(word)
+            previous = row, end
+        return ''.join(pieces)
+
+    def operand_at(pos):
+        if pos >= len(words) or words[pos][0] == '.':
+            return None
+        if words[pos][0] != '==':
+            return words[pos:pos + 1], pos + 1
+        for end in range(pos + 1, len(words)):
+            if words[end][0] == '==':
+                return words[pos + 1:end], end + 1
+        return None
+
+    i = 0
+    while i + 2 < len(words):
+        if words[i][0].upper() != 'COPY':
+            i += 1
+            continue
+        member = words[i + 1][0]
+        if not (has_name(member.upper()) or re.fullmatch(LITERAL, member)):
+            i += 1
+            continue
+        name = member.strip("'\"").upper()
+        pos = i + 2
+        if words[pos][0].upper() == 'SUPPRESS':
+            pos += 1
+        rules = []
+        replacing = pos < len(words) and words[pos][0].upper() == 'REPLACING'
+        if replacing:
+            pos += 1
+            while (before := operand_at(pos)) is not None:
+                old, by = before
+                if by >= len(words) or words[by][0].upper() != 'BY':
+                    break
+                after = operand_at(by + 1)
+                if after is None:
+                    break
+                new, pos = after
+                if old:
+                    rules.append((tuple(word for word, *_ in old), replacement_text(new)))
+        if pos < len(words) and words[pos][0] == '.' and (not replacing or rules):
+            yield words[i], words[pos], name, rules
+            i = pos + 1
+        else:
+            i += 1
+
+
+def replace_copy_words(lines, rules):
+    """Apply one non-recursive replacement pass to included text words."""
+    if not rules:
+        return lines
+
+    def key(word):
+        return word if word.startswith(("'", '"')) else word.upper()
+
+    substitutions = [(tuple(map(key, before)), after) for before, after in rules]
+    words = copy_words(lines)
+    keys = [key(word) for word, *_ in words]
+    edits = []
+    i = 0
+    while i < len(keys):
+        for pattern, new in substitutions:
+            end = i + len(pattern)
+            if tuple(keys[i:end]) == pattern:
+                edits.append((words[i], words[end - 1], new))
+                i = end
+                break
+        else:
+            i += 1
+    result = list(lines)
+    for (_, first, start, _), (_, last, _, end), text in reversed(edits):
+        head, tail = result[first], result[last]
+        if first == last:
+            result[first] = replace(head, text=head.text[:start] + text + head.text[end:])
+        else:
+            end_number = max(head.end_number or head.number, tail.end_number or tail.number)
+            result[first] = replace(head, text=head.text[:start] + text,
+                                    end_number=end_number if head.path == tail.path else head.end_number)
+            for row in range(first + 1, last):
+                result[row] = replace(result[row], text='')
+            result[last] = replace(tail, text=' ' * min(end, 4) + tail.text[end:])
+    return result
 
 
 @dataclass
@@ -442,56 +1627,145 @@ class Card:
     args: str
     site: Line
     deck: list[Line] = field(default_factory=list)
+    last: Line | None = None
 
 
-def jcl_cards(lines):
-    card = None
-    instream = False
-    for line in lines:
-        text = line.text.rstrip().upper()
-        if text in ('//', '/*', '/*EOF'):
-            if card:
-                yield card
-                card = None
-            instream = False
-            continue
-        match = JCL_CARD.match(text)
-        if match and match['op'] in JCL_OPS:
-            if card:
-                yield card
-            card = Card(match['name'] or '', match['op'], match['args'] or '', line)
-            instream = card.op == 'DD' and card.args.startswith(('*', 'DATA'))
-        elif text.startswith('//') and card:
-            continuation = text[2:].strip()
-            # An explicitly named operand on a continuation remains identifiable after stray text.
-            boundary = ', ' if re.match(r'^(?:DSN|DSNAME)\s*=', continuation) and not card.args.endswith(',') else ' '
-            card.args += boundary + continuation
-            instream = card.op == 'DD' and card.args.startswith(('*', 'DATA'))
-        elif instream and not text.startswith('/*'):
-            card.deck.append(line)
-    if card:
-        yield card
-
-
-def operands(text):
-    """Split comma-delimited operands, keeping parenthesized/quoted groups."""
-    start = depth = 0
-    quote = ''
-    for pos, token in enumerate(text):
+def jcl_structure(text, quote='', depth=0):
+    """Yield character positions and the quote/parenthesis state before each."""
+    pos = 0
+    while pos < len(text):
+        token = text[pos]
+        yield pos, token, quote, depth
         if quote:
             if token == quote:
-                quote = ''
+                if text[pos + 1:pos + 2] == quote:
+                    pos += 1
+                else:
+                    quote = ''
         elif token in "'\"":
             quote = token
         elif token == '(':
             depth += 1
         elif token == ')':
             depth = max(0, depth - 1)
-        elif token == ',' and not depth:
+        pos += 1
+
+
+def jcl_part(text, op, quote='', depth=0):
+    if op in ('ELSE', 'ENDIF', 'PEND'):
+        return ''
+    for pos, token, quoted, nested in jcl_structure(text, quote, depth):
+        if quoted or nested:
+            continue
+        if op == 'IF':
+            if re.match(r'\bTHEN\b', text[pos:], re.I) and (pos == 0 or text[pos - 1].isspace()):
+                return text[:pos + 4]
+        elif token.isspace():
+            left, right = text[:pos].rstrip(), text[pos:].lstrip()
+            if (not left or left.endswith('=') or right.startswith(('=', ','))
+                    or left.endswith(',') and re.match(r"(?:[\w@$#-]+\s*=|[('\"])", right)):
+                continue
+            return left
+    return text if quote else text.rstrip()
+
+
+def operands(text):
+    """Split comma-delimited operands, keeping parenthesized/quoted groups."""
+    start = 0
+    for pos, token, quote, depth in jcl_structure(text):
+        if token == ',' and not (quote or depth):
             yield text[start:pos].strip()
             start = pos + 1
     if text[start:].strip():
         yield text[start:].strip()
+
+
+def jcl_records(lines):
+    """Classify records once by card state; consume delimiters before parsing JCL."""
+    op = args = flavor = delimiter = ''
+    block = custom = in_deck = False
+    for line in lines:
+        raw = line.text.rstrip()
+        if (flavor and raw == delimiter) or (not flavor and raw in ('//', '/*', '/*EOF')):
+            yield 'boundary', line, None
+            op = args = flavor = delimiter = ''
+            block = custom = in_deck = False
+            continue
+        if flavor != 'DATA' and raw.startswith('//*'):
+            continue
+        text = raw[:72]
+        match = JCL_CARD.fullmatch(text)
+        statement = match is not None and match['op'].upper() in JCL_OPS
+        quote = ''
+        depth = 0
+        if op:
+            _, _, quote, depth = deque(jcl_structure(args + ' '), maxlen=1)[0]
+        fragment = text[2:].lstrip()
+        needs_continuation = (quote or depth or args.endswith(',')
+                              and re.match(r'[\w@$#-]+\s*=', fragment))
+        continuation = (op and not in_deck and text.startswith('//') and text[2:3].isspace()
+                        and not statement and (not flavor or needs_continuation))
+        if flavor and not continuation and (flavor == 'DATA' or not raw.startswith('//')):
+            in_deck = True
+            if flavor == 'DATA' or custom or line.symbolic_fields:
+                yield 'deck', line, None
+            else:
+                clean, block = control_text(line.text, block)
+                if clean.strip() or not block and not line.text.strip():
+                    yield 'deck', replace(line, text=clean), None
+            continue
+        if raw.startswith('//') and flavor and not continuation:
+            if not statement:
+                yield 'boundary', line, None
+            op = args = flavor = delimiter = ''
+            block = custom = in_deck = False
+            if not statement:
+                continue
+        if statement:
+            op = match['op'].upper()
+            args = jcl_part(match['args'] or '', op)
+            yield 'card', replace(line, text=text), ((match['name'] or '').upper(), op, args.upper())
+        elif continuation:
+            part = jcl_part(fragment, op, quote, depth)
+            # Some shipped continuations name DSN without a preceding comma.
+            separator = ('' if quote else ', ' if re.match(r'DSN(?:AME)?\s*=', part, re.I)
+                         and not args.endswith(',') and not depth else ' ')
+            addition = separator + part
+            args += addition
+            yield 'continue', replace(line, text=text), addition.upper()
+        else:
+            clean, block = control_text(line.text, block)
+            if clean.strip():
+                yield 'other', replace(line, text=clean), None
+            continue
+        fields_ = list(operands(args)) if op == 'DD' else []
+        flavor = fields_[0].upper() if fields_ and fields_[0].upper() in ('*', 'DATA') else ''
+        dlm = next((v.strip().strip("'\"") for arg in fields_[1:]
+                    for k, eq, v in [arg.partition('=')] if eq and k.strip().upper() == 'DLM'), '')
+        delimiter, custom = dlm or '/*', bool(dlm)
+        block = in_deck = False
+
+
+def jcl_cards(lines):
+    """Yield operand-only JCL cards and decks, restoring non-counted blank records."""
+    def with_blanks():
+        for line in lines:
+            yield line
+            yield from line.jcl_blanks_after
+
+    card = None
+    for kind, line, part in jcl_records(with_blanks()):
+        if kind in ('boundary', 'card'):
+            if card:
+                yield card
+            card = Card(*part, line) if kind == 'card' else None
+        elif card and kind == 'continue':
+            card.args += part
+            card.last = line
+        elif card and kind == 'deck':
+            card.deck.append(line)
+    if card:
+        yield card
 
 
 def params(text):
@@ -529,37 +1803,197 @@ def definitions(lines):
         yield match['kind'], match['name'], body, start_site, end_site
 
 
-def generated_jobs(source, lines):
-    """Yield each deck's source start separately from its literal lines."""
-    data_item = rf'\s*(?:0?[1-9]|[1-4][0-9]|77)\s+{NAME}'
-    item_start = re.compile(rf'{data_item}(?=\s|$)', re.I)
-    value_declaration = re.compile(rf"""{data_item}\s+(?:[^'".]*\s+)?VALUE(?:\s+IS)?\s*""")
-    current = []
-    for index, line in enumerate(lines):
-        literal = re.fullmatch(rf'\s*({LITERAL})\s*\.?\s*', line.text)
-        if not literal:
+@dataclass
+class DeckItem:
+    level: int
+    name: str
+    start: Line
+    last: Line
+    clause: str
+    value_site: Line | None
+    column: int
+    children: list = field(default_factory=list)
+
+
+def deck_items(lines):
+    """Recover storage hierarchy without interpreting literal contents as declarations."""
+    text = '\n'.join(line.text for line in lines)
+    masked = strip_quoted(text)
+    proc = PROCEDURE.search(masked)
+    end = proc.start() if proc else len(text)
+    entries = list(re.finditer(rf'(?m)(?:^|(?<=\.))[ \t]*(0?[1-9]|[1-4][0-9]|66|77|78|88)\s+({NAME})(?=[.\s]|$)',
+                               masked[:end], re.I))
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line.text) + 1)
+
+    def at(pos):
+        return lines[bisect_right(offsets, pos) - 1]
+
+    roots, stack = [], []
+    for entry, following in zip(entries, [*entries[1:], None]):
+        level = int(entry[1])
+        if level in (66, 78, 88):
             continue
-        text = literal[1][1:-1]
-        match = JCL_CARD.match(text)
-        if match and match['op'] == 'JOB':
-            start = line.number
-            for previous in reversed(range(index)):
-                candidate = lines[previous]
-                if '.' in candidate.text:
+        clause = text[entry.end():following.start() if following else end].rstrip()
+        value = re.search(rf'\bVALUE\s+(?:IS\s+)?({LITERAL})', clause, re.I)
+        column = entry.start(1) - text.rfind('\n', 0, entry.start(1)) + 7
+        item = DeckItem(level, entry[2].upper(), at(entry.start(1)), at(entry.end() + max(len(clause) - 1, 0)),
+                        clause, at(entry.end() + value.start(1)) if value else None, column)
+        while stack and (stack[-1].level == 77 or level == 77 or stack[-1].level >= level):
+            stack.pop()
+        (stack[-1].children if stack else roots).append(item)
+        stack.append(item)
+    return roots
+
+
+def deck_record(item, path):
+    """Assemble a fixed-width record; do not turn an unspecified field into a literal."""
+    layout = strip_quoted(item.clause)
+    if re.search(r'\b(?:OCCURS|REDEFINES)\b', layout, re.I):
+        return None
+    if item.children:
+        chunks, symbolic, offset = [], [], 0
+        end = item.start.number
+        for child in item.children:
+            record = deck_record(child, path)
+            if record is None or offset + len(record.text) > 80:
+                return None
+            chunks.append(record.text)
+            symbolic.extend(replace(f, offset=f.offset + offset) for f in record.symbolic_fields)
+            offset += len(record.text)
+            end = record.end_number or record.number
+        return Line(path, item.start.number, ''.join(chunks), end_number=end,
+                    symbolic_fields=tuple(symbolic), deck_record_column=item.column)
+    pic = re.search(r'\bPIC(?:TURE)?\s+(?:IS\s+)?X(?:\((\d{1,4})\))?(?=[\s.]|$)', layout, re.I)
+    if not pic:
+        return None
+    width = int(pic[1] or 1)
+    if not 1 <= width <= 80:
+        return None
+    end = item.last.end_number or item.last.number
+    value = re.search(rf'\bVALUE\s+(?:IS\s+)?({LITERAL})', item.clause, re.I)
+    if item.value_site and value:
+        quote = value[1][0]
+        literal = value[1][1:-1].replace(quote * 2, quote)
+        if len(literal) <= width:
+            return Line(path, item.value_site.number, literal.ljust(width), end_number=end,
+                        deck_record_column=item.column)
+        return None
+    symbolic = () if item.name == 'FILLER' and re.search(r'\bVALUE\s+(?:IS\s+)?SPACES?\b', layout, re.I) else (
+        SymbolicDeckField(item.name, 0, width, item.start.number, end),)
+    return Line(path, item.start.number, ' ' * width, end_number=end,
+                symbolic_fields=symbolic, deck_record_column=item.column)
+
+
+def generated_jobs(source, lines):
+    """Yield (declaration line, records) for JOB literals and their storage siblings.
+
+    Each record shares a DeckDeclaration (source, declaration line, enclosing
+    data-item chain). deck_kind identifies JCL, instream and framing records;
+    symbolic_fields gives zero-based columns, widths and declaration spans.
+    """
+    if not any(re.search(r"[\"']//[\w@$#.-]+\s+JOB\b", line.text, re.I) for line in lines):
+        return
+
+    def scan(items, groups):
+        pending = []
+        for item in items:
+            record = deck_record(item, source.path)
+            aliases = ()
+            # A one-child group and its child describe the same physical record.
+            # Keep the literal's locator and retain the group's name as a storage alias.
+            while record is not None and len(item.children) == 1:
+                child = item.children[0]
+                nested = deck_record(child, source.path)
+                if nested is None or nested.text != record.text:
                     break
-                if item_start.match(candidate.text):
-                    if value_declaration.fullmatch(logical(lines[previous:index])):
-                        start = candidate.number
-                    break
-            current = [Line(source.path, line.number, text)]
-        elif current:
-            if text == '/*EOF':
-                yield start, [*current, Line(source.path, line.number, text)]
-                current = []
-            elif text.startswith('//') and not text.startswith('//*'):
-                current.append(Line(source.path, line.number, text))
-    if current:
-        yield start, current
+                aliases += ((item.name, item.start.number),)
+                item, record = child, nested
+            if record is not None:
+                pending.append((item, record, aliases))
+            elif pending:
+                yield groups, pending
+                pending = []
+            if item.children:
+                yield from scan(item.children, (*groups, *aliases, (item.name, item.start.number)))
+        if pending:
+            yield groups, pending
+
+    def coordinate(record):
+        return record.number, record.deck_record_column
+
+    def deck_rows(identity, records, aliases):
+        if len(records) == 1 and aliases:
+            identity = replace(identity, groups=(*identity.groups, *aliases))
+            records = [replace(records[0], deck=identity)]
+        return identity.number, records
+
+    for groups, candidates in scan(deck_items(lines), ()):
+        events = {coordinate(record): (kind, part) for kind, record, part in
+                  jcl_records(record for _, record, _ in candidates)}
+        identity, records, header_aliases = None, [], ()
+        for item, record, aliases in candidates:
+            kind, part = events.get(coordinate(record), ('comment', None) if record.text.startswith('//*') else ('', None))
+            if kind == 'card' and part[1] == 'JOB' and not record.symbolic_fields:
+                if records:
+                    yield deck_rows(identity, records, header_aliases)
+                identity = DeckDeclaration(source.path, item.start.number, groups, item.column)
+                records, header_aliases = [], aliases
+            if identity is None:
+                continue
+            if kind and kind != 'other':
+                records.append(replace(record, deck=identity, deck_kind=kind))
+            if not kind or kind == 'other' or kind == 'boundary' and record.text.rstrip() in ('//', '/*EOF'):
+                if records:
+                    yield deck_rows(identity, records, header_aliases)
+                identity, records = None, []
+        if records:
+            yield deck_rows(identity, records, header_aliases)
+
+
+SCHEDULER_PRODUCT_NAME = r'CONTROL-?M|CTM|CA-?7|OPC|TWS|ZEKE|AUTOSYS|JOBTRAC'
+SCHEDULER_ROOT_PREFIX = rf'(?P<product>{SCHEDULER_PRODUCT_NAME}|CTM[A-Z]+)\s+'
+SCHEDULED_JOB = re.compile(rf'^(?:{SCHEDULER_ROOT_PREFIX})?(?:SCHEDULE\s+JOB|DEFINE\s+SCHEDULED\s+JOB)'
+                           rf'\s*[:= ]+(?P<job>{NAME})(?=$|[,\s])')
+PRODUCT_JOB = re.compile(rf'^{SCHEDULER_ROOT_PREFIX}(?:DEFINE\s+)?JOB\s*[:= ]+(?P<job>{NAME})(?=$|[,\s])')
+AUTOSYS_JOB = re.compile(rf'^INSERT_JOB\s*:\s*(?P<job>{NAME})\s+JOB_TYPE\s*:')
+SCHEDULER_HEADER = re.compile(rf'^(?:{SCHEDULER_ROOT_PREFIX})?SCHEDULE\s+{NAME}\s*(?::|$)')
+SCHEDULED_MEMBER = re.compile(rf'^(?:JOB\s*[:= ]+|[A-Z0-9@$#_-]+#)(?P<job>{NAME})(?=$|[,\s])')
+SCHEDULER_PRODUCT_OPERAND = re.compile(
+    rf'[,\s]+(?:PRODUCT|SCHEDULER)\s*[:=]\s*(?:{SCHEDULER_PRODUCT_NAME})(?=$|[,\s])')
+
+
+def job_command(line):
+    text = line.text.strip().upper()
+    if text.startswith('//') and (card := JCL_CARD.fullmatch(text)) and card['op'] == 'COMMAND':
+        return (card['args'] or '').strip(" '\"")
+    return text
+
+
+def scheduler_definitions(lines, *, plain_comments=False):
+    """Yield a scheduled job, its definition and any separate product proof."""
+    header = product_header = None
+    block = False
+    for line in lines:
+        text = job_command(line)
+        if plain_comments:
+            text, block = control_text(text, block)
+            text = text.strip()
+        if match := SCHEDULER_HEADER.match(text):
+            header = line
+            product_header = line if re.fullmatch(SCHEDULER_PRODUCT_NAME, match['product'] or '') else None
+        elif text in ('END', 'ENDSCHEDULE', 'END-SCHEDULE'):
+            header = product_header = None
+        if match := SCHEDULED_JOB.match(text) or PRODUCT_JOB.match(text):
+            explicit = (re.fullmatch(SCHEDULER_PRODUCT_NAME, match['product'] or '')
+                        or SCHEDULER_PRODUCT_OPERAND.match(text, match.end()))
+            yield match['job'], line, header, line if explicit else None
+        elif match := AUTOSYS_JOB.match(text):
+            yield match['job'], line, header, None
+        elif header and (match := SCHEDULED_MEMBER.match(text)):
+            explicit = SCHEDULER_PRODUCT_OPERAND.match(text, match.end())
+            yield match['job'], line, header, line if explicit else product_header
 
 
 def has_name(value):
@@ -584,6 +2018,8 @@ class Unit:
     host: str = ''
     component: str = ''
     roots: set[str] = field(default_factory=set)
+    root_sites: set[str] = field(default_factory=set)
+    root_note: str = ''
     copies: dict[str, str] = field(default_factory=dict)
     support: set[str] = field(default_factory=set)
     dsns: dict[str, tuple[str, str]] = field(default_factory=dict)
@@ -605,6 +2041,7 @@ class Edge:
     kind: str
     state: str
     crossing: bool
+    details: set[str] = field(default_factory=set)
     sites: set[tuple[str, int, str, str, str]] = field(default_factory=set)
     gaps: set[str] = field(default_factory=set)
     evidence: set[str] = field(default_factory=set)
@@ -618,23 +2055,55 @@ class Edge:
         return any(site[-2:] == ('static', 'literal') for site in self.sites)
 
 
+@dataclass(frozen=True)
+class NativeSubmission:
+    context: str
+    source: Source
+    target: str
+    name: str
+    site: Line
+    end: Line
+    bound: bool
+    evidence: tuple[str, ...]
+
+
 def manual_roots(source):
-    if source is None:
-        return [], []
-    # README's job-purpose tables have two contiguous runs of bare member rows.
-    tables = []
-    rows = []
-    for text in source.lines + ['']:
-        match = re.match(r'^\s*\|\s*([A-Z][A-Z0-9]{2,7})\s*\|[^|]+\|', text)
-        if match:
-            rows.append(match[1])
-        elif rows:
-            tables.append(rows)
-            rows = []
-    tables = [rows for rows in tables if 'CLOSEFIL' in rows and 'OPENFIL' in rows]
-    setup = next((rows for rows in tables if 'DEFGDGB' in rows), [])
-    daily = next((rows for rows in tables if 'POSTTRAN' in rows), [])
-    return setup, daily
+    headings = {'installation on the mainframe': 'setup', 'running full batch': 'daily'}
+    header = re.compile(r'^\s*\|\s*Jobname\s*\|\s*What it does\s*\|\s*$', re.I)
+    separator = re.compile(r'^\s*\|\s*:?-+:?\s*\|\s*:?-+:?\s*\|\s*$')
+    member = re.compile(rf'^\s*\|\s*({NAME})\s*\|\s*([^|]+)\|\s*$')
+    sections = defaultdict(list)
+    lines = source.lines if source else []
+    section, depth = '', 0
+    for number, text in enumerate(lines, 1):
+        if heading := re.match(r'^(#{1,6})\s+(.+?)\s*#*\s*$', text):
+            name = headings.get(heading[2].lower(), '')
+            if name or len(heading[1]) <= depth:
+                section, depth = name, len(heading[1])
+        if section and re.fullmatch(r'\s*[-*+]\s+Execute the following JCLs in order\s*[:.]?\s*', text, re.I):
+            sections[section].append(number)
+    result, missing = {}, {}
+    for section in headings.values():
+        starts = sections[section]
+        table = defaultdict(set)
+        if len(starts) == 1:
+            number = starts[0]
+            while number < len(lines) and not lines[number].strip():
+                number += 1
+            if number + 1 < len(lines) and header.fullmatch(lines[number]) and separator.fullmatch(lines[number+1]):
+                number += 2
+                while number < len(lines) and lines[number].lstrip().startswith('|'):
+                    row = member.fullmatch(lines[number])
+                    if not row or not row[2].strip() or row[1].isdecimal():
+                        table.clear()
+                        break
+                    table[row[1]].add(f'README.md:{number+1}')
+                    number += 1
+        if not table:
+            site = f'README.md:{starts[0]}' if starts else 'README.md'
+            missing[section] = f'{site}: {section} run list is unavailable, malformed or ambiguous'
+        result[section] = table
+    return result['setup'], result['daily'], missing
 
 
 COMPONENTS = {
@@ -643,25 +2112,31 @@ COMPONENTS = {
     'ONLINE-REPORT': 'CR00', 'ONLINE-USER': 'CU00 CU01 CU02 CU03',
 }
 TRAN_COMPONENT = {name: group for group, names_ in COMPONENTS.items() for name in names_.split()}
-COMMAND = re.compile(r'\bEXEC\s+CICS\s+(.*?)\bEND-EXEC\b', re.S)
 CALL = re.compile(rf'\bCALL\s+({LITERAL}|{NAME})', re.I)
-VALUE = re.compile(rf'(?m)^[ \t]*\d{{1,2}}\s+({NAME})\s+[^.]*?\bVALUE\s+(?:IS\s+)?({LITERAL})')
-MOVE = re.compile(rf'\bMOVE\s+({LITERAL}|{NAME})\s+TO\s+({NAME})')
-# Anything after a MOVE that can end its path, merge another in, or change the field by other means.
-DIVERSION = re.compile(r'(?m)\.(?=\s|$)|\b(?:IF|ELSE|EVALUATE|WHEN|PERFORM|GO|CALL|COPY|EXEC|INITIALIZE|ACCEPT|READ|'
-                       r'RETURN|SEARCH|STRING|UNSTRING|NEXT\s+SENTENCE|END-[A-Z]+)\b')
 DSN_VALUE = r"[A-Z0-9&*@$#_.-]+(?:\([A-Z0-9@$#+-]+\))?"
 CATALOGUE = re.compile(rf'^\s*[01 -]*(?:NONVSAM|CLUSTER|DATA|INDEX|PATH|AIX|GDG|ALTERNATEINDEX|USERCATALOG)\s+-+\s+({DSN_VALUE})', re.M)
 DSNAME = re.compile(rf"\b(?:DSNAME|NAME)\s*\(\s*['\"]?({DSN_VALUE})")
 
 
+def dataset_operand(value):
+    """Classify a DD operand without treating unbound qualifiers as temporaries."""
+    raw = value.strip("'\" ").upper()
+    name = re.sub(r'\([+-]?\d+\)$', '', raw)
+    if raw == 'NULLFILE':
+        return raw, 'dataset-placeholder'
+    if (raw.startswith('&&') or raw == '*' or re.fullmatch(rf'{DSN_VALUE}', raw) and '(' in name
+            or '&' not in name and re.search(
+                r'(?:^|\.)(?:LOADLIB|LINKLIB|PROCLIB|SDFHLOAD|SIGYCOMP|PARMLIB|CNTL|JCL|PROC)(?:\.|$)', name)):
+        return raw, 'dataset-skipped'
+    if not name or not re.fullmatch(DSN_VALUE, name):
+        return '', 'symbolic'
+    return name, 'symbolic' if '&' in name or '*' in name else 'literal'
+
+
 def dataset_name(value):
-    name = value.strip("'\" ").upper()
-    name = re.sub(r'\([+-]?\d+\)$', '', name)
-    if (name == 'NULLFILE' or name.startswith(('&&', '*', '&')) or not re.fullmatch(DSN_VALUE, name) or '(' in name
-            or re.search(r'(?:^|\.)(?:LOADLIB|LINKLIB|PROCLIB|SDFHLOAD|SIGYCOMP|PARMLIB|CNTL|JCL|PROC)(?:\.|$)', name)):
-        return ''
-    return name
+    """Return a countable literal name; GDG relatives share their base name."""
+    name, kind = dataset_operand(value)
+    return name if kind == 'literal' else ''
 
 
 def catalogue_rows(lines):
@@ -684,66 +2159,372 @@ def literal_name(token):
     return ''
 
 
+SQL_STATEMENT = 'SQL-STATEMENT'
+SQL_IDENTIFIER = r'(?:"(?:[^"\n]|"")+"|[A-Z_@$#][A-Z0-9_@$#]*)'
+SQL_LEXEME = re.compile(rf"{LITERAL}|{SQL_IDENTIFIER}|\S")
+SQL_HIDDEN = re.compile(rf'{LITERAL}|--[^\n]*|/\*.*?\*/', re.S)
+DATABASE_BLOCK = re.compile(r'\bEXEC\s+(SQL|DLI)\b|\bEND-EXEC\b')
+SQL_CREATE = r'CREATE\s+(?:OR\s+REPLACE\s+)?(?:GLOBAL\s+TEMPORARY\s+|TEMPORARY\s+)?'
+SQL_INDIRECT_KIND = r'(?:MATERIALIZED\s+)?VIEW|SYNONYM|ALIAS'
+DATABASE_INDIRECTION = re.compile(rf'(?:{SQL_CREATE}|(?:ALTER|DROP|REFRESH|RENAME|COMMENT\s+ON)\s+)'
+                                  rf'({SQL_INDIRECT_KIND})\b')
+DATABASE_DDL = re.compile(rf'(?m)^\s*(?:{SQL_CREATE}TABLE\b|DECLARE\s+[^\n;]+\s+TABLE\b|'
+                          rf'{DATABASE_INDIRECTION.pattern})')
+DATABASE_QUERY = ('database_facts: EXEC SQL … END-EXEC and SQL/DDL members; dynamic SQL including prepared-statement '
+                  'DESCRIBE; CREATE/DECLARE TABLE and typed view, synonym or alias statements; '
+                  'EXEC DLI … END-EXEC and IMS DBD, PSBGEN, PCB, SEGM, SENSEG statements')
+
+
+def sql_mask(text, *, comments_only=False):
+    """Blank SQL comments/literals without shifting physical statement locations."""
+    return SQL_HIDDEN.sub(lambda m: m[0] if comments_only and m[0][0] in "'\"" else
+                          re.sub(r'[^\n]', ' ', m[0]), text)
+
+
+def sql_identifier(tokens, i):
+    """Read a qualified SQL identifier; literals and host variables are not relation names."""
+    names = []
+    while i < len(tokens) and re.fullmatch(SQL_IDENTIFIER, tokens[i]):
+        token = tokens[i]
+        if token.startswith('"'):
+            token = token[1:-1].replace('""', '"')
+        # Preserve name components without introducing field delimiters or the SQL-STATEMENT tag.
+        names.append(''.join(c if c.isascii() and (c.isalnum() or c in '_$') else
+                             ''.join(f'%{byte:02X}' for byte in c.encode('utf-8')) for c in token))
+        i += 1
+        if i + 1 >= len(tokens) or tokens[i] != '.' or not re.fullmatch(SQL_IDENTIFIER, tokens[i + 1]):
+            break
+        i += 1
+    return '.'.join(names), i
+
+
+def sql_statement(body):
+    """Return named relations, declarations, and whether the statement is statically known."""
+    tokens = SQL_LEXEME.findall(sql_mask(body, comments_only=True))
+    if not tokens:
+        return set(), set(), False
+    if tokens[0] == 'DESCRIBE':
+        if tokens[1:2] == ['TABLE']:
+            name, end = sql_identifier(tokens, 2)
+            if name and tokens[2] not in ('INTO', 'USING') and tokens[end:end+1] != ['.']:
+                return {('table', name)}, set(), True
+            return set(), set(), False
+        # OUTPUT is optional for a prepared statement. Its name and the
+        # descriptor in INTO are not relation names.
+        if tokens[1:2] in (['INPUT'], ['OUTPUT'], [':']) or tokens[2:3] == ['INTO']:
+            return set(), set(), False
+    text = sql_mask(body).strip()
+    declarations = set()
+    head = re.match(rf'{SQL_CREATE}(TABLE|{SQL_INDIRECT_KIND})\b', text)
+    declared = re.match(rf'DECLARE\s+({SQL_IDENTIFIER}(?:\s*\.\s*{SQL_IDENTIFIER})*)\s+TABLE\b',
+                        sql_mask(body, comments_only=True).strip())
+    if head:
+        start = len(head[0].split())
+        # IF NOT EXISTS is an option on some SQL dialects, not a relation name.
+        if tokens[start:start+3] == ['IF', 'NOT', 'EXISTS']:
+            start += 3
+        name, _ = sql_identifier(tokens, start)
+        if name:
+            declarations.add((head[1].split()[-1].lower(), name))
+    elif declared:
+        name, _ = sql_identifier(tokens, 1)
+        if name:
+            declarations.add(('table', name))
+
+    ctes = set()
+    if tokens[0] == 'WITH':
+        i = 2 if tokens[1:2] == ['RECURSIVE'] else 1
+        while i < len(tokens):
+            name, i = sql_identifier(tokens, i)
+            if not name:
+                break
+            if tokens[i:i+1] == ['(']:
+                while i < len(tokens) and tokens[i] != ')':
+                    i += 1
+                i += 1
+            if tokens[i:i+2] != ['AS', '(']:
+                break
+            ctes.add(name)
+            depth, i = 1, i + 2
+            while i < len(tokens) and depth:
+                depth += (tokens[i] == '(') - (tokens[i] == ')')
+                i += 1
+            if tokens[i:i+1] != [',']:
+                break
+            i += 1
+
+    relations, queries, from_lists = set(), set(), set()
+    depth = 0
+    for i, token in enumerate(tokens):
+        previous = tokens[i-1] if i else ''
+        following = tokens[i+1:i+2]
+        if token == '(':
+            depth += 1
+        elif token == ')':
+            queries.discard(depth)
+            from_lists.discard(depth)
+            depth = max(0, depth - 1)
+        if token in ('SELECT', 'DELETE'):
+            queries.add(depth)
+            from_lists.discard(depth)
+        elif token in ('WHERE', 'GROUP', 'HAVING', 'ORDER', 'UNION', 'INTERSECT', 'EXCEPT',
+                       'FETCH', 'LIMIT', 'OFFSET', 'FOR', 'SET', 'ON', 'VALUES'):
+            from_lists.discard(depth)
+        from_item = ((token in ('FROM', 'JOIN') and depth in queries)
+                     or token == ',' and depth in from_lists
+                     or token == 'USING' and tokens[0] == 'MERGE')
+        target = (token == 'INTO' and previous in ('INSERT', 'MERGE')
+                  or token == 'UPDATE' and (i == 0 or previous == ')' and not depth and tokens[0] == 'WITH')
+                  or token == 'TABLE' and previous in ('ALTER', 'TRUNCATE', 'LOCK', 'DROP'))
+        if not from_item and not target:
+            continue
+        if token in ('FROM', 'JOIN'):
+            from_lists.add(depth)
+        start = i + 2 if following in (['ONLY'], ['LATERAL']) else i + 1
+        name, end = sql_identifier(tokens, start)
+        if name and name not in ctes and not (from_item and tokens[end:end+1] == ['(']):
+            relations.add(('table', name))
+
+    dynamic = bool(re.match(r'(?:PREPARE|EXECUTE)\b|CALL\s*:', text)
+                   or re.match(r'DECLARE\s+\S+\s+.*?\bCURSOR\b.*?\bFOR\s+(?!SELECT\b|WITH\b|VALUES\b)\S',
+                               text, re.S))
+    return relations, declarations, not dynamic
+
+
+def database_blocks(lines, *, standalone=False):
+    """Yield SQL and DL/I statements with stable, copy-aware identities."""
+    text = logical(lines)
+    masked = sql_mask(text)
+    offsets = [0, *(m.end() for m in re.finditer('\n', text))]
+    ordinal = Counter()
+    occupied = []
+
+    def fact(kind, start, body, complete=True):
+        index = bisect_right(offsets, start) - 1
+        line = lines[index]
+        key = line.site, line.included_from
+        ordinal[key] += 1
+        site = '@'.join(filter(None, (f'{line.site}#{ordinal[key]}', line.included_from)))
+        return kind, site, line, body, complete
+
+    current = None
+    for match in DATABASE_BLOCK.finditer(masked):
+        if current:
+            yield fact(current[1], current.start(), text[current.end():match.start()], not match[1])
+            occupied.append((current.start(), match.end() if not match[1] else match.start()))
+            current = None
+        if match[1]:
+            current = match
+    if current:
+        yield fact(current[1], current.start(), text[current.end():], False)
+        occupied.append((current.start(), len(text)))
+
+    # DDL decks also occur as standalone evidence, without EXEC SQL delimiters.
+    parts, position = [], 0
+    for start, stop in occupied:
+        parts.extend((masked[position:start], re.sub(r'[^\n]', ' ', masked[start:stop])))
+        position = stop
+    masked = ''.join((*parts, masked[position:]))
+    if standalone:
+        start = 0
+        for end in [*(m.start() for m in re.finditer(';', masked)), len(masked)]:
+            first = re.search(r'\S', masked[start:end])
+            if first:
+                offset = start + first.start()
+                yield fact('SQL', offset, text[offset:end])
+            start = end + 1
+    else:
+        starts = list(DATABASE_DDL.finditer(masked))
+        for i, match in enumerate(starts):
+            start = match.start() + len(match[0]) - len(match[0].lstrip())
+            limit = starts[i+1].start() if i+1 < len(starts) else len(text)
+            end = masked.find(';', start, limit)
+            yield fact('SQL-DDL', start, text[start:limit if end < 0 else end])
+
+
+def ims_objects(lines):
+    """Read named IMS definition and sensitivity statements, never record literals."""
+    statements = re.compile(rf'^\s*(?:{NAME}\s+)?(DBD|PSBGEN|SEGM|PCB|SENSEG)\s+(.*)$')
+    operands = {'DBD': ('dbd', 'NAME'), 'PSBGEN': ('psb', 'PSBNAME'), 'SEGM': ('segment', 'NAME'),
+                'PCB': ('dbd', 'DBDNAME'), 'SENSEG': ('segment', 'NAME')}
+    for line in lines:
+        if match := statements.match(line.text.upper()):
+            kind, key = operands[match[1]]
+            if value := re.search(rf'\b{key}\s*=\s*({NAME})(?=\s|,|$)', strip_quoted(match[2])):
+                yield (kind, value[1]), line.site, match[1] in ('DBD', 'PSBGEN', 'SEGM')
+
+
+@dataclass
+class DatabaseFacts:
+    definitions: dict = field(default_factory=lambda: defaultdict(set))
+    uses: dict = field(default_factory=lambda: {'INSIDE': defaultdict(set), 'OUTSIDE': defaultdict(set)})
+    sql: dict = field(default_factory=lambda: defaultdict(dict))
+    open_sites: dict = field(default_factory=lambda: defaultdict(set))
+    scopes: Counter = field(default_factory=Counter)
+
+    @property
+    def shared(self):
+        return {key for key in self.uses['INSIDE'].keys() & self.uses['OUTSIDE'].keys()
+                if key[0] in ('table', 'segment') and not (
+                    key[0] == 'table' and key not in self.definitions and any(
+                        (kind, key[1]) in self.definitions for kind in ('view', 'synonym', 'alias')))}
+
+    @property
+    def evidence(self):
+        return (f'{DATABASE_QUERY}; all readable INSIDE ({self.scopes["INSIDE"]}), '
+                f'OUTSIDE including archive members ({self.scopes["OUTSIDE"]})')
+
+    def present(self, key):
+        kind, name = key
+        return key in self.definitions or kind == 'table' and any(
+            (other, name) in self.definitions for other in ('view', 'synonym', 'alias'))
+
+
+def database_facts(model):
+    facts = DatabaseFacts()
+    for source in model.universe.sources:
+        if source.text is None:
+            continue
+        facts.scopes[source.side] += 1
+        lines = model.lines[source.path]
+        uses = facts.uses[source.side]
+        for kind, site, line, body, complete in database_blocks(
+                lines, standalone=PurePosixPath(source.path).suffix.lower() in ('.sql', '.ddl', '.dclgen')):
+            if kind == 'DLI':
+                for match in re.finditer(r'\b(SEGMENT|PSB|DBD)\s*\(', sql_mask(body)):
+                    selector = re.match(rf'\s*({LITERAL}|{NAME})\s*\)', body[match.end():])
+                    if selector and has_name(argument := selector[1].strip('\'"')):
+                        uses[match[1].lower(), argument].add((source.path, line.site))
+                continue
+            objects, definitions_, known = sql_statement(body)
+            if indirect := DATABASE_INDIRECTION.match(sql_mask(body).lstrip()):
+                facts.open_sites[indirect[1].split()[-1].lower()].add(line.site)
+            for key in definitions_:
+                facts.definitions[key].add((source.path, line.site))
+            for key in objects:
+                uses[key].add((source.path, line.site))
+            if kind == 'SQL':
+                facts.sql[source.path][site] = objects, known and complete
+                if not (known and complete):
+                    facts.open_sites['dynamic or incomplete SQL'].add(line.site)
+        for key, site, definition in ims_objects(lines):
+            (facts.definitions if definition else uses)[key].add((source.path, site))
+    return facts
+
+
+def database_ref_counts(value):
+    """The two disjoint readiness grains encoded in units.csv db_refs."""
+    presence, static = {}, {}
+    for name, state, binding, site in parse_refs(value):
+        if name == SQL_STATEMENT and site:
+            static[site] = static.get(site, True) and binding == 'literal' and state == 'resolved'
+        elif state != 'platform':
+            presence[name] = presence.get(name, False) or state in ('resolved', 'present')
+    return presence, static
+
+
+@dataclass
+class BmsMap:
+    path: str
+    mapset_site: str
+    site: str
+    fields: list[tuple[str, str]] = field(default_factory=list)
+    layouts: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    csd_sites: tuple[tuple[str, bool], ...] = ()
+
+
+@dataclass(frozen=True)
+class BmsUse:
+    program: str
+    command: str
+    site: str
+    copy_sites: tuple[str, ...]
+    mapset: str
+    mapname: str
+    definition: BmsMap
+    copied_layout: str
+
+
 class Model:
     def __init__(self, universe):
         self.universe = universe
         self.sources = {s.path: s for s in universe.sources}
         self.lines = {s.path: list(code_lines(s)) for s in universe.sources if s.text is not None}
         self.index = defaultdict(list)
+        self.program_ids = {}
         self.ids = {}
         self.units = []
         self.by_id = {}
         self.edges = {}
+        self.decks = defaultdict(list)
+        self.exec_context = defaultdict(set)
+        self.native_submissions = []
         self.trans = defaultdict(list)
         self.file_defs = defaultdict(list)
         self.mapsets = Counter()
         self.map_defs = defaultdict(list)
+        self.map_uses = []
+        self.definition_gaps = {}
         self.cics_gaps = {}
         self.queue_defs = {}
         self.archive_libraries = defaultdict(lambda: defaultdict(list))
         self.archive_library_sites = defaultdict(list)
+        self.archive_dsn_libraries = defaultdict(dict)
         self.datasets = defaultdict(set)
         self.operations = defaultdict(set)
         self.peer_refs = defaultdict(dict)
         self.peer_sites = defaultdict(dict)
-        self.setup, self.daily = manual_roots(self.sources.get('README.md'))
+        self.setup, self.daily, self.manual_issues = manual_roots(self.sources.get('README.md'))
         for source in universe.sources:
             if source.role in LANGUAGES:
                 names_ = {source.name}
                 if source.role == 'program':
-                    match = PROGRAM_ID.search(logical(self.lines.get(source.path, [])))
-                    if match:
-                        names_.add(match[1])
+                    if name := declared_program_id(self.lines.get(source.path, ())):
+                        self.program_ids[source.path] = name
+                        names_.add(name)
                 for name in names_:
                     self.index[source.role, name].append(source)
-            elif re.search(r'!loadlib/[^/]+\.(?:so|mod)$', source.path, re.I):
+            elif source.role == 'binary module' and ('!' in source.path or '/loadlib/' in '/' + source.path.lower()):
                 self.index['program', source.name].append(source)
         self.inventory()
         self.read_archive_libraries()
         self.read_definitions()
+        self.database = database_facts(self)
 
     def read_archive_libraries(self):
         for source in self.universe.sources:
             if source.text is None or '!' not in source.path:
                 continue
-            member = source.path.split('!', 1)[1]
+            member = source.path.rsplit('!', 1)[1]
             if member == 'app_config.json':
                 try:
                     definition = json.loads(source.text)['definition']
-                    batch_jcl = definition['batch-settings']['jcl-file-location']
-                    cics_load = definition['cics-settings']['binary-file-location']
-                except (TypeError, KeyError, json.JSONDecodeError):
+                except (TypeError, KeyError, ValueError, RecursionError):
+                    self.universe.mark_unreadable(source.path, 'malformed archive configuration definition')
                     continue
-                for role, location, key in (('job', batch_jcl, 'jcl-file-location'),
-                                            ('program', cics_load, 'binary-file-location')):
+                invalid = []
+                for role, section, key in (('job', 'batch-settings', 'jcl-file-location'),
+                                           ('cics-program', 'cics-settings', 'binary-file-location'),
+                                           ('cics-definition', 'cics-settings', 'csd-file-location')):
+                    try:
+                        location = definition[section][key]
+                    except (TypeError, KeyError):
+                        location = None
+                    if location is None and role == 'cics-definition':
+                        continue  # Without this optional mapping the CSD is a candidate definition set.
                     if isinstance(location, str):
                         location = re.sub(r'^\$\{[^}]+\}/', '', location).rstrip('/')
-                        if safe_relative(location):
-                            self.archive_libraries[source.scope][role].append(location)
-                            for line in self.lines[source.path]:
-                                if f'"{key}"' in line.text:
-                                    self.archive_library_sites[source.scope, role].append(line.site)
-                                    break
+                    if not isinstance(location, str) or not safe_relative(location):
+                        invalid.append(f'{section}/{key}')
+                        continue
+                    self.archive_libraries[source.scope][role].append(encode_locator(location))
+                    for line in self.lines[source.path]:
+                        if f'"{key}"' in line.text:
+                            self.archive_library_sites[source.scope, role].append(line.site)
+                            break
+                if invalid:
+                    self.universe.mark_unreadable(source.path, 'missing or invalid archive configuration fields: '
+                                                  + ', '.join(invalid))
             else:
                 rules = {
                     'bin/compile': (
@@ -765,6 +2546,17 @@ class Model:
                             if line.site not in sites:
                                 sites.append(line.site)
                             break
+                if member == 'migrated_app/catlg/bpe/BPECAT.nonvsam.csv':
+                    destinations = {'$JOBLIB': 'built-program', '$PR/loadlib': 'built-program',
+                                    '$PROJECT_ROOT/loadlib': 'built-program', '$PR/jcl/mvsp': 'proc',
+                                    '$PROJECT_ROOT/jcl/mvsp': 'proc', '$PR/jcl/jmvs': 'job',
+                                    '$PROJECT_ROOT/jcl/jmvs': 'job'}
+                    for line in self.lines[source.path]:
+                        cols = line.text.split(',')
+                        if len(cols) > 5 and cols[2] == 'DIR' and (role := destinations.get(cols[5].rstrip('/'))):
+                            record = self.archive_dsn_libraries[source.scope].setdefault(cols[1], (role, line.site))
+                            if record[0] != role:
+                                self.archive_dsn_libraries[source.scope][cols[1]] = '', ''
 
     def inventory(self):
         for source in self.universe.inside():
@@ -787,27 +2579,49 @@ class Model:
                 unit.host = self.ids[unit.source.path]
             if unit.end is None:
                 unit.gaps.add(pregap('unreadable', source=unit.source, name=unit.name))
+            if unit.host:
+                self.decks[unit.source.path].append((unit.source, unit.id, unit.name, unit.lines))
+        for source in self.universe.sources:
+            if source.side != 'OUTSIDE' or source.role != 'program' or source.path not in self.lines:
+                continue
+            for start, deck in generated_jobs(source, self.lines[source.path]):
+                job = next(jcl_cards(deck))
+                path = f'{source.path}#job-{start}-{deck[0].deck.column}'
+                member = replace(source, path=path, role='job', text=logical(deck))
+                self.sources[path] = member
+                self.decks[source.path].append((member, member.key, job.name, deck))
 
     def read_definitions(self):
+        symbolic_layouts = defaultdict(lambda: defaultdict(list))
+        csd_mapsets = defaultdict(list)
+        macro = re.compile(rf'^\s*(?:({NAME})[ \t]+)?(DFHMSD|DFHMDI|DFHMDF)\b')
+        layout_group = re.compile(rf'^\s*01\s+({NAME})[IO](?=\s|\.|$)')
         for source in self.universe.sources:
             lines = self.lines.get(source.path, [])
             if source.role == 'catalogue':
                 self.datasets[source.scope].update(CATALOGUE.findall(logical(lines)))
+            elif source.role == 'copybook':
+                for line in lines:
+                    if group := layout_group.match(line.text.upper()):
+                        symbolic_layouts[source.scope, group[1]][source.path].append(line.site)
             elif source.role == 'map':
-                mapset = ''
+                mapset, mapset_site, current = '', '', None
                 for line in lines:
                     text = line.text.upper()
-                    if re.match(rf'^(?:{NAME})?\s+DFHMSD\s+TYPE\s*=\s*FINAL\b', text):
-                        mapset = ''
+                    if not (label := macro.match(text)):
                         continue
-                    label = re.match(rf'^({NAME})\s+(DFHMSD|DFHMDI)\b', text)
-                    if not label:
-                        continue
-                    if label[2] == 'DFHMSD':
-                        mapset = label[1]
-                        self.mapsets[source.scope, mapset] += 1
-                    elif mapset:
-                        self.map_defs[source.scope, mapset, label[1]].append(source)
+                    name, kind = label.groups()
+                    if kind == 'DFHMSD':
+                        mapset, mapset_site, current = '', '', None
+                        if name and not re.search(r'\bTYPE\s*=\s*FINAL\b', text[label.end():]):
+                            mapset, mapset_site = name, line.site
+                            self.mapsets[source.scope, name] += 1
+                    elif kind == 'DFHMDI':
+                        current = BmsMap(source.path, mapset_site, line.site) if mapset and name else None
+                        if current:
+                            self.map_defs[source.scope, mapset, name].append(current)
+                    elif name and current:
+                        current.fields.append((name, line.site))
             elif source.role in ('job', 'proc', 'control member'):
                 text = logical(lines)
                 for match in re.finditer(r'\bDEFINE\s+(?:CLUSTER|PATH|ALTERNATEINDEX|GENERATIONDATAGROUP)\b(.+?)(?=\b(?:DEFINE|DELETE|REPRO|IF|SET)\b|$)', text, re.S):
@@ -852,6 +2666,16 @@ class Model:
                         self.file_defs[source.scope, name].append((dsn, source, installed))
                     elif kind == 'TDQUEUE' and installed and operand(body, 'DDNAME') in ('INREADER', 'INTRDR'):
                         self.queue_defs[source.scope, name] = site
+                    elif kind == 'MAPSET':
+                        csd_mapsets[source.scope, name].append((site.site, installed))
+
+        for (scope, mapset, mapname), maps in self.map_defs.items():
+            for definition in maps:
+                definition.layouts = {path: tuple(sites) for path, sites in symbolic_layouts[scope, mapname].items()}
+                definition.csd_sites = tuple(csd_mapsets[scope, mapset])
+                if not definition.layouts:
+                    key = pregap('bms-layout', source=self.sources[definition.path], name=f'{mapset}.{mapname}')
+                    self.definition_gaps[key] = f'{definition.site}: no same-scope symbolic group {mapname}I/O'
 
     def archive_files(self, table):
         """Yield each file of an archive's CICS file table with its dataset name.
@@ -863,33 +2687,84 @@ class Model:
         clusters = defaultdict(set)
         for name, dsn in catalogue_rows(self.lines.get(catalogue, [])):
             clusters[name].add(dsn)
-        for columns in csv.reader(line.text for line in self.lines.get(table.path, [])):
-            name = columns[0].strip().upper()
-            if has_name(name):
+        for line in self.lines.get(table.path, []):
+            if not line.text.strip():
+                continue
+            try:
+                columns = next(csv.reader([line.text], strict=True))
+            except csv.Error:
+                columns = []
+            # The UniKix FCT format has fifteen columns, including the file name.
+            if len(columns) == 15 and has_name(name := columns[0].strip().upper()):
                 yield name, next(iter(clusters[name])) if len(clusters[name]) == 1 else ''
+            else:
+                key = pregap('archive-file-table-row', caller=table.key, site=line)
+                self.definition_gaps[key] = f'{line.site}: malformed archive file-table row'
+                warn(self.definition_gaps[key])
+
+    def library_selection(self, source, role, name, library):
+        scope = source.scope
+        sites = self.archive_library_sites
+        folders = self.archive_libraries[scope]
+        proof = ()
+        key = ''
+        if role == 'copybook':
+            key = 'copybook'
+        elif role == 'proc' and library == 'proc-default':
+            key = 'proc'
+        elif role == 'program' and library == 'cics':
+            key = 'cics-program'
+            if not folders[key]:
+                catalogue = f'{scope}!migrated_app/catlg/tpe/ppt.lst'
+                registered = tuple(line.site for line in self.lines.get(catalogue, ())
+                                   if line.text.split(',', 1)[0].strip().upper() == name)
+                if registered:
+                    key, proof = 'built-program', registered
+        elif role == 'program' and library == 'batch-default':
+            if sites[scope, 'joblib'] and sites[scope, 'linklib']:
+                key, proof = 'built-program', (*sites[scope, 'joblib'], *sites[scope, 'linklib'])
+        def select(key, proof):
+            if key and sites[scope, key]:
+                for folder in dict.fromkeys(folders[key]):
+                    prefix = f'{scope}!{folder}/'
+                    targets = [option for option in self.index[role, name] if option.path.startswith(prefix)]
+                    if targets:
+                        return targets, (*proof, *sites[scope, key])
+            return [], ()
+
+        prefix, separator, dsns = library.partition(':')
+        expected = {('program', 'batch'): 'built-program', ('proc', 'proc'): 'proc', ('job', 'reader'): 'job'}.get((role, prefix))
+        if separator and expected:
+            if prefix == 'batch' and not sites[scope, 'joblib']:
+                return [], ()
+            evidence = list(sites[scope, 'joblib']) if prefix == 'batch' else []
+            for dsn in dsns.split(','):
+                selected, site = self.archive_dsn_libraries[scope].get(dsn, ('', ''))
+                if selected != expected or not folders[selected] or not sites[scope, selected]:
+                    break  # An unproved earlier library can shadow every later one.
+                evidence.append(site)
+                targets, citation = select(selected, evidence)
+                if targets:
+                    return targets, citation
+            return [], ()
+        return select(key, proof)
 
     def lookup(self, source, role, name, *, library=''):
         options = self.index[role, name]
         if source.scope == 'base':
-            local = [s for s in options if s.scope == 'base']
-            return (local or options), len(local or options) > 1
-        local = [s for s in options if s.scope == source.scope]
-        if ('!' in source.path and role == 'proc'
-                and re.search(r"\bJCLLIB\s+ORDER\s*=\s*\(?[\s']*[A-Z0-9.]+\.PROC(?:LIB)?\b",
-                              logical(self.lines.get(source.path, [])))):
-            proc_folder = source.path.split('!', 1)[1].split('/', 1)[0] + '/proc/'
-            labs = [option for option in local if option.path.split('!', 1)[1].startswith(proc_folder)]
-            if labs:
-                return labs, False
-        # Only a step that searches the default JOBLIB is known to use the folder
-        # the archive's build fills. A STEPLIB or CICS search stays unproved.
-        held = 'built-program' if role == 'program' and library == 'default' else role
-        folders = tuple(folder + '/' for folder in self.archive_libraries[source.scope].get(held, ()))
-        scoped = [option for option in local
-                  if folders and option.path.split('!', 1)[1].startswith(folders)]
-        if scoped and (library or role in ('copybook', 'proc') or source.role == 'CICS definition'):
-            return scoped, len(scoped) > 1
-        return options, len({s.scope for s in options}) > 1
+            local = [target for target in options if target.scope == 'base']
+            return (local or options), len(local or options) > 1 or bool(options and not local)
+        proved, _ = self.library_selection(source, role, name, library)
+        if proved:
+            return proved, len(proved) != 1
+        return options, bool(options and (len(options) != 1 or options[0].scope != 'base'))
+
+    def batch_library(self, load):
+        if not load:
+            return 'batch-default'
+        operands_ = [params(card.args) for card in load]
+        return 'batch:' + ','.join(values.get('DSN', values.get('DSNAME', '')).strip("'\"")
+                                  for values in operands_)
 
     def record(self, origin, target, kind, state, crossing, site, binding='static', resolution='literal', gap='',
                *, end=None, related=()):
@@ -910,20 +2785,27 @@ class Model:
             edge.gaps.add(gap)
 
     def peer_transfer(self, source, role, name, site, *, present, known):
-        if source.side == 'OUTSIDE':
-            refs, sites = self.peer_refs[source.path], self.peer_sites[source.path]
-            key = role, name or site.site
-            refs[key] = (refs.get(key, (False, False))[0] or present, False)
-            occurrence = (site.site, site.included_from)
-            sites[occurrence] = sites.get(occurrence, True) and known
+        if source.side != 'OUTSIDE':
+            return
+        refs, sites = self.peer_refs[source.path], self.peer_sites[source.path]
+        occurrence = '@'.join(filter(None, (site.site, site.included_from)))
+        key = (role, name) if name else ('unknown-target-site', occurrence)
+        refs[key] = refs.get(key, (False, False))[0] or present, False
+        sites[occurrence] = sites.get(occurrence, True) and known
 
     def link(self, source, origin, kind, name, site, resolution='literal', binding='static',
-             *, end=None, related=(), library=''):
+             *, end=None, related=(), library='', selection=None, declared=False, context=''):
         role = 'proc' if kind == 'exec-proc' else 'job' if kind == 'submit-jcl' else 'program'
         inside = source.side == 'INSIDE'
-        options, competing = self.lookup(source, role, name, library=library) if name else ([], False)
-        if name in PLATFORM and role == 'program' and not (
-                library and options and all(option.scope == source.scope for option in options)):
+        if selection is not None:
+            options, competing = selection
+        else:
+            options, competing = self.lookup(source, role, name, library=library) if name else ([], False)
+        if declared:
+            options = [target for target in options if target.role == 'binary module'
+                       or self.program_ids.get(target.path) == name]
+        proved, library_sites = self.library_selection(source, role, name, library)
+        if name in PLATFORM and role == 'program' and not any(option in proved for option in options):
             self.record(origin, f'PLATFORM:{name}', kind, 'platform', False, site, binding, resolution,
                         end=end, related=related)
             return
@@ -944,44 +2826,38 @@ class Model:
             actual = 'candidate' if competing else resolution
             crossing = inside != (target.side == 'INSIDE')
             gap = ''
-            if competing or resolution == 'candidate' and crossing:
+            if actual == 'candidate' and crossing:
                 gap = pregap('crossing', source=target, name=name)
             if actual == 'candidate' and not gap:
-                gap = pregap(kind, caller=origin, site=site)
-            if target.text is None:
-                gap = pregap('unreadable', source=target, name=name)
-            library_sites = []
-            if source.scope == target.scope and source.side == 'OUTSIDE' and not competing:
-                library_sites.extend(self.archive_library_sites[source.scope, role])
-                if library == 'default':
-                    for default in ('built-program', 'joblib', 'linklib'):
-                        library_sites.extend(self.archive_library_sites[source.scope, default])
-            self.record(origin, identity, kind, 'present' if target.text is not None else 'missing',
-                        crossing, site, binding, actual, gap, end=end, related=(*related, *library_sites))
+                gap = pregap(kind, source=target, name=name)
+            proof = library_sites if target in proved and not competing else ()
+            self.record(origin, identity, kind, 'present', crossing, site, binding, actual, gap,
+                        end=end, related=(*related, *proof))
+            if target.text is None and target.role != 'binary module':
+                self.edges[origin, identity, kind].gaps.add(pregap('unreadable', source=target, name=target.name))
+            if context and binding == 'static' and actual == 'literal':
+                self.exec_context[origin, identity, kind].add(context)
 
     def copies(self, unit, *, scoped=False):
         source = unit.source
 
         def expand(lines, stack, procedural=False):
-            text = logical(lines)
-            header = PROCEDURE.search(text)
-            procedure_start = header.end() if header else len(text) + 1
+            text = '\n'.join(line.text for line in lines)
+            header = PROCEDURE.search(strip_quoted(text))
+            procedure_start = (text.count('\n', 0, header.end()),
+                               header.end() - text.rfind('\n', 0, header.end()) - 1) if header else (len(lines), 0)
             result = []
-            cursor = 0
-            unquoted = strip_quoted(text)
-            for match in COPY.finditer(text):
-                if not unquoted.startswith('COPY', match.start()):
-                    continue
-                i = text.count('\n', 0, match.start())
-                j = text.count('\n', 0, match.end())
-                name = match[1].strip("'\"")
+            cursor, offset = 0, 0
+
+            def host_slice(row, start, end=None):
+                line = lines[row]
+                fragment = line.text[start:end]
+                if fragment.strip():
+                    result.append(replace(line, text=' ' * min(start, 4) + fragment))
+
+            for (_, i, start, _), (_, j, _, end), name, rules in copy_directives(lines):
+                in_procedure = procedural or (i, start) >= procedure_start
                 if scoped:
-                    before = text[text.rfind('\n', 0, match.start()) + 1:match.start()]
-                    after = text[match.end():].split('\n', 1)[0]
-                    if before.strip() or after.strip() or match[2] and not (procedural or match.start() >= procedure_start):
-                        # Inline text or data replacements need a full COBOL preprocessor.
-                        unit.gaps.add(pregap('copybook', source=source, name=name))
-                        continue
                     options = [s for s in self.index['copybook', name] if s.scope == source.scope]
                     competing = len(options) > 1
                 else:
@@ -990,34 +2866,34 @@ class Model:
                         self.peer_refs[source.path]['copybook', name] = any(s.text is not None for s in options), False
                 target = options[0] if len(options) == 1 else None
                 unit.copies[name] = 'platform' if name in PLATFORM else 'resolved' if target and target.text is not None else 'missing'
-                result.extend(lines[cursor:i])
+                if cursor < i:
+                    if offset:
+                        host_slice(cursor, offset)
+                        cursor += 1
+                    result.extend(lines[cursor:i])
+                    offset = 0
+                host_slice(i, offset, start)
                 if target and target.text is not None and target.path not in stack and not competing:
                     unit.support.add(target.path)
-                    copied = expand(self.lines[target.path], stack | {target.path}, procedural or match.start() >= procedure_start)
-                    if scoped and any(line.debug for line in lines[i:j+1]):
-                        copied = [replace(line, debug=True) for line in copied]
-                    if procedural or match.start() >= procedure_start:
+                    copied = expand(self.lines[target.path], stack | {target.path}, in_procedure)
+                    if in_procedure or scoped:
                         call_site = lines[i].through(lines[j])
-                        replacements = [(a.removeprefix('==').removesuffix('=='), b.removeprefix('==').removesuffix('=='))
-                                        for a, b in REPLACE.findall(match[2] or '')]
-                        for line in copied:
-                            content = line.text
-                            for before, after in replacements:
-                                if before:
-                                    pattern = re.escape(before).replace(r'\ ', r'\s+')
-                                    # Punctuation edges can abut identifier characters.
-                                    if re.fullmatch(r'[\w-]', before[0]):
-                                        pattern = r'(?<![\w-])' + pattern
-                                    if re.fullmatch(r'[\w-]', before[-1]):
-                                        pattern += r'(?![\w-])'
-                                    content = re.sub(pattern, lambda _: after, content, flags=re.I)
-                            result.append(replace(line, text=content,
+                        debug = scoped and any(line.debug for line in lines[i:j + 1])
+                        for line in replace_copy_words(copied, rules):
+                            result.append(replace(line, debug=line.debug or debug,
                                                   included_from='@'.join(filter(None, (call_site, line.included_from)))))
-                    elif scoped:
-                        result.extend(copied)
                 elif name not in PLATFORM:
-                    unit.gaps.add(pregap('copybook', source=target, name=name))
-                cursor = j + 1
+                    if options:
+                        for candidate in options:
+                            kind = 'unreadable' if candidate.text is None else 'copybook'
+                            unit.gaps.add(pregap(kind, source=candidate,
+                                                name=candidate.name if kind == 'unreadable' else name))
+                    else:
+                        unit.gaps.add(pregap('copybook', side=f'OUTSIDE:{lines[i].path}', name=name))
+                cursor, offset = j, end
+            if offset:
+                host_slice(cursor, offset)
+                cursor += 1
             result.extend(lines[cursor:])
             return result
 
@@ -1026,6 +2902,14 @@ class Model:
     def edge_rows(self):
         for edge in sorted(self.edges.values(), key=lambda e: (e.origin, e.target, e.kind)):
             sites = sorted(edge.sites)
+            details = set(edge.details)
+            # One lexical PROC edge can represent several effective EXECs. Preserve
+            # their top-level invocation roots without changing the edge or site grain.
+            origin = self.by_id.get(edge.origin)
+            if (origin and origin.kind == 'proc' and edge.target in self.by_id and edge.literal
+                    and edge.kind in ('exec-pgm', 'exec-proc')):
+                roots = self.exec_context.get((edge.origin, edge.target, edge.kind), set()) & self.by_id.keys()
+                details.add(JCL_INVOCATION_ROOTS + (' '.join(sorted(roots)) or 'none'))
             peer = next((end.removeprefix('OUTSIDE:') for end in (edge.origin, edge.target)
                          if end.startswith('OUTSIDE:')), '')
             if not peer and edge.crossing:
@@ -1034,326 +2918,1118 @@ class Model:
             yield dict(from_unit=edge.origin, to_unit=edge.target, kind=edge.kind, target_state=edge.state,
                        crosses_boundary=yes(edge.crossing), peer_readiness=self.peer_readiness(peer) if peer else ('unknown' if edge.crossing and edge.state != 'present' else ''),
                        sites=joined(s[2] for s in sites), binding=joined(s[3] for s in sites), resolution=joined(s[4] for s in sites),
-                       method='script', label='INFERRED', label_reason='Static source binding; execution is not observed' if edge.established else 'Scope or dynamic value cannot be closed',
+                       method='script', label='INFERRED', label_reason='; '.join((
+                           'Static source binding; execution is not observed' if edge.established else
+                           'Scope or dynamic value cannot be closed', *sorted(details))),
                        evidence=joined(sorted(edge.evidence)), gap_id=joined(sorted(edge.gaps)))
 
     def peer_readiness(self, path):
         source = self.sources.get(path)
         if not source or source.text is None:
             return 'unknown'
-        refs = self.peer_refs[path]
-        static = list(self.peer_sites[path].values()) + [known for (role, _), (_, known) in refs.items()
-                                                        if role in ('dataset', 'sql')]
-        if not refs and not static:
+        refs = self.peer_refs.get(path, {})
+        presence, static = {}, {}
+        for (role, name), (present, known) in refs.items():
+            if role == 'dataset':
+                # An allocation may be local or uncertain even when a definition exists elsewhere.
+                present = known and (present or any(name in names_ for names_ in self.datasets.values()))
+                static[role, name] = known
+            elif role == 'transaction':
+                present = present or any(tran == name and entries for (_, tran), entries in self.trans.items())
+            elif role != 'unknown-target-site':
+                present = present or any(option.text is not None for option in self.index.get((role, name), ()))
+            presence[role, name] = bool(present)
+
+        # A step/proc/entry target belongs to presence, not to the call/transfer-site static grain.
+        sites = self.peer_sites.get(path, {})
+        for edge in self.edges.values():
+            if (edge.origin != source.key or edge.kind not in ('call', 'xctl', 'return-transid')
+                    or edge.state == 'platform'):
+                continue
+            for _, _, site, _, resolution in edge.sites:
+                key = 'transfer', site
+                static[key] = static.get(key, True) and sites.get(site, True) and resolution != 'candidate'
+        for site, (objects, known) in self.database.sql.get(path, {}).items():
+            static['sql', site] = known
+            for key in objects:
+                presence[key] = self.database.present(key)
+
+        if not presence and not static:
             return 'N/A'
-        presence = f'{sum(p for p, _ in refs.values())}/{len(refs)}' if refs else 'N/A'
-        certainty = f'{sum(static)}/{len(static)}' if static else 'N/A'
-        return f'present={presence}|static={certainty}'
+        present = f'{sum(presence.values())}/{len(presence)}' if presence else 'N/A'
+        certainty = f'{sum(static.values())}/{len(static)}' if static else 'N/A'
+        return f'present={present}|static={certainty}'
 
-    def source_edges(self):
-        programs = {}
-        for unit in self.units:
-            if unit.kind == 'program' and unit.end is not None:
-                self.copies(unit)
-                programs[unit.source.path] = unit
-        for source in self.universe.sources:
-            if source.role == 'program' and source.path not in programs and source.text is not None:
-                program = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
-                self.copies(program)
-                programs[source.path] = program
+    def live_transaction(self, source, enabled):
+        if source.side == 'INSIDE':
+            return source.path == 'app/csd/CARDDEMO.CSD' and enabled
+        if source.path.endswith('!migrated_app/catlg/tpe/pct.lst'):
+            return True
+        member = source.path.rsplit('!', 1)[-1]
+        return enabled and any(member == location or member.startswith(location + '/')
+                               for location in self.archive_libraries[source.scope]['cics-definition'])
 
-        assignments = {}
-        for path, program in programs.items():
-            text = logical(program.expanded)
-            unquoted = strip_quoted(text)
-            menu = defaultdict(set)
-            menu_evidence = defaultdict(set)
-            for copied in sorted(program.support):
-                for line in self.lines[copied]:
-                    group = re.fullmatch(rf'\s*\d{{2}}\s+({NAME})\s+PIC\s+X\(0?8\)\s*\.', line.text.upper())
-                    if not group or 'PGMNAME' not in group[1]:
-                        continue
-                    for candidate in self.lines[copied]:
-                        value = re.search(r"\bPIC\s+X\(0?8\)\s+VALUE\s+'([A-Z][A-Z0-9]{6,7})'", candidate.text.upper())
-                        if value:
-                            menu[group[1]].add(value[1])
-                            menu_evidence[group[1], value[1]].add(candidate.site)
-            vals = defaultdict(set)
-            for key, value in VALUE.findall(text):
-                if (name := literal_name(value)):
-                    vals[key].add(name)
-            declared = defaultdict(set, {key: set(values) for key, values in vals.items()})
-            moves = [match for match in MOVE.finditer(text) if unquoted.startswith('MOVE', match.start())]
-            passed_fields = {'CDEMO-FROM-PROGRAM'}
-            for _ in range(len(moves) + 1):
-                size = len(passed_fields)
-                for match in moves:
-                    if match[1] in passed_fields:
-                        passed_fields.add(match[2])
-                if size == len(passed_fields):
+    def canonical_transactions(self):
+        path = 'app/csd/CARDDEMO.CSD'
+        source = self.sources.get(path)
+        if source is None or source.side != 'INSIDE':
+            return
+        for key, definitions_ in self.trans.items():
+            self.trans[key] = [entry for entry in definitions_ if entry[0] != source]
+
+        def field(body, key):
+            matches = list(re.finditer(rf'(?<![\w-]){key}\s*\(', strip_quoted(body)))
+            if len(matches) == 1:
+                argument = re.match(rf'\s*({NAME}|{LITERAL})\s*\)', body[matches[0].end():])
+                if argument:
+                    return argument[1].strip("'\"")
+            return ''
+
+        lines = self.lines.get(path, [])
+        resources = list(definitions(lines))
+        line_index = {line.number: i for i, line in enumerate(lines)}
+        next_command = re.compile(r'\b(?:DEFINE|ALTER|DELETE|ADD|REMOVE)\s+[A-Z0-9-]+\s*\(')
+        for i, (kind, name, body, site, _) in enumerate(resources):
+            if kind == 'TRANSACTION':
+                # The general definition iterator returns only the relevant
+                # resource types; an intervening other resource is still a boundary.
+                if following := next_command.search(strip_quoted(body)):
+                    body = body[:following.start()]
+                program = field(body, 'PROGRAM')
+                enabled = field(body, 'STATUS') == 'ENABLED'
+                first = line_index[site.number]
+                last = line_index[resources[i+1][3].number] - 1 if i + 1 < len(resources) else len(lines) - 1
+                end = lines[next((j - 1 for j in range(first + 1, last + 1)
+                                  if next_command.match(strip_quoted(lines[j].text.upper()).lstrip())), max(first, last))]
+                self.trans['base', name].append((source, program if has_name(program) else '', site, end, enabled, True))
+
+    def return_edges(self, source, origin, site, end, candidates, *, literal, open_target, related=()):
+        inside = source.side == 'INSIDE'
+        binding = 'static' if literal else 'dynamic'
+        certain = 'literal' if literal else 'resolved'
+        for name in sorted(candidates):
+            entries = self.trans.get((source.scope, name), ())
+            if not entries:
+                entries = [entry for (scope, tran), definitions_ in self.trans.items()
+                           if scope != source.scope and tran == name for entry in definitions_]
+            self.peer_transfer(source, 'transaction', name, site, present=bool(entries),
+                               known=not open_target and (not entries or len(entries) == 1 and
+                                   entries[0][0].scope == source.scope and self.live_transaction(entries[0][0], entries[0][4])))
+            for target, _, definition, _, enabled, _ in entries:
+                established = not open_target and target.scope == source.scope and self.live_transaction(target, enabled)
+                gap = '' if established else pregap('transaction-set', source=target, name=name)
+                self.record(origin, f'TRAN:{target.path}:{name}', 'return-transid', 'present',
+                            inside != (target.side == 'INSIDE'), site, binding,
+                            certain if established else 'candidate', gap, end=end,
+                            related=(*related, definition.site))
+            if not entries:
+                gap = pregap('transaction', name=name, side=f'OUTSIDE:{source.scope}')
+                self.record(origin, gap, 'return-transid', 'missing', inside, site, binding,
+                            'candidate' if open_target else certain, gap, end=end, related=related)
+        if open_target:
+            self.peer_transfer(source, 'transaction', '', site, present=False, known=False)
+            gap = pregap('return-transid', caller=origin, site=site)
+            self.record(origin, gap, 'return-transid', 'unknown', inside, site, binding, 'candidate', gap,
+                        end=end, related=related)
+
+    @staticmethod
+    def transfer_layout(lines):
+        """Find elementary display widths, literal initial bytes and communication-area offsets."""
+        defaults, tables, aliases, counts = {}, {}, defaultdict(set), Counter()
+        display, groups = {}, {}
+        initial_storage = set()
+        section = ''
+        for line in lines:
+            if header := re.match(r'\s*([A-Z-]+)\s+SECTION\s*\.', line.text, re.I):
+                section = header[1].upper()
+            if section in ('WORKING-STORAGE', 'LOCAL-STORAGE'):
+                initial_storage.add(id(line))
+        picture = re.compile(r'(?<![\w-])PIC(?:TURE)?\s+(?:IS\s+)?((?:[X9](?:\(\s*\d{1,5}\s*\))?)+)(?=\s|$)')
+        symbols = re.compile(r'([X9])(?:\(\s*(\d{1,5})\s*\))?')
+        non_display = re.compile(r'(?<![\w-])(?:COMP(?:UTATIONAL)?(?:-[A-Z0-9]+)?|BINARY(?:-[A-Z0-9]+)?|'
+                                 r'PACKED-DECIMAL|DISPLAY-1|NATIONAL|UTF-8|INDEX|SIGN)(?![\w-])')
+        from_program = 'CDEMO-FROM-PROGRAM'
+        unknown = frozenset(), frozenset(), True
+
+        def clauses(item):
+            return strip_quoted(item.clause.upper()).partition('.')[0]
+
+        def storage(item):
+            layout = clauses(item)
+            match = picture.search(layout)
+            if not match or non_display.search(layout):
+                return 0, False, False
+            parts = symbols.findall(match[1])
+            lengths = [int(repeat or 1) for _, repeat in parts]
+            width = sum(lengths)
+            if not all(lengths) or width > 32767:  # Keep literal byte facts bounded to a CICS communication area.
+                return 0, False, False
+            kind = {symbol for symbol, _ in parts}
+            if len(kind) != 1:
+                return 0, False, False
+            return width, kind == {'X'}, bool(re.search(r'(?<![\w-])JUST(?:IFIED)?(?![\w-])', layout))
+
+        def declaration(item, end=None):
+            end = end or item.last
+            if end.path == item.start.path and end.number >= item.start.number:
+                return frozenset((item.start.through(end), *item.start.copy_sites))
+            return frozenset((item.start.site, end.site, *item.start.copy_sites, *end.copy_sites))
+
+        def initial(item, width):
+            if id(item.start) not in initial_storage:
+                return None
+            keyword = re.search(r'(?<![\w-])VALUE(?![\w-])', clauses(item))
+            if keyword is None:
+                return None
+            match = re.match(rf'\s+(?:IS\s+)?({LITERAL})', item.clause[keyword.end():], re.I)
+            if not match:
+                return None
+            token = match[1]
+            text = token[1:-1].replace(token[0] * 2, token[0]).upper()
+            evidence = declaration(item, item.value_site or item.start)
+            if not width or not text.isascii():
+                return frozenset(), evidence, True
+            # VALUE initializes storage; JUSTIFIED applies to subsequent MOVE, not initialization.
+            return frozenset((text[:width].ljust(width),)), evidence, False
+
+        def slots(items, *, one_occurrence=False):
+            position, fields = 0, []
+            for item in items:
+                layout = clauses(item)
+                if (non_display.search(layout) or re.search(r'(?<![\w-])REDEFINES(?![\w-])', layout)
+                        or not one_occurrence and re.search(r'(?<![\w-])OCCURS(?![\w-])', layout)):
+                    return 0, []
+                if item.children:
+                    width, children = slots(item.children)
+                    if not width:
+                        return 0, []
+                    fields.extend((position + offset, size, child) for offset, size, child in children)
+                else:
+                    width = storage(item)[0]
+                    if not width:
+                        return 0, []
+                    fields.append((position, width, item))
+                position += width
+            return position, fields
+
+        def offset_of(items):
+            position = 0
+            for item in items:
+                if re.search(r'(?<![\w-])(?:OCCURS|REDEFINES)(?![\w-])', clauses(item)):
+                    return None
+                if item.name == from_program:
+                    return position
+                if from_program in aliases.get(item.name, ()):
+                    offset = offset_of(item.children)
+                    return None if offset is None else position + offset
+                width = slots([item])[0]
+                if not width:
+                    return None
+                position += width
+            return None
+
+        def walk(items, parents=(), occurs=False, unsupported_usage=False):
+            preceding = {}
+            for item in items:
+                counts[item.name] += 1
+                layout = clauses(item)
+                variable_layout = unsupported_usage or bool(non_display.search(layout))
+                own_occurs = re.search(r'\bOCCURS\s+(\d{1,5})\b', layout)
+                for parent in (*parents, item.name):
+                    aliases[parent].add(item.name)
+                width, alpha, right = storage(item)
+                width = width if alpha and not variable_layout and not item.children else 0
+                if width and not occurs and not own_occurs:
+                    display[item.name] = width, right, declaration(item)
+                if item.children and not variable_layout and not occurs and not own_occurs:
+                    groups[item.name] = item
+                if not occurs and not own_occurs and (fact := initial(item, width)) is not None:
+                    defaults[item.name] = fact
+                if own_occurs and not occurs and int(own_occurs[1]) and not variable_layout:
+                    for _, width, field_ in slots([item], one_occurrence=True)[1]:
+                        if width == 8 and storage(field_)[1] and (fact := initial(field_, width)) is not None:
+                            tables[field_.name] = int(own_occurs[1]), (fact,), True
+                redefine = re.search(rf'\bREDEFINES\s+({NAME})\b', layout)
+                backing = preceding.get(redefine[1]) if redefine else None
+                if backing and not variable_layout:
+                    _, backing_slots = slots([backing])
+                    literals = {(offset, width): child for offset, width, child in backing_slots}
+                    for table in item.children:
+                        repeat = re.search(r'\bOCCURS\s+(\d{1,5})\b', clauses(table))
+                        if not repeat or item.children != [table]:
+                            continue
+                        stride, fields = slots([table], one_occurrence=True)
+                        for offset, width, child in fields:
+                            if width != 8 or not stride or not storage(child)[1]:
+                                continue
+                            facts = []
+                            for i in range(min(int(repeat[1]), len(backing_slots))):
+                                record = literals.get((i * stride + offset, width))
+                                fact = initial(record, width) if record and storage(record)[1] else None
+                                facts.append(fact)
+                            if any(fact is not None for fact in facts):
+                                tables[child.name] = int(repeat[1]), tuple(fact or unknown for fact in facts), False
+                                for affected in aliases.values():
+                                    if backing.name in affected:
+                                        affected.add(child.name)
+                walk(item.children, (*parents, item.name), occurs or bool(own_occurs), variable_layout)
+                preceding[item.name] = item
+
+        walk(deck_items(lines))
+        areas = {}
+        if counts[from_program] == 1 and from_program in display:
+            areas = {name: offset for name, item in groups.items() if counts[name] == 1
+                     and from_program in aliases[name] and (offset := offset_of(item.children)) is not None}
+        return ({name: fact for name, fact in defaults.items() if counts[name] == 1},
+                {name: facts for name, facts in tables.items() if counts[name] == 1}, aliases,
+                {name: layout for name, layout in display.items() if counts[name] == 1}, areas)
+
+    def transfer_flow(self, lines, *, flow=None, write_events=None, deck_fields=()):
+        flow = flow if flow is not None else CobolFlow(lines)
+        defaults, tables, aliases, display, areas = self.transfer_layout(lines)
+        _, _, footprints = cics_storage(logical(lines).split('PROCEDURE DIVISION', 1)[0])
+        for name, fields in footprints.items():
+            aliases[name].update(fields)
+        events, writes = dict(write_events or {}), {}
+        watch = {'CDEMO-FROM-PROGRAM', 'DFHCOMMAREA'}
+        watch.update(args[0] for _, args, *_ in events.values() if args and has_name(args[0]))
+        output = {'INTO', 'SET', 'RESP', 'RESP2', 'RIDFLD', 'LENGTH', 'COMMAREA', 'CHANNEL'}
+
+        def operands_at(start):
+            stop, depth = start, 0
+            while stop < len(flow.tokens):
+                token = flow.tokens[stop]
+                if depth == 0 and (token.boundary or token.value in STATEMENT_BOUNDARY or flow.phrase(stop)[0]):
                     break
-            for _ in range(len(moves) + 1):
-                before = sum(map(len, vals.values()))
-                for match in moves:
-                    src, dest = match.groups()
-                    if (name := literal_name(src)):
-                        vals[dest].add(name)
-                    elif src not in passed_fields:
-                        vals[dest].update(vals[src])
-                if sum(map(len, vals.values())) == before:
-                    break
-            commands = []
-            for match in COMMAND.finditer(text):
-                if not unquoted.startswith('EXEC', match.start()):
+                depth += (token.value == '(') - (token.value == ')')
+                stop += 1
+            return flow.words[start:stop], stop
+
+        exec_end = -1
+        for pc, token in enumerate(flow.tokens):
+            word = token.value
+            if pc <= exec_end or token.boundary or word not in CONTROL:
+                continue
+            if word == 'EXEC' and pc in flow.skip:
+                exec_end = end = flow.skip[pc] - 1
+                if flow.words[pc+1:pc+2] != ['CICS'] or end <= pc+2:
                     continue
-                tokens = match[1].split(None, 1)
-                if tokens:
-                    commands.append((tokens[0], tokens[1] if len(tokens) > 1 else '', match))
-            # A MOVE on the straight path to an XCTL is the only value there. Control then leaves the
-            # program, so that value reaches no other transfer.
-            local, departed = {}, set()
-            opaque = {move[2] for move in moves if not literal_name(move[1]) and not vals[move[1]]}
-            for verb, body, match in commands:
-                token = operand(body, 'PROGRAM') if verb == 'XCTL' else ''
-                previous = [move for move in moves if move.start() < match.start() and move[2] == token]
-                if (previous and not re.search(r'\b(?:RESP|NOHANDLE)\b', body)
-                        and not DIVERSION.search(unquoted[previous[-1].end():match.start()])):
-                    source_field = previous[-1][1]
-                    values = {literal_name(source_field)} if literal_name(source_field) else (
-                        set() if source_field in passed_fields | opaque else vals[source_field])
-                    if values:
-                        local[match.start()] = values
-                        departed.add(previous[-1].start())
-            remaining = [move for move in moves if move.start() not in departed]
+                verb, args = flow.words[pc+2], flow.words[pc+3:end]
+                if verb == 'WRITEQ' and args[:1] == ['TD']:
+                    verb, args = 'WRITEQ TD', args[1:]
+                options = cics_options(args) or {}
+                if verb in ('XCTL', 'RETURN', 'WRITEQ TD'):
+                    key = {'XCTL': 'PROGRAM', 'RETURN': 'TRANSID', 'WRITEQ TD': 'QUEUE'}[verb]
+                    if key in options or verb == 'XCTL':
+                        target = options[key][0] if len(options.get(key, ())) == 1 else ()
+                        area = single_cics_option(options, 'COMMAREA' if verb != 'WRITEQ TD' else 'FROM')
+                        events[pc] = (verb, target, area, token.line, flow.tokens[end].line, options)
+                        watch.update(name for name in (*target[:1], area) if has_name(name))
+                mutations = output if verb in ('LINK', 'RECEIVE', 'READ', 'READQ', 'GET', 'ASSIGN', 'ADDRESS') else {'RESP', 'RESP2'}
+                writes[pc] = ((), tuple(arg[0] for key in mutations for arg in options.get(key, ()) if arg))
+                continue
+            args, end = operands_at(pc+1)
+            if word == 'CALL' and args:
+                events[pc] = ('CALL', tuple(args[:1]), '', token.line, flow.tokens[max(pc, end-1)].line, {})
+                if has_name(args[0]):
+                    watch.add(args[0])
+                writes[pc] = ((), tuple(args[args.index('USING')+1:]) if 'USING' in args else ())
+            elif word == 'MOVE' and 'TO' in args:
+                to = args.index('TO')
+                writes[pc] = (tuple(args[:to]), tuple(args[to+1:]))
+            elif word == 'WRITE' and pc in (write_events or ()) and 'FROM' in args:
+                # WRITE FROM also moves the operand into the FD record before the write.
+                writes[pc] = events[pc][1], tuple(args[:1])
+            elif word in ('ACCEPT', 'ADD', 'COMPUTE', 'DIVIDE', 'INITIALIZE', 'INSPECT', 'MULTIPLY',
+                          'READ', 'RETURN', 'REWRITE', 'SET', 'STRING', 'SUBTRACT', 'UNSTRING'):
+                writes[pc] = ((), tuple(args))
+        if not events:
+            return flow, defaults, tables, display, areas, set(), events, {}
 
-            def reaching(token, match, local=local, remaining=remaining, vals=vals, declared=declared,
-                         passed_fields=passed_fields):
-                if match.start() in local:
-                    return local[match.start()]
-                result = set(declared[token])
-                for move in remaining:
-                    if move[2] == token:
-                        name = literal_name(move[1])
-                        result |= {name} if name else set() if move[1] in passed_fields else vals[move[1]]
+        deck_parents = defaultdict(set)
+        for group in deck_fields:
+            for name in aliases.get(group, ()):
+                deck_parents[name].add(group)
+
+        def affected(names):
+            touched = set().union(*({name} | aliases.get(name, set()) for name in names))
+            return touched.union(*(deck_parents.get(name, ()) for name in touched)) if deck_parents else touched
+
+        bounded = defaultdict(list)
+        for pc, (_, args, *_) in events.items():
+            if len(args) == 4 and args[0] in tables and args[1] == '(' and has_name(args[2]) and not args[2].isdecimal():
+                limit, values, repeat = tables[args[0]]
+                if not repeat and (len(values) < limit or any(value[2] for value in values)):
+                    bounded[args[0], args[2]].append(self.subscript_bound(flow, lines, pc, args[2], writes, affected))
+        for (table, subscript), bounds in bounded.items():
+            values = tables[table][1]
+            if all(bounds) and (count := max(bound[0] for bound in bounds)) <= len(values):
+                proof = frozenset().union(*(bound[1] for bound in bounds))
+                tables[table, subscript] = count, tuple(
+                    (names, evidence | proof, open_value) for names, evidence, open_value in values[:count]), False
+
+        while True:
+            more = {args[0] for args, dest in writes.values() if args and has_name(args[0]) and affected(dest) & watch}
+            if more <= watch:
+                break
+            watch.update(more)
+        mutations = {}
+        for pc, (args, dest) in writes.items():
+            touched = affected(dest) & watch
+            if touched:
+                mutations[pc] = args, dest, touched
+        return flow, defaults, tables, display, areas, watch, events, mutations
+
+    @staticmethod
+    def stored_operand(graph, token):
+        """The operand of a statement no path reaches: its literal VALUE, if nothing ever overwrites it."""
+        _, defaults, *_, writes = graph
+        if len(token) == 1 and not any(token[0] in touched for *_, touched in writes.values()):
+            values, evidence, open_value = defaults.get(token[0], (frozenset(), frozenset(), True))
+            names = frozenset(value.rstrip(' ') for value in values if has_name(value.rstrip(' ')))
+            return names, evidence, open_value or not names
+        return frozenset(), frozenset(), True
+
+    @staticmethod
+    def subscript_bound(flow, lines, pc, subscript, writes, affected):
+        """The filled-entry count a menu tests its option against before the transfer, with its citations.
+
+        OCCURS can reserve more slots than the literals fill. A test of the subscript against a count that
+        keeps its numeric VALUE limits the transfer to the filled entries, one resolved row for each.
+        """
+        declared = defaultdict(list)
+        pending = deck_items(lines)
+        while pending:
+            item = pending.pop()
+            pending.extend(item.children)
+            declared[item.name].append(item)
+        for at in range(pc - 1, -1, -1):
+            if at in writes and subscript in affected(writes[at][1]):
+                return None
+            if flow.words[at] != subscript:
+                continue
+            words = flow.words[at + 1:at + 5]
+            words = words[words[:1] == ['IS']:]
+            if words[:1] == ['>']:
+                count = words[1:2]
+            elif words[:1] == ['GREATER']:
+                count = words[1 + (words[1:2] == ['THAN']):][:1]
+            else:
+                continue
+            if not count or len(declared[count[0]]) != 1:
+                continue
+            item, = declared[count[0]]
+            value = re.search(r'\bVALUE\s+(?:IS\s+)?(\d{1,5})(?=[.\s]|$)', strip_quoted(item.clause), re.I)
+            if (value and int(value[1]) and not re.search(r'\b(?:OCCURS|REDEFINES)\b', item.clause, re.I)
+                    and not any(count[0] in affected(targets) for _, targets in writes.values())):
+                line = flow.tokens[at].line
+                return int(value[1]), frozenset((line.site, *line.copy_sites, item.start.site, *item.start.copy_sites))
+        return None
+
+    @staticmethod
+    def reaching_transfers(analysis, incoming, deck_defaults, *, deck_minimum=None):
+        flow, defaults, tables, display, areas, watch, events, writes = analysis
+        unknown = frozenset(), frozenset(), True
+        field_ = 'CDEMO-FROM-PROGRAM'
+
+        def combine(a, b):
+            return a[0] | b[0], a[1] | b[1], a[2] or b[2]
+
+        def location(line):
+            return frozenset((line.site, *line.copy_sites))
+
+        def convert(fact, transform, evidence=()):
+            values = {transform(value) for value in fact[0]}
+            open_value = fact[2] or not values or None in values
+            return frozenset(values - {None}), fact[1].union(evidence), open_value
+
+        def target_name(value):
+            name = value.rstrip(' ') if isinstance(value, str) else ''
+            return name if has_name(name) and not name.isdecimal() else None
+
+        def deck_identity(value):
+            return value[0] if isinstance(value, tuple) else None
+
+        def receive(fact, name):
+            width, right, evidence = display.get(name, (0, False, ()))
+
+            def store(value):
+                if isinstance(value, tuple):  # An opaque generated-deck identity, not program-name bytes.
+                    if deck_minimum and value[0] in deck_minimum and (right or width < deck_minimum[value[0]]):
+                        return None
+                    return value
+                if width and value.isascii():
+                    return value[-width:].rjust(width) if right else value[:width].ljust(width)
+                return None
+
+            return convert(fact, store, evidence)
+
+        def area_slice(fact, offset, name):
+            width, _, evidence = display.get(name, (0, False, ()))
+
+            def extract(value):
+                start, text = value
+                first = offset - start
+                if width and first >= 0 and first + width <= len(text):
+                    return text[first:first + width]
+                return None
+
+            return convert(fact, extract, evidence)
+
+        def area_bytes(fact, offset):
+            return convert(fact, lambda value: (offset, value) if isinstance(value, str) else None)
+
+        def limit_area(fact, length):
+            def clip(value):
+                offset, text = value
+                return (offset, text[:length - offset]) if offset < length else None
+            return convert(fact, clip)
+
+        def read(state, args):
+            if not args:
+                return unknown
+            token = args[0]
+            if len(args) == 1:
+                if re.fullmatch(LITERAL, token):
+                    text = token[1:-1].replace(token[0] * 2, token[0])
+                    return frozenset((text,)), frozenset(), False
+                if token == 'DFHCOMMAREA':
+                    return area_slice(state[token], 0, token)
+                return state.get(token, unknown)
+            if (token in tables and args[1:2] == ('(',) and args[-1:] == (')',)
+                    and not {'(', ')', ':'}.intersection(args[2:-1])):
+                if state.get(token) != seed.get(token):
+                    return unknown
+                limit, values, repeat = tables[token]
+                if len(args) == 4 and args[2].isdecimal():
+                    index = int(args[2][:8]) - 1 if len(args[2]) <= 8 else -1
+                    if 0 <= index < limit and (repeat or index < len(values)):
+                        return values[0 if repeat else index]
+                    return unknown
+                if len(args) == 4:
+                    limit, values, repeat = tables.get((token, args[2]), tables[token])
+                result = (frozenset(), frozenset(), not repeat and len(values) < limit)
+                for value in values:
+                    result = combine(result, value)
                 return result
+            if token in deck_defaults and args[1:2] == ('(',) and ':' not in args:
+                return state.get(token, unknown)
+            return unknown
 
-            assignments[path] = (text, unquoted, moves, vals, menu, menu_evidence, commands, passed_fields,
-                                 local, reaching)
+        def group_source(state, args, offset):
+            fact = state['DFHCOMMAREA']
+            if len(args) == 1:
+                return area_slice(fact, offset, field_)
+            if args[1:4] == ('(', '1', ':') and args[-1:] == (')',):
+                if len(args) == 6 and args[4].isdecimal() and len(args[4]) <= 8:
+                    fact = limit_area(fact, int(args[4]))
+                return area_slice(fact, offset, field_)
+            return unknown
 
-        passed = defaultdict(set)
-        for path, (_, unquoted, moves, vals, menu, _, commands, _, _, reaching) in assignments.items():
+        seed = {name: defaults.get(name, unknown) for name in watch}
+        seed.update({name: (frozenset((value,) for value in values), evidence, open_value)
+                     for name, (values, evidence, open_value) in deck_defaults.items()})
+        seed['DFHCOMMAREA'] = incoming
+        linkage_offset = areas.get('DFHCOMMAREA')
+        if linkage_offset is not None:
+            seed[field_] = area_slice(incoming, linkage_offset, field_)
+        for name in tables.keys() & watch:
+            seed[name] = frozenset(), frozenset(), False
+        facts = {}
+        if not events:
+            return facts
+        todo = deque([(0, (), ())])
+        states = {todo[0]: seed}
+        while todo:
+            context = todo.popleft()
+            state = states[context]
+            pc, frames, enabled = context
+            event = events.get(pc)
+            if event:
+                verb, operand_, area, _, _, options = event
+                fact = convert(read(state, operand_), deck_identity if verb == 'WRITE' else target_name)
+                carried = unknown
+                if verb == 'WRITEQ TD':
+                    carried = convert(state.get(area, unknown), deck_identity)
+                elif verb == 'XCTL' and area:
+                    if area == 'DFHCOMMAREA':
+                        carried = state[area]
+                    elif area in areas:
+                        carried = area_bytes(state.get(field_, unknown), areas[area])
+                    else:
+                        carried = area_bytes(state.get(area, unknown), 0)
+                    length = single_cics_option(options, 'LENGTH').strip("'\"")
+                    if length.isdecimal() and len(length) <= 8:
+                        carried = limit_area(carried, int(length))
+                pair = fact, carried
+                if pc in facts:
+                    pair = tuple(combine(a, b) for a, b in zip(facts[pc], pair))
+                facts[pc] = pair
+            if pc in writes:
+                args, dest, touched = writes[pc]
+                updated = state.copy()
+                source_fact = read(state, args)
+                line = flow.tokens[pc].line
+                provenance = location(line)
+                for region in flow.regions:
+                    if region.kind in ('IF', 'EVALUATE') and region.head < pc < region.end:
+                        provenance |= location(flow.tokens[region.head].line)
+                simple_dest = not any(word in dest for word in ('(', 'OF', 'IN'))
+                for name in touched:
+                    candidate = unknown
+                    if simple_dest and args:
+                        offsets = {areas[item] for item in dest if item in areas}
+                        if name == field_ and args[0] == 'DFHCOMMAREA' and len(offsets) == 1 and name not in dest:
+                            candidate = group_source(state, args, next(iter(offsets)))
+                        elif name in dest:
+                            candidate = receive(source_fact, name)
+                    if name == 'DFHCOMMAREA':
+                        candidate = area_bytes(candidate, 0)
+                    candidate = candidate[0], candidate[1] | provenance, candidate[2]
+                    if line.debug:
+                        candidate = combine(state.get(name, unknown), candidate)
+                    updated[name] = candidate
+                if linkage_offset is not None and field_ in touched:
+                    updated['DFHCOMMAREA'] = area_bytes(updated[field_], linkage_offset)
+                state = updated
+            following = list(flow.successor_steps(pc, frames, enabled))
+            if not following and pc in flow.calls:
+                _, end, continuation = flow.calls[pc]
+                if (end, continuation) in frames:
+                    # A recursive summary can return, but its writes are not proved.
+                    state = {name: (frozenset(), location(flow.tokens[pc].line), True) for name in state}
+                    following.append((continuation, frames, enabled))
+            if event and event[0] == 'XCTL' and {'RESP', 'RESP2', 'NOHANDLE'} & event[-1].keys():
+                following.append((flow.skip[pc], frames, enabled))
+            for successor in following:
+                if not 0 <= successor[0] < len(flow.tokens):
+                    continue
+                old = states.get(successor)
+                if old is None:
+                    states[successor] = state
+                    todo.append(successor)
+                else:
+                    merged = {name: combine(old[name], value) for name, value in state.items()}
+                    if merged != old:
+                        states[successor] = merged
+                        todo.append(successor)
+        return facts
+
+    @staticmethod
+    def deck_seeds(decks, lines, *, include_single_record=False):
+        seeds = defaultdict(set)
+        citations = defaultdict(set)
+        entries = defaultdict(set)
+        for _, identity, _, records in decks:
+            declaration = records[0].deck
+            proof = records[0].through(records[-1])
+            for group, number in declaration.groups:
+                seeds[group, number].add(identity)
+                citations[group, number].add(proof)
+            if include_single_record and len(records) == 1:
+                entries[declaration.number, declaration.column].add((identity, proof))
+        if not seeds and not entries:
+            return {}
+        result = {}
+        counts = Counter()
+
+        def walk(items):
+            preceding = {}
+            for item in items:
+                coordinate = item.name, item.start.number
+                counts[item.name] += 1
+                data = seeds[coordinate].copy()
+                proof = citations[coordinate].copy()
+                for identity, citation in entries[item.start.number, item.column]:
+                    data.add(identity)
+                    proof.add(citation)
+                if overlay := re.search(rf'\bREDEFINES\s+({NAME})\b', strip_quoted(item.clause)):
+                    values, evidence = preceding.get(overlay[1], (set(), set()))
+                    data.update(values)
+                    proof.update(evidence)
+                if data:
+                    result[item.name] = (frozenset(data), frozenset(proof | {item.start.site}), len(data) != 1)
+                preceding[item.name] = data, proof
+                # A group can contain unrelated children. Only record-sized array
+                # items in an explicit REDEFINES inherit the backing deck.
+                if overlay and data:
+                    for child in item.children:
+                        if re.search(r'\bOCCURS\s+\d+', child.clause) and re.search(r'\bPIC\s+X\(0*80\)', child.clause):
+                            key = child.name, child.start.number
+                            seeds[key].update(data)
+                            citations[key].update(proof | {item.start.site})
+                walk(item.children)
+
+        walk(deck_items(lines))
+        return {name: value for name, value in result.items() if counts[name] == 1}
+
+    def transfer_edges(self, programs):
+        unknown = frozenset(), frozenset(), True
+        graphs = {path: self.transfer_flow(lines) for path, lines in programs.items()}
+        deck_seeds = {path: self.deck_seeds(self.decks[path], lines) for path, lines in programs.items()}
+        incoming, reached = defaultdict(lambda: unknown), {}
+        pending = deque(graphs)
+        queued = set(graphs)
+        while pending:
+            path = pending.popleft()
+            queued.discard(path)
             source = self.sources[path]
-            previous_exit = 0
-            for verb, body, match in commands:
-                if verb == 'XCTL' and operand(body, 'COMMAREA'):
-                    token = operand(body, 'PROGRAM')
-                    targets = {literal_name(token)} if literal_name(token) else menu[token] or reaching(token, match)
-                    local = [assignment for assignment in moves
-                             if previous_exit <= assignment.start() < match.start() and assignment[2] == 'CDEMO-FROM-PROGRAM']
-                    if local:
-                        assignment = local[-1]
-                        between = unquoted[assignment.end():match.start()]
-                        # A transfer with no reaching field assignment is not a caller identity.
-                        if not re.search(r'(?m)(?:^ {0,2}[A-Z0-9][A-Z0-9-]+\.\s*$|\b(?:WHEN|END-EVALUATE|INITIALIZE)\b)', between):
-                            names = {literal_name(assignment[1])} if literal_name(assignment[1]) else vals[assignment[1]]
-                            for target in targets:
-                                passed[source.scope, target].update(names)
-                if verb in ('XCTL', 'RETURN', 'ABEND'):
-                    previous_exit = match.end()
+            graph = graphs[path]
+            reached[path] = self.reaching_transfers(graph, incoming[path], deck_seeds[path])
+            for pc, (_, carried) in reached[path].items():
+                verb, token, area, site, end, _ = graph[-2][pc]
+                if not (verb == 'XCTL' and area and carried[0]):
+                    continue
+                names, proof, _ = reached[path][pc][0]
+                for name in names:
+                    targets, _ = self.lookup(source, 'program', name, library='cics')
+                    for target in targets:
+                        if target.path not in graphs:
+                            continue
+                        old = incoming[target.path]
+                        new = old[0] | carried[0], old[1] | carried[1] | proof | {site.through(end)}, True
+                        if new != old:
+                            incoming[target.path] = new
+                            if target.path not in queued:
+                                queued.add(target.path)
+                                pending.append(target.path)
 
-        submitted = defaultdict(list)
-        for path, program in programs.items():
-            lines = program.expanded
+        for path, graph in graphs.items():
             source = self.sources[path]
             origin = self.ids.get(path, source.key)
-            text, unquoted, moves, vals, menu, menu_evidence, commands, inherited, local, reaching = assignments[path]
-            incoming = defaultdict(set)
-            incoming['CDEMO-FROM-PROGRAM'].update(passed[source.scope, source.name])
-            for _ in range(len(moves) + 1):
-                before = sum(map(len, incoming.values()))
-                for match in moves:
-                    src, dest = match.groups()
-                    incoming[dest].update(incoming[src])
-                if sum(map(len, incoming.values())) == before:
-                    break
+            for pc, (verb, token, area, site, end, options) in graph[-2].items():
+                if verb == 'WRITEQ TD':
+                    continue
+                literal = len(token) == 1 and bool(re.fullmatch(LITERAL, token[0]))
+                if literal:
+                    name = literal_name(token[0])
+                    values, evidence, open_target = ({name} if name else set()), set(), not name
+                else:
+                    values, evidence, open_target = reached[path].get(pc, (self.stored_operand(graph, token),))[0]
+                if verb == 'RETURN':
+                    self.return_edges(source, origin, site, end, values, literal=literal,
+                                      open_target=open_target, related=evidence)
+                    areas = options.get('COMMAREA', ())
+                    if area or (source.side == 'INSIDE' and token and len(areas) == 1 and areas[0]):
+                        self.describe_edges(origin, 'return-transid', site, STATEFUL_RETURN)
+                    elif source.side == 'INSIDE' and token and 'COMMAREA' not in options:
+                        occurrence = '@'.join(filter(None, (site.site, site.included_from)))
+                        self.describe_edges(origin, 'return-transid', site, STATELESS_RETURN_SITE + occurrence)
+                    continue
+                kind = verb.lower()
+                binding = 'static' if literal else 'dynamic'
+                resolution = 'candidate' if open_target else 'literal' if literal else 'resolved'
+                for name in sorted(values):
+                    self.link(source, origin, kind, name, site, resolution, binding, end=end,
+                              library='cics' if verb == 'XCTL' else '', related=evidence)
+                if open_target:
+                    self.link(source, origin, kind, '', site, 'candidate', binding, end=end, related=evidence)
+                if verb == 'XCTL' and len(token) > 1 and token[0] in graph[2] and values:
+                    self.describe_edges(origin, kind, site, MENU_TABLE_TRANSFER)
+        return graphs, reached
 
-            def locator(index):
-                return lines[text.count('\n', 0, index)]
+    def describe_edges(self, origin, kind, site, text):
+        occurrence = '@'.join(filter(None, (site.site, site.included_from)))
+        for edge in self.edges.values():
+            if edge.origin == origin and edge.kind == kind and any(item[2] == occurrence for item in edge.sites):
+                edge.details.add(text)
 
-            def bind(kind, token, match):
-                site, end = locator(match.start()), locator(match.end() - 1)
-                library = 'cics' if kind == 'xctl' else ''
-                copy_libraries = self.archive_library_sites[source.scope, 'copybook']
-                same_archive = source.scope + '!'
-                related = tuple(copy_libraries) if site.included_from and site.path.startswith(same_archive) else ()
-                if (name := literal_name(token)):
-                    self.link(source, origin, kind, name, site, end=end, library=library, related=related)
-                elif token:
-                    closed = menu[token] or reaching(token, match)
-                    if match.start() in local and not menu[token]:
-                        for name_ in sorted(closed):
-                            self.link(source, origin, kind, name_, site, 'resolved', 'dynamic', end=end,
-                                      library=library, related=related)
-                        return
-                    clobbered = any(a[2] == token and not literal_name(a[1]) and not vals[a[1]] for a in moves)
-                    for name_ in sorted(closed | incoming[token]):
-                        resolved = name_ in closed and (not clobbered or token in inherited)
-                        values = menu_evidence[token, name_]
-                        menu_libraries = copy_libraries if any(value.startswith(same_archive) for value in values) else ()
-                        self.link(source, origin, kind, name_, site,
-                                  'resolved' if resolved else 'candidate', 'dynamic', end=end, library=library,
-                                  related=(*related, *values, *menu_libraries))
-                    if not closed or clobbered or token in inherited:
-                        self.link(source, origin, kind, '', site, 'candidate', 'dynamic', end=end, related=related)
+    def deck_submissions(self, graphs, reached):
+        for path, graph in graphs.items():
+            source = self.sources[path]
+            origin = self.ids.get(path, source.key)
+            decks = {identity: (member, name, records) for member, identity, name, records in self.decks[path]}
+            for pc, (verb, token, data, site, end, _) in graph[-2].items():
+                if verb != 'WRITEQ TD' or pc not in reached[path] or not data:
+                    continue
+                (queues, queue_sites, open_queue), (values, assignments, open_data) = reached[path][pc]
+                definitions_ = [self.queue_defs[source.scope, queue] for queue in queues
+                                if (source.scope, queue) in self.queue_defs]
+                installed = [(definition.path == 'app/csd/CARDDEMO.CSD' and source.side == 'INSIDE')
+                             for definition in definitions_]
+                reader = bool(installed and all(installed) and len(installed) == len(queues) and not open_queue)
+                possible = sorted(values & decks.keys())
+                if not possible and not definitions_ and not queues.intersection(('INTRDR', 'INREADER')):
+                    continue
+                related = queue_sites | assignments | {definition.site for definition in definitions_}
+                if not possible or open_data:
+                    self.link(source, origin, 'submit-jcl', '', site, 'candidate', 'dynamic', end=end, related=related)
+                for identity in possible:
+                    member, name, records = decks[identity]
+                    closed = reader and len(possible) == 1 and not open_data
+                    gap = '' if closed else pregap('submit-jcl', source=member, name=name)
+                    self.record(origin, identity, 'submit-jcl', 'present', False, site, 'static',
+                                'literal' if closed else 'candidate', gap, end=end,
+                                related=(*related, records[0].through(records[-1])))
 
-            def return_to(token, site, end):
-                known = literal_name(token)
-                binding = 'static' if known else 'dynamic'
-                candidates = {known} if known else vals[token]
-                for name in sorted(candidates):
-                    entries = self.trans[source.scope, name]
-                    self.peer_transfer(source, 'transaction', name, site, present=bool(entries),
-                                       known=not entries or len(entries) == 1 and entries[0][-1])
-                    for resource, _, tran_site, _, _, defined in entries:
-                        resolution = ('literal' if known else 'resolved') if defined else 'candidate'
-                        gap = '' if defined else pregap('transaction-set', source=resource, name=name)
-                        self.record(origin, f'TRAN:{resource.path}:{name}', 'return-transid', 'present',
-                                    False, site, binding, resolution, gap, end=end, related=(tran_site.site,))
-                    if not entries:
-                        gap = pregap('transaction', name=name, side=f'OUTSIDE:{source.scope}')
-                        self.record(origin, gap, 'return-transid', 'missing', True, site,
-                                    binding, 'literal' if known else 'resolved', gap, end=end)
-                if not candidates or token in inherited:
-                    self.peer_transfer(source, 'transaction', '', site, present=False, known=False)
-                    gap = pregap('return-transid', caller=origin, site=site)
-                    self.record(origin, gap, 'return-transid', 'unknown', True, site,
-                                binding, 'candidate', gap, end=end)
+    @staticmethod
+    def native_reader_dd(invocation, dd):
+        """Classify the WRITE's DD, not any reader allocated by the step."""
+        card = invocation.dd.get(dd)
+        if card is None:
+            return None, ()
+        values = params(card.args)
+        sysout = values.get('SYSOUT', '')
+        related = (*invocation.dd_provenance[dd], card.last or card.site)
+        if ('&' in sysout or 'DDNAME' in values or 'REF' in values or card.args.lstrip().startswith('*.')
+                or values.get('DSN', values.get('DSNAME', '')).startswith('*.')):
+            return None, related
+        return bool(re.fullmatch(r"\(\s*[A-Z0-9*]?\s*,\s*(?:INTRDR|'INTRDR')\s*(?:,\s*[A-Z0-9@$#-]*)?\s*\)",
+                                 sysout)), related
 
-            for match in CALL.finditer(text):
-                if unquoted.startswith('CALL', match.start()):
-                    bind('call', match[1], match)
-            for verb, body, match in commands:
-                site, end = locator(match.start()), locator(match.end() - 1)
-                if verb == 'XCTL':
-                    bind('xctl', operand(body, 'PROGRAM'), match)
-                elif verb == 'RETURN' and (token := operand(body, 'TRANSID')):
-                    return_to(token, site, end)
-                elif verb == 'WRITEQ' and re.match(r'^TD\b', body):
-                    queue = literal_name(operand(body, 'QUEUE'))
-                    data = operand(body, 'FROM')
-                    if data and (definition := self.queue_defs.get((source.scope, queue))):
-                        if re.search(rf'\bMOVE\s+JOB-LINES\s*\([^)]*\)\s+TO\s+{re.escape(data)}\b', unquoted):
-                            submitted[origin].append((site, end, definition.site))
+    def native_submission_evidence(self, context, invocation, programs, profiles):
+        if invocation.kind != 'exec-pgm':
+            return
+        reader_dds = [dd for dd in invocation.dd if self.native_reader_dd(invocation, dd)[0]]
+        pending = [(target, not invocation.competing, ()) for target in invocation.targets]
+        visited = set()
+        while pending:
+            source, selected, call_sites = pending.pop()
+            if (source.path, selected) in visited or source.path not in programs:
+                continue
+            visited.add((source.path, selected))
+            if source.path not in profiles:
+                lines = programs[source.path]
+                profile = BatchProgram(source, lines)
+                writes = tuple(profile.native_writes(lines))
+                facts = {}
+                if writes and self.decks[source.path]:
+                    seeds = self.deck_seeds(self.decks[source.path], lines, include_single_record=True)
+                    minimums = {identity: len(records[0].text.rstrip())
+                                for _, identity, _, records in self.decks[source.path]}
+                    events = {pc: ('WRITE', value, '', site, end, {}) for pc, _, value, site, end in writes}
+                    graph = self.transfer_flow(lines, flow=profile.flow, write_events=events, deck_fields=seeds)
+                    facts = self.reaching_transfers(graph, (frozenset(), frozenset(), True), seeds,
+                                                    deck_minimum=minimums)
+                profiles[source.path] = profile, writes, facts
+            profile, writes, facts = profiles[source.path]
+            decks = {identity: (name, records) for _, identity, name, records in self.decks[source.path]}
+            for pc, dd, _, site, end in writes:
+                reader, dd_sites = self.native_reader_dd(invocation, dd)
+                if reader is False:
+                    continue
+                values, proof, open_ = facts[pc][0] if pc in facts else (set(), set(), True)
+                possible = sorted(values & decks.keys())
+                if not possible and not (reader or not dd and reader_dds):
+                    continue
+                evidence = set(proof) | {line.site for line in (invocation.card.site, *invocation.callers,
+                                                                *invocation.related, *call_sites, *dd_sites)}
+                if not dd:
+                    evidence.update(line.site for key in reader_dds
+                                    for line in self.native_reader_dd(invocation, key)[1])
+                bound = bool(reader and selected and len(possible) == 1 and not open_ and not site.debug
+                             and not profile.formals and not profile.flow.unresolved)
+                width = profile.native_record_width(profile.flow.words[pc+1]) if possible else 0
+                for identity in possible:
+                    name, records = decks[identity]
+                    fits = width >= len(records[0].text.rstrip())
+                    locations = tuple(sorted(evidence | {records[0].through(records[-1])}))
+                    self.native_submissions.append(NativeSubmission(context, source, identity, name, site, end,
+                                                                     bound and fits, locations))
+                if not possible or open_:
+                    self.native_submissions.append(NativeSubmission(context, source, '', '', site, end, False,
+                                                                    tuple(sorted(evidence))))
+            reachable = profile.flow.reachable()
+            for pc, (name, _) in profile.calls.items():
+                if pc not in reachable or not name or name in PLATFORM:
+                    continue
+                targets, competing = self.lookup(source, 'program', name)
+                for target in targets:
+                    closed = selected and not competing and not profile.formals and not profile.flow.unresolved
+                    pending.append((target, closed, (*call_sites, profile.flow.tokens[pc].line)))
 
-        for (scope, tran), entries in sorted(self.trans.items()):
-            for source, program, site, end, enabled, defined in entries:
-                origin = f'TRAN:{source.path}:{tran}'
-                self.link(source, origin, 'entry', program, site, 'literal' if defined else 'candidate', end=end)
-                if scope == 'base' and enabled:
-                    for edge in self.edges.values():
-                        if edge.origin == origin and edge.literal and edge.target in self.by_id:
-                            self.by_id[edge.target].roots.add('confirmed-transaction')
-                            self.by_id[edge.target].component = TRAN_COMPONENT.get(tran, 'ONLINE-NAV')
+    def invocation_edges(self, programs):
+        invoked = set()
+        profiles = {}
 
-        sources = [(unit.source, unit.id, unit.lines) for unit in self.units if unit.kind in ('job', 'proc')]
-        sources += [(s, s.key, self.lines[s.path]) for s in self.universe.sources
-                    if s.side == 'OUTSIDE' and s.role in ('job', 'proc') and s.path in self.lines]
-        for source, origin, lines in sources:
-            symbols = {}
-            steps = []
-            for card in jcl_cards(lines):
-                if card.op in ('SET', 'PROC'):
-                    symbols.update(params(substitute(card.args, symbols)))
-                elif card.op == 'EXEC':
-                    steps.append((card, symbols.copy(), []))
-                elif card.op == 'DD' and steps:
-                    steps[-1][2].append(card)
-            for card, symbols, dd in steps:
-                kind, name = execution(card)
-                name = substitute(name, symbols)
-                load = next((entry for entry in dd if entry.name == 'STEPLIB' and
-                             re.search(r'\bDSN\s*=\s*[^,]+\.LOADLIB\b', substitute(entry.args, symbols))), None)
-                library = ''
-                if kind == 'exec-pgm':
-                    if load:
-                        library = 'loadlib'
-                    elif not any(entry.name == 'STEPLIB' for entry in dd) and all(
-                            self.archive_library_sites[source.scope, item] for item in ('joblib', 'linklib')):
-                        library = 'default'
-                self.link(source, origin, kind, name if has_name(name) else '', card.site,
-                          'literal' if has_name(name) else 'candidate', 'static' if has_name(name) else 'dynamic',
-                          library=library, related=(load.site.site,) if load else ())
+        def expand(source, origin, lines):
+            graph = self.expanded_jcl(source, jcl_cards(lines))
+            for invocation in graph.invocations:
+                member, card = invocation.source, invocation.card
+                caller = origin if source.path == member.path else self.ids.get(member.path, member.key)
+                if source.path != member.path:
+                    invoked.add(member.path)
+                kind, name = invocation.kind, invocation.name
+                known = has_name(name)
+                evidence = tuple(line.site for line in (*invocation.callers, *invocation.related))
+                inline = kind == 'exec-proc' and any(target.path == source.path for target in invocation.targets)
+                if not inline:  # The lexical steps of an in-stream proc still belong to its job member.
+                    self.link(member, caller, kind, name if known else '', card.site,
+                              'literal' if known else 'candidate', 'static' if known else 'dynamic',
+                              library=invocation.library, selection=(invocation.targets, invocation.competing),
+                              related=evidence, context=origin)
+                self.native_submission_evidence(origin, invocation, programs, profiles)
                 if (kind, name) != ('exec-pgm', 'IEBGENER'):
                     continue
-                reader = next((entry for entry in dd if entry.name == 'SYSUT2' and re.search(r'\bINTRDR\b', entry.args)), None)
-                if reader is not None:
-                    for entry in dd:
-                        match = re.search(rf'\bDSN\s*=\s*[^,()]+\(({NAME})\)', entry.args)
-                        if entry.name == 'SYSUT1' and match:
-                            self.link(source, origin, 'submit-jcl', match[1], entry.site,
-                                      related=(card.site.site, reader.site.site), library='jcl')
-            if origin in self.by_id and (host := self.by_id[origin].host):
-                for site, end, queue in submitted[host]:
-                    self.record(host, origin, 'submit-jcl', 'present', False, site, end=end,
-                                related=(self.by_id[origin].evidence, queue))
+                reader = invocation.dd.get('SYSUT2')
+                if reader is None or not re.search(r'\bINTRDR\b', reader.args):
+                    continue
+                for key, entry in invocation.dd.items():
+                    if key.split('#', 1)[0] != 'SYSUT1':
+                        continue
+                    allocation = params(entry.args).get('DSN', '').strip("'\"")
+                    match = re.fullmatch(rf'([^,()]+)\(({NAME})\)', allocation)
+                    if match:
+                        self.link(member, caller, 'submit-jcl', match[2], entry.site,
+                                  library=f'reader:{match[1]}', related=(*evidence, card.site.site, reader.site.site))
+
+        jobs = [(unit.source, unit.id, unit.lines) for unit in self.units if unit.kind == 'job']
+        jobs.extend((source, source.key, self.lines[source.path]) for source in self.universe.sources
+                    if source.side == 'OUTSIDE' and source.role == 'job' and source.path in self.lines)
+        jobs.extend((source, identity, records) for decks in self.decks.values()
+                    for source, identity, _, records in decks if source.side == 'OUTSIDE')
+        for source, origin, lines in jobs:
+            expand(source, origin, lines)
+        # A proc never invoked by a modeled job may still be invocable on its
+        # own. Its defaults must not contaminate a proc invocation that supplied overrides.
+        for source in self.universe.sources:
+            if source.role == 'proc' and source.path in self.lines and source.path not in invoked:
+                expand(source, self.ids.get(source.path, source.key), self.lines[source.path])
+
+    def source_edges(self):
+        self.canonical_transactions()
+        programs = {}
+        for source in self.universe.sources:
+            if source.role != 'program' or source.path not in self.lines:
+                continue
+            if unit_id := self.ids.get(source.path):
+                self.copies(self.by_id[unit_id])
+            program = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
+            self.copies(program, scoped=True)
+            support = program.support
+            if source.side == 'OUTSIDE':
+                support = {path for path in support if any(target.path == path for target in
+                           self.library_selection(source, 'copybook', self.sources[path].name, '')[0])}
+            programs[source.path] = [line for line in program.expanded if line.path == source.path or line.path in support]
+        graphs, reached = self.transfer_edges(programs)
+        self.deck_submissions(graphs, reached)
+
+        for (_, tran), entries in sorted(self.trans.items()):
+            for source, program, site, end, enabled, _ in entries:
+                canonical = source.side == 'INSIDE' and source.path == 'app/csd/CARDDEMO.CSD'
+                if canonical and not enabled:
+                    continue  # Disabled or unspecified status is not a live entry.
+                origin = f'TRAN:{source.path}:{tran}'
+                live = self.live_transaction(source, enabled)
+                selection = None
+                if canonical:
+                    candidates = [target for target in self.index['program', program] if target.side == 'INSIDE']
+                    targets = [target for target in candidates if self.program_ids.get(target.path) == program]
+                    if targets:
+                        selection = targets, len(targets) != 1
+                    else:
+                        opaque = [target for target in candidates if target.text is None]
+                        selection = opaque, bool(opaque)
+                related = self.archive_library_sites[source.scope, 'cics-definition'] if live and source.side == 'OUTSIDE' else ()
+                self.link(source, origin, 'entry', program, site, 'literal' if live and program else 'candidate',
+                          end=end, library='cics', selection=selection, declared=not canonical, related=related)
+                if canonical and selection[0] and not selection[1]:
+                    unit = self.by_id[self.ids[selection[0][0].path]]
+                    unit.roots.add('confirmed-transaction')
+                    unit.root_sites.add(site.through(end))
+                    if not unit.component:
+                        unit.component = TRAN_COMPONENT.get(tran, 'ONLINE-NAV')
+
+        self.invocation_edges(programs)
+        self.job_root_evidence()
+
+    def is_confirmed_schedule(self, source, unit):
+        targets, competing = self.lookup(source, 'job', unit.name)
+        return not competing and targets == [unit.source] and source.role != 'data'
+
+    def job_root_evidence(self):
+        file_members = [unit for unit in self.units if unit.kind == 'job' and not unit.host]
+        if not file_members:
+            return
+        by_name = {unit.name: unit for unit in file_members}
+        missing = {}
+        for section, reason in self.manual_issues.items():
+            key = pregap('manual-run-list', side='OUTSIDE:README.md', name=section)
+            self.definition_gaps[key] = reason
+            missing[section] = key
+            warn(reason)
+        for section, table in (('setup', self.setup), ('daily', self.daily)):
+            for name, locations in table.items():
+                if name not in by_name:
+                    where = ', '.join(sorted(locations))
+                    warn(f'{where}: {section} run-list name has no base job member')
+        for unit in file_members:
+            if unit.name in self.daily:
+                unit.roots.add('documented-daily')
+                unit.root_sites.update(self.daily[unit.name])
+            elif unit.name in self.setup:
+                unit.roots.add('documented-setup')
+                unit.root_sites.update(self.setup[unit.name])
+            if unit.name not in self.daily:
+                unit.gaps.update(missing.values())
+            if self.manual_issues and unit.name not in self.daily:
+                unit.root_note = 'README run-list coverage is incomplete'
+
+        submit = re.compile(rf'^(?:TSO\s+)?SUBMIT\s+(?:\(?\s*)[\'\"]?(?:[A-Z0-9@$#_.-]+\(({NAME})\)|(?:[A-Z0-9_.-]+/)*({NAME})(?:\.JCL)?)(?=[\'\"\s,;)]|$)')
+        for path, lines in self.lines.items():
+            source = self.sources[path]
+            if source.role in ('lead', 'governance'):
+                continue  # Documentation names are leads, not installed schedules or commands.
+            for name, line, header, _ in scheduler_definitions(lines):
+                if unit := by_name.get(name):
+                    unit.root_sites.add(line.site)
+                    if header:
+                        unit.root_sites.add(header.site)
+                    if self.is_confirmed_schedule(source, unit):
+                        unit.roots.add('confirmed-scheduler')
+                    else:
+                        unit.gaps.add(pregap('scheduler-job', source=unit.source, name=unit.name))
+            for line in lines:
+                if submission := submit.match(job_command(line)):
+                    name = submission[1] or submission[2]
+                    if (name in by_name or ('job', name) in self.index) and source.role != 'data':
+                        self.link(source, self.ids.get(path, source.key), 'submit-jcl', name, line, 'candidate')
 
     def activation(self):
-        for unit in self.units:
-            if unit.kind == 'job' and not unit.host:
-                if unit.name in self.daily:
-                    unit.roots.add('documented-daily')
-                    unit.component = 'BATCH-DAILY'
-                elif unit.name in self.setup:
-                    unit.roots.add('documented-setup')
-                    unit.component = 'BATCH-SETUP'
-                else:
-                    unit.component = 'BATCH-UNLISTED'
-                    unit.gaps.add(pregap('job-schedule', source=unit.source, name=unit.name))
         activated_by = defaultdict(set)
-        for edge in self.edges.values():
-            if (edge.literal and edge.kind in ('call', 'exec-pgm', 'exec-proc', 'submit-jcl')
-                    and edge.origin in self.by_id and edge.target in self.by_id):
+        submissions = defaultdict(set)
+        internal = [edge for edge in self.edges.values() if edge.origin in self.by_id and edge.target in self.by_id]
+        for edge in internal:
+            if not edge.literal:
+                continue
+            if edge.kind == 'submit-jcl' and self.by_id[edge.origin].kind == 'program':
+                submissions[edge.target].add(edge.origin)
+            elif edge.kind == 'call':
                 activated_by[edge.origin].add(edge.target)
+            elif edge.kind in ('exec-pgm', 'exec-proc'):
+                contexts = self.exec_context[edge.origin, edge.target, edge.kind]
+                for context in contexts & self.by_id.keys():
+                    activated_by[context].add(edge.target)
+        submitted_jobs = defaultdict(set)
+        for job, programs in submissions.items():
+            for program in programs:
+                submitted_jobs[program].add(job)
+        native_jobs = defaultdict(set)
+
+        def base_reader(write):
+            entry = self.by_id.get(write.context)
+            return (write.bound and entry is not None and entry.kind == 'job' and write.target in self.by_id
+                    and write.source.path in self.ids)
+
+        for write in self.native_submissions:
+            if base_reader(write):
+                # A program can have a reader in one job and an unrelated DD in
+                # another. Only this particular entry can activate the deck.
+                native_jobs[write.context].add(write.target)
 
         def close(roots, include_submission=True):
             active = set(roots)
             queue = deque(sorted(active))
             while queue:
-                for unit in sorted(activated_by[queue.popleft()] - active):
-                    if not include_submission and self.by_id[unit].host:
-                        continue
-                    active.add(unit)
-                    queue.append(unit)
+                unit = queue.popleft()
+                outgoing = (activated_by[unit] | submitted_jobs[unit] | native_jobs[unit]
+                            if include_submission else activated_by[unit])
+                for target in sorted(outgoing - active):
+                    active.add(target)
+                    queue.append(target)
             return active
 
-        confirmed = close((u.id for u in self.units if 'confirmed-transaction' in u.roots), include_submission=False)
+        confirmed = close((u.id for u in self.units if u.roots & {'confirmed-transaction', 'confirmed-scheduler'}),
+                          include_submission=False)
         documented = close(u.id for u in self.units if u.roots)
         every = close(u.id for u in self.units if u.roots or u.kind == 'job')
-        for unit in self.units:
-            if unit.host and unit.id in documented:
-                unit.roots.add('active-submission')
-        callers = defaultdict(set)
+        proofs = {(write.source.path, write.site.site, write.site.included_from, write.target)
+                  for write in self.native_submissions if base_reader(write) and write.context in documented}
+        for write in self.native_submissions:
+            source = write.source
+            origin = self.ids.get(source.path, source.key)
+            closed = base_reader(write) and write.context in documented
+            occurrence = source.path, write.site.site, write.site.included_from, write.target
+            if occurrence in proofs and not closed:
+                continue  # Keep the evidence of the active invocation that actually binds this WRITE.
+            if not write.target:
+                self.link(source, origin, 'submit-jcl', '', write.site, 'candidate', 'dynamic', end=write.end,
+                          related=write.evidence)
+                key = pregap('submit-jcl', caller=origin, site=write.site)
+                self.edges[origin, key, 'submit-jcl'].details.add('Native COBOL WRITE: the submitted job deck is not proved')
+                continue
+            target = self.by_id.get(write.target) or self.sources[write.target.removeprefix('OUTSIDE:')]
+            member = target.source if isinstance(target, Unit) else target
+            gap = '' if closed else pregap('submit-jcl', source=member, name=write.name)
+            self.record(origin, write.target, 'submit-jcl', 'present', source.side != member.side, write.site,
+                        'static', 'literal' if closed else 'candidate', gap, end=write.end, related=write.evidence)
+            detail = ('Native COBOL WRITE through the effective internal-reader DD of an active invocation' if closed else
+                      'Native COBOL WRITE: no active invocation proves both the deck and its internal-reader DD')
+            self.edges[origin, write.target, 'submit-jcl'].details.add(detail)
+            if closed:
+                submissions[write.target].add(origin)
+        incoming, referenced = defaultdict(list), defaultdict(list)
         for edge in self.edges.values():
-            if edge.established and edge.kind in ('call', 'exec-pgm', 'exec-proc', 'submit-jcl') and edge.origin in self.by_id:
-                callers[edge.target].add(edge.origin)
-        fixed = {unit.id: unit.component for unit in self.units if unit.component}
-        groups = {unit.id: ({fixed[unit.id]} if unit.id in fixed else set()) for unit in self.units}
-        for _ in self.units:
-            changed = False
-            for unit in self.units:
-                if unit.id in fixed:
-                    continue
-                incoming = callers[unit.id]
-                preferred = incoming & documented or incoming
-                new = set().union(*(groups[origin] for origin in preferred))
-                if new != groups[unit.id]:
-                    groups[unit.id] = new
-                    changed = True
-            if not changed:
-                break
+            if edge.kind == 'submit-jcl' and edge.target in self.by_id:
+                referenced[edge.target].append(edge)
+            if (edge.kind in ('call', 'exec-pgm', 'exec-proc') and edge.established
+                    and edge.origin in self.by_id and edge.target in self.by_id):
+                incoming[edge.target].append(edge)
+
+        fixed, dependencies = {}, {}
+        for unit in self.units:
+            callers = set()
+            if unit.component:
+                fixed[unit.id] = unit.component
+            elif unit.kind == 'job':
+                submitters = submissions[unit.id]
+                live = submitters & documented
+                if live:
+                    unit.roots.add('active-submission')
+                    for edge in referenced[unit.id]:
+                        if edge.origin in live and edge.literal:
+                            unit.root_sites.update(edge.evidence)
+                if submitters:
+                    # A job inherits one submitting program, not a synthetic
+                    # SHARED job component. Prefer active evidence, then source order.
+                    callers.add(min(live or submitters))
+                else:
+                    fixed[unit.id] = ('BATCH-DAILY' if unit.name in self.daily else
+                                      'BATCH-SETUP' if unit.name in self.setup else 'BATCH-UNLISTED')
+                if not unit.host and not unit.roots:
+                    unit.gaps.add(pregap('job-schedule', source=unit.source, name=unit.name))
+                    for edge in referenced[unit.id]:
+                        unit.root_sites.update(edge.evidence)
+                    outcome = ('typed references found; no base activation proved' if referenced[unit.id] or
+                               any(key.startswith('KEY:scheduler-job:') for key in unit.gaps)
+                               else 'no typed reference proved by the search')
+                    note = ('Python metrics typed job-member search over readable checkout and archive text '
+                            '(effective internal-reader DDs and reachable COBOL WRITEs, WRITEQ TD, SUBMIT and '
+                            'scheduler definitions): ' + outcome)
+                    unit.root_note = '; '.join(filter(None, (unit.root_note, note)))
+            else:
+                candidates = incoming[unit.id]
+                active = {edge.origin for edge in candidates if edge.origin in documented and (
+                          edge.kind == 'call' or self.exec_context[edge.origin, edge.target, edge.kind] & documented)}
+                callers = active or {edge.origin for edge in candidates}
+                if not callers:
+                    fixed[unit.id] = 'BATCH-UNLISTED'
+            dependencies[unit.id] = callers
+
+        groups = {u.id: {fixed[u.id]} if u.id in fixed else set() for u in self.units}
+        consumers = defaultdict(set)
+        for unit, callers in dependencies.items():
+            for caller in callers:
+                consumers[caller].add(unit)
+
+        def propagate(seeds):
+            pending = deque(sorted(seeds))
+            while pending:
+                source = pending.popleft()
+                for target in sorted(consumers[source]):
+                    new = groups[source] - groups[target]
+                    if new:
+                        groups[target].update(new)
+                        pending.append(target)
+
+        propagate(fixed)
+        rootless = {unit for unit, group in groups.items() if not group}
+        for unit in rootless:
+            groups[unit].add('BATCH-UNLISTED')
+        propagate(rootless)
         for unit in self.units:
             group = groups[unit.id]
-            unit.component = 'SHARED' if len(group) > 1 else next(iter(group), 'BATCH-UNLISTED')
+            unit.component = 'SHARED' if len(group) > 1 else next(iter(group))
         return {'confirmed': confirmed, 'documented': documented, 'every_job': every}
 
     def cics_bindings(self, source, unit):
@@ -1397,210 +4073,524 @@ class Model:
                 mapset, mapname = names_
                 definitions_ = self.map_defs.get((source.scope, mapset, mapname), ())
                 if self.mapsets[source.scope, mapset] == 1 and len(definitions_) == 1:
+                    definition, = definitions_
+                    copied = sorted(program.support & definition.layouts.keys())
+                    self.map_uses.append(BmsUse(origin, verb, site.site, site.copy_sites, mapset, mapname,
+                                               definition, copied[0] if len(copied) == 1 else ''))
                     if unit:
-                        unit.support.add(definitions_[0].path)
+                        unit.support.add(definition.path)
+                    if not definition.layouts or len(copied or definition.layouts) > 1:
+                        key = pregap('bms-layout', source=self.sources[definition.path], name=f'{mapset}.{mapname}')
+                        reason = ('same-scope symbolic copybook missing' if not definition.layouts else
+                                  'same-scope symbolic copybooks compete')
+                        self.definition_gaps[key] = f'{definition.site}: {reason}'
+                        if unit:
+                            unit.gaps.add(key)
+                elif mapset and mapname:
+                    key = pregap('cics-map', source=source, name=f'{mapset}.{mapname}')
+                    self.cics_gaps[key] = f'{site.site}: same-scope BMS map or mapset missing or ambiguous'
+                    if unit:
+                        unit.gaps.add(key)
                 else:
-                    reason = ('MAP/MAPSET operand not proved' if not mapset or not mapname else
-                              'same-scope BMS map or mapset missing or ambiguous')
-                    unresolved('cics-map', site, reason)
+                    unresolved('cics-map', site, 'MAP/MAPSET operand not proved')
+
+    def expanded_jcl(self, source, cards):
+        """Return a JclGraph for one entry job/proc, with EXECs in invocation order.
+
+        Edge consumers use graph.invocations (including proc calls), effective
+        kind/name and DDs, lexical card.site/source, caller sites and related
+        evidence. Do not combine a proc's standalone defaults with its actual
+        invocations when deciding what an entry job can activate. The graph's
+        nodes are entry (0), exit (1), gates, PGM executions and opaque proc calls.
+        """
+        graph = JclGraph()
+        cards = list(cards)
+        inline = {}
+        entry = []
+        i = 0
+        while i < len(cards):
+            card = cards[i]
+            if card.op == 'PROC' and entry and entry[0].op == 'JOB':
+                end = next((j for j in range(i + 1, len(cards)) if cards[j].op == 'PEND'), None)
+                if end is not None:
+                    inline.setdefault(card.name, []).append(cards[i:end])
+                    i = end + 1
+                    continue
+            entry.append(card)
+            i += 1
+
+        job_exits = []
+
+        def expand(member, local, inherited, supplied, exec_overrides, dd_overrides, path, callers,
+                   seen, frontier, gates, jcllib=None, joblib=None, job_gate=None):
+            symbols = inherited | supplied
+            events = []
+            dd = None
+            last_dd = ''
+            for raw in local:
+                if raw.op == 'PROC':
+                    defaults = params(raw.args)
+                    symbols = jcl_defaults(defaults, {k: v for k, v in symbols.items() if k not in defaults} | supplied)
+                elif raw.op == 'SET':
+                    symbols.update(params(jcl_symbols(raw.args, symbols.get)))
+                else:
+                    card = replace(raw, args=jcl_symbols(raw.args, symbols.get))
+                    if card.op == 'JCLLIB':
+                        jcllib = card
+                    elif card.op in ('JOB', 'IF', 'ELSE', 'ENDIF', 'EXEC'):
+                        dd = {} if card.op == 'EXEC' else None
+                        last_dd = ''
+                        events.append((card, dd, symbols.copy(), jcllib, joblib))
+                    elif card.op == 'DD':
+                        if card.name == 'JOBLIB' and dd is None:
+                            joblib = (card,)
+                            last_dd = 'JOBLIB'
+                        elif not card.name and dd is None and last_dd == 'JOBLIB':
+                            joblib = (*joblib, card)
+                        elif dd is None:
+                            last_dd = ''
+                        else:
+                            if card.name:
+                                last_dd = card.name
+                                dd[last_dd] = card
+                            elif last_dd:
+                                ordinal = 2
+                                while f'{last_dd}#{ordinal}' in dd:
+                                    ordinal += 1
+                                dd[f'{last_dd}#{ordinal}'] = card
+
+            stack = []
+            gates = list(gates)
+            for card, dd, symbols, jcllib, joblib in events:
+                depth = sum(gate.kind == 'IF' for gate, _ in gates)
+                if card.op == 'IF':
+                    gate = JclGate('IF', card.site, card.args, depth)
+                    node = graph.add(frontier, gate)
+                    stack.append((node, gate, None))
+                    gates.append((gate, 'true'))
+                    frontier = [(node, 'true')]
+                elif card.op == 'ELSE' and stack and stack[-1][2] is None:
+                    node, gate, _ = stack[-1]
+                    stack[-1] = node, gate, frontier
+                    gates[-1] = gate, 'false'
+                    frontier = [(node, 'false')]
+                elif card.op == 'ENDIF' and stack:
+                    node, _, first = stack.pop()
+                    gates.pop()
+                    frontier += [(node, 'false')] if first is None else first
+                elif card.op == 'JOB':
+                    if condition := params(card.args).get('COND'):
+                        job_gate = JclGate('COND', card.site, condition, depth)
+                elif card.op == 'EXEC':
+                    marker = card.name or f'@{card.site.number}'
+                    step_overrides = {key: (value, site) for (step, key), (value, site) in exec_overrides.items()
+                                      if step == marker}
+                    original = tuple(operands(card.args))
+                    first = original[0] if original else ''
+                    options = params(','.join(original[1:]))
+                    for key, (value, _) in step_overrides.items():
+                        if key in ('PGM', 'PROC'):
+                            first = f'{key}={value}'
+                        else:
+                            options[key] = value
+                    effective = replace(card, args=','.join((first, *(f'{k}={v}' for k, v in options.items()))))
+                    kind, name = execution(effective)
+                    related = [site for _, site in step_overrides.values()]
+                    dd_sites = {key: (entry.site,) for key, entry in dd.items()}
+                    for key, (override, evidence) in dd_overrides.items():
+                        prefix, _, selector = key.partition('.')
+                        if prefix != marker or not selector:
+                            continue
+                        if kind == 'exec-pgm' and '.' in selector:
+                            graph.unbound_dd.append((member, override))
+                            continue
+                        dd[selector] = jcl_override_dd(dd.get(selector), override)
+                        dd_sites[selector] = tuple(dict.fromkeys((*dd_sites.get(selector, ()), *evidence)))
+                    step_gates = tuple(gates)
+                    bypass = []
+                    if 'COND' in options and options['COND']:
+                        site = step_overrides.get('COND', ('', card.site))[1]
+                        gate = JclGate('COND', site, options['COND'], depth)
+                        node = graph.add(frontier, gate)
+                        frontier, bypass = [(node, 'run')], [(node, 'bypass')]
+                        step_gates += ((gate, 'run'),)
+                    if kind == 'exec-pgm':
+                        load = [entry for key, entry in dd.items() if key.split('#', 1)[0] == 'STEPLIB']
+                        if not load and joblib:
+                            load = joblib
+                        library = self.batch_library(load)
+                        related.extend(entry.site for entry in load)
+                    else:
+                        library = 'proc-default'
+                        if jcllib:
+                            order = params(jcllib.args).get('ORDER', '').strip('()')
+                            library = 'proc:' + ','.join(dsn.strip(" '\"") for dsn in operands(order))
+                            related.append(jcllib.site)
+                    role = 'program' if kind == 'exec-pgm' else 'proc'
+                    in_stream = inline.get(name, ()) if role == 'proc' else ()
+                    target_scope = member if not jcllib else self.sources.get(jcllib.site.path, member)
+                    if in_stream:
+                        targets, competing = [source], len(in_stream) != 1
+                    else:
+                        targets, competing = (self.lookup(target_scope, role, name, library=library)
+                                              if has_name(name) and '&' not in name else ([], False))
+                    invocation = JclInvocation(member, effective, (*path, marker), callers, kind, name, dd,
+                                               step_gates, tuple(targets), competing or len(targets) > 1,
+                                               library, tuple(dict.fromkeys(related)), dd_sites)
+                    graph.invocations.append(invocation)
+                    proc = targets[0] if role == 'proc' and len(targets) == 1 and not competing else None
+                    key = (proc.path, name) if in_stream and proc else (proc.path, '') if proc else None
+                    if proc and key not in seen and (in_stream or proc.path in self.lines):
+                        child = in_stream[0] if in_stream else jcl_cards(self.lines[proc.path])
+                        scoped_exec = {}
+                        proc_symbols = {}
+                        for option, value in options.items():
+                            param, dot, step = option.partition('.')
+                            if dot:
+                                scoped_exec[step, param] = value, step_overrides.get(option, ('', card.site))[1]
+                            elif param not in ('COND', 'PGM', 'PROC'):
+                                proc_symbols[param] = value
+                        prefix = marker + '.'
+                        scoped_exec.update({(step[len(prefix):], param): value for (step, param), value in exec_overrides.items()
+                                            if step.startswith(prefix)})
+                        frontier = expand(proc, child, symbols, proc_symbols, scoped_exec,
+                                          {k: (v, dd_sites[k]) for k, v in dd.items()}, invocation.path,
+                                          (*callers, card.site), seen | {key}, frontier, step_gates, jcllib, joblib, job_gate)
+                    else:
+                        if role == 'program':
+                            graph.unbound_dd.extend((member, entry) for k, entry in dd.items() if '.' in k)
+                        node = graph.add(frontier, invocation)
+                        frontier = [(node, 'next')]
+                        if job_gate:
+                            # A JOB condition can terminate the rest of the job
+                            # after a step returns. It is one authored condition.
+                            test = graph.add(frontier, job_gate)
+                            job_exits.append((test, 'end-job'))
+                            frontier = [(test, 'continue-job')]
+                    frontier += bypass
+            for node, _, first in reversed(stack):
+                frontier += [(node, 'false')] if first is None else first
+            names_ = {card.name for card, *_ in events if card.op == 'EXEC'}
+            graph.unbound_dd.extend((member, override) for k, (override, _) in dd_overrides.items()
+                                    if '.' not in k or k.partition('.')[0] not in names_)
+            return frontier
+
+        frontier = expand(source, entry, {}, {}, {}, {}, (), (), {(source.path, '')}, [(0, 'next')], ())
+        graph.connect(frontier + job_exits, 1)
+        return graph
+
+    def database_bindings(self, source, unit, lines):
+        statements, objects = {}, set()
+        for kind, site, line, body, complete in database_blocks(lines):
+            if kind != 'SQL':
+                continue
+            names_, _, known = sql_statement(body)
+            objects.update(names_)
+            known = known and complete
+            statements[site] = names_, known
+            for key in names_:
+                self.database.uses[source.side][key].add((source.path, line.site))
+            if not known:
+                self.database.open_sites['dynamic or incomplete SQL'].add(line.site)
+            if unit:
+                state = 'resolved:literal' if known else 'unknown:symbolic'
+                unit.db.add(f'{SQL_STATEMENT}={state}@{site}')
+                if not known:
+                    unit.gaps.add(f'KEY:sql:{unit.id}@{site}')
+        self.database.sql[source.path] = statements
+        if unit:
+            for kind, name in objects:
+                present = self.database.present((kind, name))
+                state = 'resolved' if present else 'missing'
+                unit.db.add(f'{name}={state}:literal')
+                if not present:
+                    unit.gaps.add(pregap('sql-table', source=source, name=name))
 
     def data_bindings(self):
         """Resolve DDs and CICS resources; retain operation evidence independently of allocation."""
-        selects = re.compile(rf'\bSELECT\s+(?:OPTIONAL\s+)?({NAME})\s+ASSIGN\s+(?:TO\s+)?({LITERAL}|{NAME})')
-        sql = re.compile(r'\bEXEC\s+SQL\s+(.*?)\bEND-EXEC\b', re.S)
-        programs = {}
+        self.dataset_gaps = {}
+        self.dataset_evidence = defaultdict(set)
+        self.dataset_open_modes = defaultdict(list)
+        profiles = {}
+        traces = {}
+        program_lines = {}
         for source in self.universe.sources:
             if source.role != 'program' or source.path not in self.lines:
                 continue
             unit = self.by_id.get(self.ids.get(source.path))
-            lines = unit.expanded if unit else self.lines[source.path]
-            text = logical(lines)
-            file_names = {fname: dd.strip("'\"") for fname, dd in selects.findall(text)}
-            records = {}
-            for fd in re.finditer(rf'(?m)^\s*FD\s+({NAME})\b[^.]*\.\s*01\s+({NAME})', text):
-                records[fd[2]] = fd[1]
-            ops = defaultdict(set)
-            # EXEC CICS operations are handled separately, never as native COBOL file verbs.
-            native_code = COMMAND.sub(' ', strip_quoted(text))
-            for match in re.finditer(rf'\b(READ|START|RETURN|WRITE|REWRITE|DELETE)\s+({NAME})', native_code):
-                fname = records.get(match[2], match[2])
-                if fname in file_names:
-                    ops[file_names[fname]].add({'READ': 'read', 'START': 'read', 'RETURN': 'read', 'WRITE': 'write',
-                                                'REWRITE': 'update', 'DELETE': 'delete'}[match[1]])
-            for match in re.finditer(rf'\bOPEN\s+(INPUT|OUTPUT|I-O|EXTEND)\s+({NAME})', native_code):
-                if match[2] in file_names:
-                    mode = {'INPUT': 'read', 'OUTPUT': 'create', 'I-O': 'update', 'EXTEND': 'append'}[match[1]]
-                    ops[file_names[match[2]]].add(mode)
-            calls = []
-            for match in CALL.finditer(text):
-                name = literal_name(match[1])
-                if name and name not in PLATFORM:
-                    # A DD selector passed via a call area names one DD, not all DDs in the step.
-                    prefix = text[:match.start()]
-                    selected = list(re.finditer(rf'\bMOVE\s+({LITERAL})\s+TO\s+({NAME}-DD)\b', prefix))
-                    destination = literal_name(selected[-1][1]) if selected else ''
-                    action = re.findall(rf'\bSET\s+{NAME}-(OPEN|READ-K|READ|WRITE|REWRITE|CLOSE)\s+TO\s+TRUE', prefix)
-                    calls.append((name, destination, action[-1] if action else ''))
-            programs[source.path] = ops, calls
+            if unit and unit.expanded:
+                lines = unit.expanded
+            else:
+                candidate = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
+                self.copies(candidate, scoped=True)
+                lines = candidate.expanded
+            program_lines[source.path] = lines
             self.cics_bindings(source, unit)
-            if unit:
-                for match in sql.finditer(text):
-                    dynamic = bool(re.match(r'\s*(?:PREPARE|EXECUTE\s+IMMEDIATE)\b', match[1]))
-                    site = lines[text.count('\n', 0, match.start())]
-                    tokens = re.findall(rf'\b(?:FROM|JOIN|INTO|UPDATE|TABLE)\s+({NAME}(?:\.{NAME})?)', match[1])
-                    for name in tokens:
-                        unit.db.add(f'{name}=missing:literal@{site.site}')
-                    if dynamic:
-                        unit.db.add(f'{site.site}=unknown:symbolic@{site.site}')
-                        unit.gaps.add(pregap('sql', caller=unit.id, site=site))
+            self.database_bindings(source, unit, lines)
 
-        def program_ops(source, name, selected='', action='', seen=frozenset()):
-            result = defaultdict(set)
-            pp, _ = self.lookup(source, 'program', name)
-            for program in pp:
-                if program.path in seen or program.path not in programs:
-                    continue
-                ops, calls = programs[program.path]
-                for dd, actions in ops.items():
-                    if not selected or selected == dd:
-                        if action in ('READ', 'READ-K', 'WRITE', 'REWRITE'):
-                            result[dd].update(actions & {{'READ': 'read', 'READ-K': 'read', 'WRITE': 'write', 'REWRITE': 'update'}[action]})
-                        elif not action or action == 'OPEN':
-                            result[dd].update(actions)
-                for target, dd, operation in calls:
-                    for bound_dd, directions in program_ops(program, target, dd, operation, seen | {program.path}).items():
-                        result[bound_dd].update(directions)
-            return result
+        def profile(source):
+            if source.path not in program_lines:
+                return None
+            if source.path not in profiles:
+                profiles[source.path] = BatchProgram(source, program_lines[source.path])
+            return profiles[source.path]
 
-        def run_job(source, owner, unit, lines, inherited, overrides, seen):
-            cards = list(jcl_cards(lines))
-            symbols = dict(inherited)
-            steps = []
-            current = None
-            last_dd = ''
-            for card in cards:
-                if card.op == 'PROC':
-                    symbols = params(card.args) | symbols
-                elif card.op == 'SET':
-                    symbols.update(params(substitute(card.args, symbols)))
-                elif card.op == 'EXEC':
-                    current = [card, {}, symbols.copy()]
-                    steps.append(current)
-                    last_dd = ''
-                elif card.op == 'DD' and current:
-                    if card.name:
-                        last_dd = card.name
-                        current[1][last_dd] = card
-                    elif last_dd:
-                        ordinal = 2
-                        while f'{last_dd}#{ordinal}' in current[1]:
-                            ordinal += 1
-                        current[1][f'{last_dd}#{ordinal}'] = card
-            for card, dd_cards, symbols in steps:
-                kind, name = execution(card)
-                name = substitute(name, symbols)
-                prefix = card.name + '.'
-                for key, override in overrides.items():
-                    if not key.startswith(prefix):
-                        continue
-                    dd = key[len(prefix):]
-                    original = dd_cards.get(dd)
-                    if original and not override.args.startswith(('*', 'DATA', 'DUMMY')) and not original.deck:
-                        dd_cards[dd] = Card(dd, 'DD', f'{original.args},{override.args}', override.site)
-                    else:
-                        dd_cards[dd] = override
-                if kind == 'exec-proc':
-                    options, _ = self.lookup(source, 'proc', name)
-                    for proc in options:
-                        if proc.path in self.lines and proc.path not in seen:
-                            option_params = params(substitute(card.args, symbols))
-                            nested = {key: dd for key, dd in dd_cards.items()}
-                            run_job(proc, owner, unit, self.lines[proc.path], symbols | option_params, nested, seen | {proc.path})
+        def resolve(source, name):
+            if not name or name in PLATFORM:
+                return None
+            targets, competing = self.lookup(source, 'program', name)
+            return profile(targets[0]) if len(targets) == 1 and not competing else None
+
+        def program_ops(program, inputs, callers, seen):
+            key = program.source.path, tuple(sorted(inputs.items()))
+            if key not in traces:
+                traces[key] = program.trace(inputs, resolve)
+            native, calls, open_dispatch = traces[key]
+            if open_dispatch:
+                return [], [(program.source, callers[-1])]
+            # A top-level SELECT/FD binds its own syntactic I/O sites to the
+            # step. Only called uses need the caller's path and dispatch proof.
+            if not callers:
+                native = [use for items in program.uses.values() for use in items]
+            uses = [replace(use, callers=callers) for use in native]
+            unresolved = []
+            for pc, values in calls.items():
+                target, actuals = program.calls[pc]
+                if target in PLATFORM:
                     continue
-                ops = program_ops(source, name)
+                site = program.flow.tokens[pc].line
+                callee = resolve(program.source, target)
+                if not callee or callee.source.path in seen:
+                    unresolved.append((program.source, site))
+                    continue
+                mapping = program.argument_map(callee, actuals)
+                if any(mapping.get(field) not in values for field in callee.required):
+                    unresolved.append((program.source, site))
+                    continue
+                supplied = {formal: values[actual] for formal, actual in mapping.items() if actual in values}
+                nested, gaps = program_ops(callee, supplied, (*callers, site), seen | {callee.source.path})
+                uses.extend(nested)
+                unresolved.extend(gaps)
+            return uses, unresolved
+
+        def unit_for(source):
+            return self.by_id.get(self.ids.get(source.path))
+
+        def run_job(root, root_unit, lines):
+            graph = self.expanded_jcl(root, jcl_cards(lines))
+            for _, override in graph.unbound_dd:
+                self.add_dataset(root_unit, root, '', set(), override.site, detail=override.name)
+            for invocation in graph.invocations:
+                card, name, source = invocation.card, invocation.name, invocation.source
+                dd_cards = {key: entry for key, entry in invocation.dd.items() if '.' not in key}
+                if invocation.kind != 'exec-pgm':
+                    # Only opaque proc calls retain DDs that cannot be tied to a step.
+                    if any(node is invocation for node in graph.nodes):
+                        for key, entry in invocation.dd.items():
+                            dsn = params(entry.args).get('DSN', params(entry.args).get('DSNAME', ''))
+                            if dsn:
+                                self.add_dataset(root_unit, root, dsn, set(), entry.site, detail=key)
+                            self.dataset_gap('dataset-binding', root_unit, root, entry.site,
+                                             f'No proved proc step for DD {key}')
+                    continue
+                owners = {root_unit.id if root_unit else root.key: (root_unit, root)}
+                for location in (*invocation.callers, card.site):
+                    if (member := self.sources.get(location.path)) and member.role == 'proc':
+                        proc = unit_for(member)
+                        owners[proc.id if proc else member.key] = proc, member
+
+                def record(dsn, directions, site, *, users=(), detail='', evidence=(), operations=()):
+                    recipients = dict(owners)
+                    for user in users:
+                        if user:
+                            unit = unit_for(user)
+                            recipients[unit.id if unit else user.key] = unit, user
+                    for unit, owner in recipients.values():
+                        self.add_dataset(unit, owner, dsn, directions, site, detail=detail,
+                                         origin=(root_unit, root), evidence=evidence, operations=operations)
+
+                use_by_dd = defaultdict(list)
                 controls = []
                 for dd, entry in dd_cards.items():
                     if dd.split('#', 1)[0] not in ('SYSIN', 'SYSTSIN'):
                         continue
                     controls.extend(entry.deck)
-                    dsn = params(substitute(entry.args, symbols)).get('DSN', '')
-                    member = re.search(r'\(([A-Z][A-Z0-9]+)\)', dsn)
-                    if member:
-                        defs, _ = self.lookup(source, 'control member', member[1])
-                        for control in defs:
-                            controls.extend(self.lines.get(control.path, []))
-                            if unit:
-                                unit.support.add(control.path)
-                text = logical(controls)
-                if name == 'IDCAMS':
-                    for direction, dd in re.findall(r'\b(INFILE|OUTFILE)\s*\(\s*([A-Z0-9_]+)', text):
-                        ops[dd].add('read' if direction == 'INFILE' else 'write')
-                    for direction, dsn in re.findall(rf'\b(INFILE|OUTFILE|INDATASET|OUTDATASET|DELETE)\s*\(?\s*({DSN_VALUE})', text):
-                        if direction.endswith('DATASET') or direction == 'DELETE':
-                            self.add_dataset(unit, owner, dsn, {'delete' if direction == 'DELETE' else 'read' if direction.startswith('IN') else 'write'}, card.site)
-                    for dsn in DSNAME.findall(text):
-                        self.add_dataset(unit, owner, dsn, {'create'}, card.site)
-                elif name in ('SORT', 'IEBGENER'):
-                    for allocated in dd_cards:
-                        dd = allocated.split('#', 1)[0]
-                        if name == 'SORT' and dd.startswith('SORTIN') or name == 'IEBGENER' and dd == 'SYSUT1':
-                            ops[dd].add('read')
-                        if name == 'SORT' and (dd.startswith('SORTOUT') or re.search(rf'\b(?:FNAMES|FILES)\s*=\s*\(?{re.escape(dd)}\b', text)) or name == 'IEBGENER' and dd == 'SYSUT2':
-                            ops[dd].add('write')
-                for dd, entry in dd_cards.items():
-                    args = params(substitute(entry.args, symbols))
+                    args = params(entry.args)
                     dsn = args.get('DSN', args.get('DSNAME', ''))
-                    if not dsn:
+                    member = re.search(rf'\(({NAME})\)', dsn)
+                    if member:
+                        defs, competing = self.lookup(source, 'control member', member[1])
+                        if (len(defs) == 1 and not competing and defs[0].path in self.lines
+                                and not re.search(r'[&*]', dsn)):
+                            controls.extend(self.lines[defs[0].path])
+                            for owner_unit, _ in owners.values():
+                                if owner_unit:
+                                    owner_unit.support.add(defs[0].path)
+                        else:
+                            self.dataset_gap('dataset-binding', root_unit, root, entry.site,
+                                             f'Control member for DD {dd} not proved')
+                text = logical(controls)
+
+                def control_use(dd, action, pos=None):
+                    site = card.site if pos is None else controls[text.count('\n', 0, pos)]
+                    use_by_dd[dd].append(DatasetUse(None, dd, action, site))
+
+                if name == 'IDCAMS':
+                    for match in re.finditer(rf'\b(INFILE|OUTFILE)\s*\(\s*({NAME})', text):
+                        control_use(match[2], 'read' if match[1] == 'INFILE' else 'write', match.start())
+                    for match in re.finditer(rf'\b(INDATASET|OUTDATASET|DELETE)\s*\(?\s*[\'\"]?({DSN_VALUE})', text):
+                        direction = {'INDATASET': 'read', 'OUTDATASET': 'write', 'DELETE': 'delete'}[match[1]]
+                        record(match[2], {direction}, controls[text.count('\n', 0, match.start())])
+                    for match in DSNAME.finditer(text):
+                        record(match[1], {'create'}, controls[text.count('\n', 0, match.start())])
+                elif name == 'SORT':
+                    for dd in {d.split('#', 1)[0] for d in dd_cards}:
+                        if re.fullmatch(r'SORTIN(?:\d\d)?', dd):
+                            control_use(dd, 'read')
+                        if dd == 'SORTOUT':
+                            control_use(dd, 'write')
+                    for match in re.finditer(rf'\b(?:FNAMES|FILES)\s*=\s*(\([^()]+\)|{NAME})', text):
+                        for dd in re.findall(NAME, match[1]):
+                            if dd != 'SORTOUT':
+                                control_use(dd, 'write', match.start())
+                elif name == 'IEBGENER':
+                    control_use('SYSUT1', 'read')
+                    control_use('SYSUT2', 'write')
+                elif name == 'DFHCSDUP':
+                    for verb, action in ((r'DEFINE|ALTER|DELETE|COPY|ADD|REMOVE|RENAME|APPEND', 'update'),
+                                         (r'LIST|EXTRACT', 'read')):
+                        if match := re.search(rf'(?m)^\s*(?:{verb})\b', text):
+                            control_use('DFHCSD', action, match.start())
+                elif not invocation.competing and len(invocation.targets) == 1 and (program := profile(invocation.targets[0])):
+                    uses, uncertain = program_ops(program, {}, (), {program.source.path})
+                    for use in uses:
+                        use_by_dd[use.dd].append(use)
+                    for caller, site in uncertain:
+                        key = self.dataset_gap('dataset-call-binding', root_unit, root, site,
+                                               'No unique CALL target/USING layout or reaching dispatch value')
+                        if (caller_unit := unit_for(caller)):
+                            caller_unit.gaps.add(key)
+                for dd, uses in use_by_dd.items():
+                    if dd not in dd_cards:
+                        for use in uses:
+                            record('', set(), use.callers[-1] if use.callers else use.site, detail=dd,
+                                   users=(use.source,), evidence=(card.site, use.site, *use.callers))
+                for dd, entry in dd_cards.items():
+                    args = params(entry.args)
+                    dsn = args.get('DSN', args.get('DSNAME', ''))
+                    first = next(operands(entry.args), '')
+                    if not dsn and (first in ('*', 'DATA', 'DUMMY') or entry.deck or 'SYSOUT' in args
+                                    or 'DSN' not in args and 'DSNAME' not in args and 'SPACE' in args):
                         continue
-                    directions = set(ops.get(dd.split('#', 1)[0], ()))
+                    if not dsn and dd in {'SYSPRINT', 'SYSOUT'} and 'DSN' not in args and 'DSNAME' not in args and not entry.args:
+                        continue
+                    uses = use_by_dd.get(dd.split('#', 1)[0], ())
+                    by_consumer = defaultdict(set)
+                    for use in uses:
+                        if use.action.startswith('open:'):
+                            self.dataset_open_modes[root.scope, dsn, use.dd].append(use)
+                        elif use.action != 'close':
+                            by_consumer[use.source.path if use.source else ''].add(use.action)
+                    directions = set().union(*by_consumer.values())
                     disposition = args.get('DISP', '')
-                    if name == 'IEFBR14' and re.match(r'\([^,]+,DELETE(?:,|\))', disposition):
+                    if name == 'IEFBR14' and re.match(r'\([^,]+,\s*DELETE(?:,|\))', disposition):
                         directions.add('delete')
                     if re.match(r'\(?NEW\b', disposition):
                         directions.add('create')
-                    if re.match(r'\(?MOD\b', disposition) and 'write' in directions and not re.match(r'\(MOD,DELETE\b', disposition):
+                    if 'write' in directions and not re.match(r'\(?NEW\b|\(MOD,\s*DELETE\b', disposition) and (
+                            re.match(r'\(?MOD\b', disposition) or any(use.action == 'open:EXTEND' for use in uses)):
                         directions.add('append')
-                    self.add_dataset(unit, owner, dsn, directions, entry.site)
+                    proof = (*invocation.callers, card.site, *invocation.dd_provenance.get(dd, (entry.site,)))
+                    record(dsn, directions, entry.site, detail=dd, evidence=proof, operations=uses)
+                    for path, user in {use.source.path: use.source for use in uses if use.source}.items():
+                        consumer = unit_for(user)
+                        actions = by_consumer[path]
+                        consumer_uses = tuple(use for use in uses if use.source and use.source.path == path)
+                        self.add_dataset(consumer, user, dsn, actions, entry.site, detail=dd,
+                                         origin=(root_unit, root), allocation_known='create' in directions,
+                                         evidence=proof, operations=consumer_uses)
         for unit in self.units:
             if unit.kind in ('job', 'proc') and unit.end is not None:
-                run_job(unit.source, unit.source, unit, unit.lines, {}, {}, {unit.source.path})
+                run_job(unit.source, unit, unit.lines)
         for source in self.universe.sources:
             if source.side == 'OUTSIDE' and source.role in ('job', 'proc') and source.path in self.lines:
-                run_job(source, source, None, self.lines[source.path], {}, {}, {source.path})
+                run_job(source, None, self.lines[source.path])
+            elif source.side == 'OUTSIDE' and source.path in self.lines and shell_source(source):
+                # A deployment script names data files only through a folder, so each copy is one open reference.
+                for line in self.lines[source.path]:
+                    if copy := re.match(r'\s*cp\s+(?:-\S+\s+)*(\S+/data/\S+)\s+\S', line.text):
+                        self.add_dataset(None, source, copy[1], {'write'}, line, detail='copy')
+        self.reconcile_dataset_samples()
 
-    def add_dataset(self, unit, source, name, directions, site):
-        normalized = dataset_name(name)
-        if not normalized:
-            if unit:
-                raw = name.strip("'\"")
-                kind = 'dataset-placeholder' if raw == 'NULLFILE' else 'dataset-skipped'
-                if raw and re.fullmatch(DSN_VALUE, raw):
-                    unit.gaps.add(pregap(kind, source=source, name=raw))
+    def reconcile_dataset_samples(self):
+        """Corroborate names from the EBCDIC inventory, without treating data as source definitions."""
+        defined = {name for item in self.datasets['base'] if (name := dataset_name(item))}
+        referenced = {name for unit in self.units for item in unit.dsns if (name := dataset_name(item))}
+        self.dataset_samples = {}
+        for sample in self.universe.sources:
+            if sample.side != 'INSIDE' or sample.role != 'data' or not sample.path.startswith('app/data/EBCDIC/'):
+                continue
+            name = dataset_name(unquote(PurePosixPath(sample.path).name))
+            if not name:
+                continue
+            self.dataset_samples[sample.path] = name, name in defined, name in referenced
+            if name not in defined and name not in referenced:
+                self.dataset_gap('dataset-sample', None, sample, None,
+                                 'EBCDIC inventory filename has no matching base catalogue, definition or dataset reference',
+                                 name=name)
+
+    def dataset_gap(self, kind, unit, source, site, reason, *, name='', origin=None):
+        root_unit, root = origin or (unit, source)
+        key = pregap(kind, source=root, name=name, caller=root_unit.id if root_unit else root.key, site=site)
+        self.__dict__.setdefault('dataset_gaps', {}).setdefault(key, set()).add((site.site if site else source.path, reason))
+        if unit:
+            unit.gaps.add(key)
+        return key
+
+    def add_dataset(self, unit, source, name, directions, site, *, detail='', origin=None,
+                    allocation_known=False, evidence=(), operations=()):
+        normalized, binding = dataset_operand(name)
+        if binding in ('dataset-placeholder', 'dataset-skipped'):
+            self.dataset_gap(binding, unit, source, site, 'Not a countable persistent dataset',
+                             name=normalized, origin=origin)
             return
-        binding = 'symbolic' if '&' in normalized or '*' in normalized else 'literal'
-        resolved = normalized in self.datasets[source.scope]
-        if 'create' in directions or resolved:
+        if not normalized:
+            normalized = f'{site.site}' + (f'#{detail}' if detail else '')
+        if binding == 'symbolic':
+            state = 'unknown'
+            self.dataset_gap('dataset-binding', unit, source, site, f'Unproved dataset operand for {detail or "reference"}',
+                             origin=origin)
+        elif allocation_known or 'create' in directions or any(normalized in names_ for names_ in self.datasets.values()):
             state = 'resolved'
         else:
-            state = 'missing' if binding == 'literal' else 'unknown'
+            state = 'missing'
+            self.dataset_gap('dataset', unit, source, site, 'No definition or catalogue entry', name=normalized,
+                             origin=origin)
+        if not directions:
+            self.dataset_gap('dataset-direction', unit, source, site, f'No proved record operation for {detail or "reference"}',
+                             origin=origin)
         if unit:
             old = unit.dsns.get(normalized)
             if not old or old[0] != 'resolved':
                 unit.dsns[normalized] = state, binding
-            if state != 'resolved':
-                unit.gaps.add(pregap('dataset', source=source, name=normalized))
-            if not directions and state == 'resolved':
-                unit.gaps.add(pregap('dataset-direction', caller=unit.id, site=site))
-        elif binding == 'literal':
-            self.peer_refs[source.path]['dataset', normalized] = state == 'resolved', True
+        elif source.side == 'OUTSIDE':
+            reference = 'dataset', normalized
+            present, known = self.peer_refs[source.path].get(reference, (False, False))
+            self.peer_refs[source.path][reference] = present or state == 'resolved', known or binding == 'literal'
+        owner = unit.id if unit else source.key
         for direction in directions or {'unknown'}:
-            self.operations[source.scope, normalized].add((unit.id if unit else source.key, direction, site.site))
+            self.operations[source.scope, normalized].add((owner, direction, site.site))
+            sites = self.__dict__.setdefault('dataset_evidence', defaultdict(set))
+            associated = {direction} if direction != 'append' else {'write', 'open:EXTEND'}
+            lines = (line for use in operations if use.action in associated for line in (*use.callers, use.site))
+            sites[owner, normalized, direction].update(line.site for line in (site, *evidence, *lines))
 
 
 @dataclass(frozen=True)
 class Token:
     value: str
     line: Line
+    boundary: str = ''
 
 
 @dataclass
@@ -1610,6 +4600,7 @@ class Paragraph:
     last: int
     lines: list[Line]
     section: bool = False
+    qualifier: str = ''
     decisions: int = 0
     nesting: int = 0
 
@@ -1620,26 +4611,96 @@ class Region:
     head: int
     end: int
     branches: list[int] = field(default_factory=list)
+    depth: int = 0
+    body: int = 0
+    latch: int = -1
+
+
+@dataclass(frozen=True)
+class Loop:
+    enter: bool
+    bypass: bool
+    repeat: bool
+    finish: bool
+    count: int | None = None
+
+
+@dataclass(frozen=True)
+class CountedLoop:
+    head: int
+    body: int
+    latch: int
+    join: int
+    count: int
+    end: int | None  # Inline scope; out-of-line calls suspend the counter until the range returns.
+
+
+@dataclass(frozen=True)
+class LoopProgress:
+    remaining: tuple[tuple[int, int], ...]
 
 
 CONTROL = frozenset(('ACCEPT', 'ADD', 'ALTER', 'CALL', 'CANCEL', 'CLOSE', 'COMPUTE',
                      'CONTINUE', 'DELETE', 'DISPLAY', 'DIVIDE', 'ELSE', 'EVALUATE', 'EXEC',
-                     'EXIT', 'GO', 'GOBACK', 'IF', 'INITIALIZE', 'INSPECT', 'MERGE', 'MOVE',
+                     'EXIT', 'GO', 'GOBACK', 'IF', 'INITIALIZE', 'INSPECT', 'JSON', 'MERGE', 'MOVE',
                      'MULTIPLY', 'NEXT', 'OPEN', 'PERFORM', 'READ', 'RELEASE', 'RETURN',
                      'REWRITE', 'SEARCH', 'SET', 'SORT', 'START', 'STOP', 'STRING',
-                     'SUBTRACT', 'UNSTRING', 'WHEN', 'WRITE'))
+                     'SUBTRACT', 'UNSTRING', 'WHEN', 'WRITE', 'XML'))
 SCOPE_END = frozenset('END-' + verb for verb in (
     'ACCEPT ADD CALL COMPUTE DELETE DISPLAY DIVIDE EVALUATE EXEC IF JSON MULTIPLY PERFORM '
     'READ RETURN REWRITE SEARCH START STRING SUBTRACT UNSTRING WRITE XML').split())
-STATEMENT_BOUNDARY = CONTROL | SCOPE_END | {'.'}
+STATEMENT_BOUNDARY = CONTROL | SCOPE_END | {'.', ''}
 CONDITION_BOUNDARY = STATEMENT_BOUNDARY | {'UNTIL', 'AFTER'}
+IO_PHRASES = {('AT', 'END'): 'end', ('END',): 'end', ('INVALID', 'KEY'): 'key',
+              ('ON', 'SIZE', 'ERROR'): 'size', ('SIZE', 'ERROR'): 'size',
+              ('ON', 'OVERFLOW'): 'overflow', ('OVERFLOW',): 'overflow',
+              ('ON', 'EXCEPTION'): 'exception', ('EXCEPTION',): 'exception'}
+IO_VERBS = {
+    'end': {'READ', 'RETURN', 'SEARCH'}, 'key': {'READ', 'WRITE', 'REWRITE', 'DELETE', 'START'},
+    'size': {'ADD', 'COMPUTE', 'DIVIDE', 'MULTIPLY', 'SUBTRACT'},
+    'overflow': {'STRING', 'UNSTRING', 'CALL'},
+    'exception': {'ACCEPT', 'CALL', 'DISPLAY', 'JSON', 'XML'},
+}
+LITERAL_PREFIXES = frozenset(('B', 'BX', 'G', 'N', 'NX', 'U', 'UX', 'X', 'Z'))
 CONDITION_WORDS = frozenset(('IS', 'NOT', 'NUMERIC', 'ALPHABETIC', 'POSITIVE', 'NEGATIVE', 'ZERO', 'ZEROS',
                             'ZEROES', 'EQUAL', 'GREATER', 'LESS', 'THAN', 'TO', 'OR', 'AND', 'TRUE', 'FALSE',
                             'SPACES', 'SPACE', 'ALL', 'HIGH-VALUES', 'LOW-VALUES', 'HIGH-VALUE', 'LOW-VALUE',
                             'OTHER', 'ALSO', 'THROUGH', 'THRU', 'QUOTES', 'QUOTE', 'NULL', 'NULLS'))
 PARAGRAPH = re.compile(rf'^ {{0,3}}({NAME})(?:\s+(SECTION)(?:\s+\d+)?)?\s*\.(?:\s|$)')
 PACKED = re.compile(r'(?<![\w-])(?:COMP(?:UTATIONAL)?(?:-[345])?|PACKED-DECIMAL|BINARY(?:-(?:CHAR|SHORT|LONG|DOUBLE))?)(?![\w-])')
-REFMOD = re.compile(rf'\b{NAME}\s*\([^():]*:[^()]*\)')
+
+
+class ReferenceModification:
+    """Recognize colon selectors on data names and on balanced subscript suffixes."""
+
+    @staticmethod
+    def finditer(text):
+        stack = []
+        reference = False
+        for token in TOKEN.finditer(text):
+            word = token[0].upper()
+            if word == '(':
+                stack.append((reference, None))
+                reference = False
+            elif word == ':':
+                if stack and stack[-1][0]:
+                    stack[-1] = True, token
+                reference = False
+            elif word == ')':
+                reference, colon = stack.pop() if stack else (False, None)
+                if colon is not None:
+                    yield colon
+                    reference = False
+            else:
+                if word == '.':
+                    stack.clear()
+                reference = word not in STATEMENT_BOUNDARY and has_name(word) and not word.isdigit()
+
+    def search(self, text):
+        return next(self.finditer(text), None)
+
+
+REFMOD = ReferenceModification()
 
 CICS_FILE_OPS = dict.fromkeys(('READ', 'READNEXT', 'READPREV', 'STARTBR'), 'read') | {
     'WRITE': 'write', 'REWRITE': 'update', 'DELETE': 'delete',
@@ -1892,24 +4953,92 @@ def display_pct(value):
 
 
 def variable(tokens):
-    return any(re.search('[A-Z]', token) and has_name(token) and token not in CONDITION_WORDS for token in tokens)
+    """Test data operands, not function names, literal syntax or figurative constants."""
+    non_operands = CONDITION_WORDS | {'ARE', 'OF', 'IN', 'THEN', 'ANY', 'LENGTH', 'ADDRESS',
+                                     'FUNCTION', 'INFINITY', 'NAN', 'EXCEPTION', 'EXIT'}
+    i = 0
+    while i < len(tokens):
+        word = tokens[i]
+        if word == 'FUNCTION':
+            i += 2  # Arguments, if any, are checked on their own.
+            continue
+        if tokens[i:i+2] in (['LENGTH', 'OF'], ['ADDRESS', 'OF']):
+            i += 3
+            while tokens[i:i+1] in (['OF'], ['IN']):
+                i += 2
+            continue
+        if word in LITERAL_PREFIXES and i + 1 < len(tokens) and re.fullmatch(LITERAL, tokens[i + 1]):
+            i += 2
+            continue
+        if (word not in non_operands and re.search('[A-Z]', word) and has_name(word)
+                and not re.fullmatch(r'\d+E[+-]?\d+', word)):
+            return True
+        i += 1
+    return False
+
+
+def constant_condition(tokens):
+    """Prove only simple literal truth values; leave collating and numeric options open."""
+    if tokens in (['TRUE'], ['FALSE']):
+        return tokens == ['TRUE']
+    if tokens in (['NOT', 'TRUE'], ['NOT', 'FALSE']):
+        return tokens[-1] == 'FALSE'
+    if len(tokens) < 3:
+        return None
+    left, right = tokens[0], tokens[-1]
+    if not all(re.fullmatch(r'[+-]?\d{1,38}', item) for item in (left, right)):
+        return None
+    op = [part for part in tokens[1:-1] if part not in ('IS', 'TO', 'THAN')]
+    negate = op[:1] == ['NOT']
+    if negate:
+        op.pop(0)
+    lhs, rhs = int(left), int(right)
+    if op in (['='], ['EQUAL']):
+        truth = lhs == rhs
+    elif op in (['<'], ['LESS']):
+        truth = lhs < rhs
+    elif op in (['>'], ['GREATER']):
+        truth = lhs > rhs
+    elif op == ['<', '=']:
+        truth = lhs <= rhs
+    elif op == ['>', '=']:
+        truth = lhs >= rhs
+    elif op == ['<', '>']:
+        truth = lhs != rhs
+    else:
+        return None
+    return truth != negate
 
 
 class CobolFlow:
     """Token-index graph with contextual PERFORM continuation frames."""
 
+    EXACT_TIMES_LIMIT = 16
+
     def __init__(self, lines):
         self.tokens = []
         self.paragraphs = []
         self.paragraph_at = []
-        self.starts = {}
+        self.labels = defaultdict(list)
         self.ranges = {}
+        self.unresolved = set()
         self.regions = []
+        self.anchors = {}
+        self._reach = None
+        self._exception_edges = defaultdict(set)
         self.decisions = Counter()
         self.floor_sites = set()
+        self.floor_branches = set()
         self.jumps = {}
         self.handlers = {}
+        self.handler_updates = {}
+        self.handler_dispatch = {}
         self.performs = {}
+        self.perform_sites = {}
+        self.calls = {}
+        self.counted_loops = {}
+        self.counted_latches = {}
+        self.widened_loops = set()
         self.exits = set()
         self.skip = {}
         self.resume = defaultdict(set)
@@ -1917,7 +5046,11 @@ class CobolFlow:
         self.nestings = []
         self.friction = dict.fromkeys(FRICTION, 0)
         text = logical(lines)
-        procedure = PROCEDURE.search(text)
+        procedure = re.search(r'(?m)^[ \t]*PROCEDURE\s+DIVISION(?:\s+(?:USING|CHAINING|RETURNING|RAISING)\b[^.]*)?\s*\.',
+                              strip_quoted(text))
+        if procedure and STATEMENT_BOUNDARY.intersection(TOKEN.findall(procedure[0][:-1])):
+            procedure = None  # A missing header period cannot borrow a statement's period.
+        self.has_procedure = procedure is not None
         data_end = procedure.start() if procedure else len(text)
         data = strip_quoted(text[:data_end])
         self.friction['redefines'] = len(re.findall(r'\bREDEFINES\b', data))
@@ -1929,40 +5062,154 @@ class CobolFlow:
             rest = lines[first:]
             if offset and rest:
                 line = rest[0]
-                rest = [Line(line.path, line.number, line.text[offset:], line.included_from), *rest[1:]]
+                rest = [replace(line, text=line.text[offset:]), *rest[1:]]
+                if not rest[0].text.strip() and line.end_number:
+                    first_body = 1
+                    while (first_body < len(rest) and rest[first_body].continuation
+                           and rest[first_body].path == line.path and rest[first_body].number <= line.end_number):
+                        first_body += 1
+                    rest = rest[first_body:]
             self.blocks(rest)
         self.words = [token.value for token in self.tokens]
-        self.parse()
+        self.stop = len(self.words)
+        if self.tokens:
+            self.exits.add(self.action(self.stop - 1, 'stop'))
+            self.parse()
 
     def blocks(self, lines):
         current = Paragraph('(entry)', 0, 0, [])
         self.paragraphs.append(current)
+        section = ''
+
+        def token(value, line, boundary=''):
+            self.tokens.append(Token(value, line, boundary))
+            self.paragraph_at.append(current)
+
+        def finish(line):
+            token('', line, 'end')
+            current.last = len(self.tokens)
+
+        if lines:
+            token('', lines[0], 'entry')
         for line in lines:
             text = line.text.upper()
             match = PARAGRAPH.match(text)
             if match and match[1] not in STATEMENT_BOUNDARY:
-                current.last = len(self.tokens)
-                current = Paragraph(match[1], len(self.tokens), 0, [], bool(match[2]))
-                self.starts.setdefault(current.name, len(self.tokens))
+                finish(current.lines[-1] if current.lines else line)
+                if match[2]:
+                    section = match[1]
+                current = Paragraph(match[1], len(self.tokens), 0, [], bool(match[2]),
+                                    '' if match[2] else section)
+                self.labels[current.name].append(current)
                 self.paragraphs.append(current)
+                token('', line, 'entry')
                 text = text[match.end():]
-            if line.text.strip():
+            if text.strip() or match or line.continuation:
                 current.lines.append(line)
             for value in TOKEN.findall(text):
-                self.tokens.append(Token(value, line))
-                self.paragraph_at.append(current)
-        current.last = len(self.tokens)
-        for i, paragraph in enumerate(self.paragraphs):
-            end = paragraph.last
+                token(value, line)
+        if lines:
+            finish(current.lines[-1] if current.lines else lines[-1])
+        section_end = len(self.tokens) - 1
+        for paragraph in reversed(self.paragraphs):
+            self.ranges[paragraph.first] = section_end if paragraph.section else paragraph.last - 1
             if paragraph.section:
-                end = next((following.first for following in self.paragraphs[i + 1:] if following.section), len(self.tokens))
-            self.ranges[paragraph.name] = end
+                section_end = paragraph.first - 1
+
+    def procedure_operand(self, start):
+        """Read a procedure-name and any explicit section qualifier, without binding it."""
+        words = self.words
+        if start >= len(words) or not has_name(words[start]) or words[start] in STATEMENT_BOUNDARY:
+            return (), start
+        if words[start + 1:start + 2] in (['OF'], ['IN']):
+            if start + 2 < len(words) and has_name(words[start + 2]) and words[start + 2] not in STATEMENT_BOUNDARY:
+                return (words[start], words[start + 2]), start + 3
+            return (words[start], '?'), start + 2
+        return (words[start],), start + 1
+
+    def procedure_target(self, reference, site):
+        if reference:
+            choices = self.labels[reference[0]]
+            if len(reference) == 2:
+                choices = [p for p in choices if p.qualifier == reference[1]]
+            elif len(choices) > 1:
+                current = self.paragraph_at[site]
+                section = current.name if current.section else current.qualifier
+                local = [p for p in choices if section and p.qualifier == section]
+                choices = local or choices
+            if len(choices) == 1:
+                return choices[0].first
+        self.unresolved.add((site, ' OF '.join(reference), 'ambiguous' if reference and choices else 'missing'))
+        return None
+
+    def action(self, site, kind):
+        """Add a synthetic graph node with the statement's original source location."""
+        pc = len(self.tokens)
+        if kind != 'stop':
+            self.anchors[pc] = site
+        self.tokens.append(Token('', self.tokens[site].line, kind))
+        self.words.append('')
+        self.paragraph_at.append(self.paragraph_at[site])
+        return pc
+
+    def phrase(self, start):
+        negative = self.words[start:start+1] == ['NOT']
+        begin = start + negative
+        for length in (3, 2, 1):
+            kind = IO_PHRASES.get(tuple(self.words[begin:begin + length]))
+            if kind:
+                return kind, negative, begin + length
+        return '', False, start
 
     def condition(self, start):
         end = start
-        while end < len(self.words) and self.words[end] not in CONDITION_BOUNDARY:
+        while end < self.stop and self.words[end] not in CONDITION_BOUNDARY and not self.phrase(end)[0]:
             end += 1
         return self.words[start:end], end
+
+    def loop_header(self, start):
+        end = start
+        while end < self.stop and self.words[end] not in STATEMENT_BOUNDARY and not self.phrase(end)[0]:
+            end += 1
+            if self.words[end-1:end+1] == ['UNTIL', 'EXIT']:
+                end += 1
+        return self.words[start:end], end
+
+    @staticmethod
+    def test_after(header):
+        return any(header[i:i+2] == ['TEST', 'AFTER'] for i in range(len(header)))
+
+    @classmethod
+    def loop_options(cls, header, conditions):
+        truth = constant_condition(conditions[0]) if len(conditions) == 1 else None
+        if 'FOREVER' in header or conditions == [['EXIT']] or truth is False:
+            return Loop(True, False, True, False)
+        if 'TIMES' in header:
+            operand = ' '.join(header[:header.index('TIMES')])
+            if match := re.fullmatch(r'([+-]?) ?([0-9]+)', operand):
+                digits = match[2].lstrip('0')
+                if match[1] == '-' or not digits:
+                    return Loop(False, True, False, True)
+                limit = str(cls.EXACT_TIMES_LIMIT)
+                count = (cls.EXACT_TIMES_LIMIT + 1 if (len(digits), digits) > (len(limit), limit)
+                         else int(digits))
+                return Loop(True, False, count > 1, True, count)
+            return Loop(True, True, True, True)
+        after = cls.test_after(header)
+        if truth is True:
+            return Loop(after, not after, False, True)
+        return Loop(True, not after, True, True)
+
+    def connect_loop(self, head, latch, body, join, loop, end=None):
+        self.branch_to(head, ([body] if loop.enter else []) + ([join] if loop.bypass else []))
+        self.branch_to(latch, ([body] if loop.repeat else []) + ([join] if loop.finish else []))
+        if loop.count is not None and loop.count > 1:
+            counted = CountedLoop(head, body, latch, join, loop.count, end)
+            self.counted_loops[head] = self.counted_latches[latch] = counted
+
+    def branch_to(self, pc, targets):
+        self.skip[pc] = -1
+        self.resume[pc].update(targets)
 
     def add(self, site, count=1):
         self.decisions[site] += count
@@ -1974,250 +5221,580 @@ class CobolFlow:
             self.add(i, len(operators))
             self.cognitive += 1 + sum(a != b for a, b in zip(operators, operators[1:]))
 
+    def cics_flow(self, site, command):
+        verb = command[0]
+        if verb in ('RETURN', 'XCTL', 'ABEND'):
+            self.exits.add(site)
+        if verb == 'HANDLE' and command[1:2] in (['ABEND'], ['CONDITION']):
+            options = cics_options(command[2:]) or {}
+            updates = {}
+
+            def label(key, operand):
+                reference = (operand[0],) if len(operand) == 1 else (
+                    (operand[0], operand[2]) if len(operand) == 3 and operand[1] in ('IN', 'OF') else ())
+                updates[key] = self.procedure_target(reference, site)
+                self.add(site)
+                self.friction['handler'] += 1
+
+            if command[1] == 'ABEND':
+                if options.keys() & {'CANCEL', 'RESET'}:
+                    updates['ABEND'] = None
+                elif options.get('LABEL'):
+                    label('ABEND', options['LABEL'][0])
+                elif any(options.get('PROGRAM', ())):
+                    self.friction['handler'] += 1
+                    updates['ABEND'] = None  # The handler is external to the procedure graph.
+            else:
+                for kind, args in options.items():
+                    if kind in ('NOHANDLE', 'RESP', 'RESP2'):
+                        continue
+                    if args[0]:
+                        label(kind, args[0])
+                    else:
+                        updates[kind] = None
+            self.handler_updates[site] = updates
+            self.handlers[site] = tuple(target for target in updates.values() if target is not None)
+        elif verb == 'ABEND':
+            if 'CANCEL' not in (cics_options(command[1:]) or {}):
+                self.handler_dispatch[site] = 'abend'
+        elif verb not in ('RETURN', 'XCTL'):
+            options = cics_options(command[1:])
+            if options is not None and not options.keys() & {'NOHANDLE', 'RESP', 'RESP2'}:
+                self.handler_dispatch[site] = 'condition'
+
     def parse(self):
         words = self.words
         scope = []
         altered = defaultdict(set)
-        skips = []
-        search = False
-        prev_else = False
+        unbound_jumps = defaultdict(set)
+        structured = {'IF', 'EVALUATE', 'PERFORM'}
+        regions_at = {}
+        loops = {}
+        exits_from = defaultdict(list)
         i = 0
 
-        def close(region, at, period=False):
-            region.end = at
-            if region.kind == 'IF':
-                self.resume[region.head].add(region.branches[0] + 1 if region.branches else at)
-                if region.branches:
-                    self.skip[region.branches[0]] = at
-            elif region.kind == 'EVALUATE':
-                for j, branch in enumerate(region.branches):
-                    cond, body = self.condition(branch + 1)
-                    if j + 1 < len(region.branches) and body == region.branches[j + 1]:
-                        continue
-                    preceding = j
-                    while preceding and self.condition(region.branches[preceding - 1] + 1)[1] == region.branches[preceding]:
-                        preceding -= 1
-                    self.resume[region.head].add(body)
-                    if cond != ['OTHER'] and body < at and (variable(self.condition(region.head + 1)[0]) or variable(cond)):
-                        self.floor_sites.add(region.branches[preceding])
-                    if j + 1 < len(region.branches):
-                        skips.append((region.branches[j + 1], at))
-                if not any(words[b + 1:b + 2] == ['OTHER'] for b in region.branches):
-                    self.resume[region.head].add(at)
-                self.skip[region.head] = -1  # only take one of the alternatives
-            return at + int(not period)
+        def open_region(kind):
+            region = Region(kind, i, self.stop, depth=depth)
+            self.regions.append(region)
+            regions_at[i] = region
+            scope.append(region)
+            if kind in structured:
+                self.nestings.append(depth + 1)
+                paragraph = self.paragraph_at[i]
+                paragraph.nesting = max(paragraph.nesting, depth + 1)
+            return region
 
-        while i < len(words):
+        def close(region, at):
+            region.end = at
+            head = region.head
+            explicit = words[at] == 'END-' + region.kind
+            join = at + explicit
+            if region.kind == 'IF':
+                alternate = region.branches[0] if region.branches else at
+                truth = constant_condition(self.condition(head + 1)[0])
+                self.branch_to(head, ([region.body] if truth is not False else [])
+                               + ([alternate + bool(region.branches)] if truth is not True else []))
+                if region.branches:
+                    self.skip[alternate] = at
+                    inner = regions_at.get(alternate + 1)
+                    if inner and inner.kind == 'IF' and (inner.end == at or
+                            inner.end + 1 == at and words[inner.end] == 'END-IF'):
+                        self.cognitive -= 1 + inner.depth  # ELSE and nested IF penalty
+            elif region.kind in ('EVALUATE', 'SEARCH'):
+                matches = [b for b in region.branches if words[b] == 'WHEN']
+                # An arm reaching the next marker joins instead of falling into that arm.
+                for branch in region.branches:
+                    self.skip[branch] = at
+                exhausted = next((self.phrase(b)[2] for b in region.branches if words[b] != 'WHEN'), at)
+                cases = []
+                shared_body = at
+                for branch in reversed(matches):
+                    cond, body = self.condition(branch + 1)
+                    if body not in region.branches:
+                        shared_body = body
+                    cases.append((branch, cond, shared_body))
+                if region.kind == 'SEARCH':
+                    cases.reverse()
+                    tests = [self.action(branch, 'when') for branch, _, _ in cases]
+                    self.branch_to(head, [*tests[:1], exhausted])
+                    serial = words[head+1:head+2] != ['ALL']
+                    for idx, (_, _, target) in enumerate(cases):
+                        alternate = tests[idx + 1] if idx + 1 < len(tests) else head if serial else exhausted
+                        self.branch_to(tests[idx], (target, alternate))
+                else:
+                    subject = self.condition(head + 1)[0]
+                    selector = variable(subject)
+                    targets = []
+                    for _, cond, target in reversed(cases):
+                        if cond == ['OTHER'] or cond == ['ANY'] and 'ALSO' not in subject:
+                            truth = True
+                        elif subject in (['TRUE'], ['FALSE']):
+                            test = constant_condition(cond)
+                            truth = None if test is None else test == (subject == ['TRUE'])
+                        else:
+                            truth = constant_condition([*subject, '=', *cond]) if len(subject) == len(cond) == 1 else None
+                        if truth is not False:
+                            targets.append(target)
+                        if truth is True:
+                            break
+                        if truth is None and target < at and (selector or variable(cond)):
+                            self.floor_branches.add((head, target))
+                    else:
+                        targets.append(at)
+                    self.branch_to(head, targets)
+            elif region.kind == 'PERFORM':
+                loop = loops.get(head)
+                if loop:
+                    self.connect_loop(head, region.latch, region.body, join, loop, end=at)
+                    if explicit:
+                        self.branch_to(at, (region.latch,))
+                else:
+                    self.branch_to(head, (region.body,))
+                for site, cycle in exits_from[head]:
+                    self.branch_to(site, (region.latch if cycle and loop else join,))
+            else:
+                clauses = [self.phrase(branch) for branch in region.branches]
+                self.branch_to(head, (body for _, _, body in clauses))
+                if {kind for kind, negative, _ in clauses if negative} != {kind for kind, negative, _ in clauses if not negative}:
+                    self.resume[head].add(at)
+                for branch in region.branches:
+                    self.skip[branch] = at
+
+        def select(kinds):
+            for index in reversed(range(len(scope))):
+                if scope[index].kind in kinds:
+                    while len(scope) > index + 1:
+                        close(scope.pop(), i)
+                    return scope[-1]
+            return None
+
+        while i < self.stop:
             word = words[i]
             nxt = words[i+1:i+4]
-            depth = len(scope)
-            if word == '.':
-                for region in reversed(scope):
-                    close(region, i, True)
-                scope.clear()
-                search = False
+            depth = sum(region.kind in structured for region in scope)
+            phrase, negative, body = self.phrase(i)
+            if word != 'SEARCH' and any(word in verbs for verbs in IO_VERBS.values()):
+                operand_end = i + 1
+                while (words[operand_end] not in STATEMENT_BOUNDARY
+                       and not self.phrase(operand_end)[0]):
+                    operand_end += 1
+                if word in IO_VERBS.get(self.phrase(operand_end)[0], ()):
+                    open_region(word)
+            if word in ('.', ''):
+                while scope:
+                    close(scope.pop(), i)
             elif word in ('IF', 'EVALUATE'):
-                ancestor_else_if = prev_else and word == 'IF'
-                if ancestor_else_if:
-                    self.cognitive -= 1  # ELSE IF has no increment for ELSE
-                region = Region(word, i, len(words))
-                self.regions.append(region)
-                scope.append(region)
-                self.nestings.append(depth + 1)
-                self.paragraph_at[i].nesting = max(self.paragraph_at[i].nesting, depth + 1)
-                self.cognitive += 1 if ancestor_else_if else 1 + depth
-                condition, _ = self.condition(i + 1)
+                region = open_region(word)
+                self.cognitive += 1 + depth
+                condition, region.body = self.condition(i + 1)
                 self.logical_decisions(i, condition)
                 if word == 'IF':
                     self.add(i)
                     if variable(condition):
                         self.floor_sites.add(i)
-            elif word.startswith('END-') and word[4:] in ('IF', 'EVALUATE', 'PERFORM'):
-                if scope and scope[-1].kind == word[4:]:
+                i = region.body - 1
+            elif word in SCOPE_END:
+                if select({word[4:]}):
                     close(scope.pop(), i)
             elif word == 'ELSE':
-                if scope and scope[-1].kind == 'IF':
-                    scope[-1].branches.append(i)
+                region = select({'IF'})
+                if region:
+                    region.branches.append(i)
                     self.cognitive += 1
-            elif word == 'SEARCH':
-                search = True
-            elif word == 'END-SEARCH':
-                search = False
             elif word == 'WHEN':
-                if search:
-                    self.add(i)
-                    self.cognitive += 1 + depth
-                elif scope and scope[-1].kind == 'EVALUATE':
-                    scope[-1].branches.append(i)
-                    if nxt[:1] != ['OTHER']:
+                region = select({'SEARCH', 'EVALUATE'})
+                if region:
+                    region.branches.append(i)
+                    if region.kind == 'SEARCH':
                         self.add(i)
-                self.logical_decisions(i, self.condition(i + 1)[0])
+                        self.cognitive += 1 + region.depth
+                    elif nxt[:1] != ['OTHER']:
+                        self.add(i)
+                condition, end = self.condition(i + 1)
+                self.logical_decisions(i, condition)
+                i = end - 1
+            elif phrase:
+                region = select(IO_VERBS[phrase])
+                if region:
+                    region.branches.append(i)
+                    if not negative:
+                        self.add(i)
+                        self.cognitive += 1 + region.depth
+                i = body - 1
+            elif word == 'SEARCH':
+                open_region(word)
             elif word == 'PERFORM':
-                name = nxt[0] if nxt else ''
-                out_of_line = name in self.starts
-                entry = self.starts.get(name)
-                end_name = name
-                j = i + (2 if out_of_line else 1)
-                if out_of_line and nxt[1:2] in (['THRU'], ['THROUGH']) and len(nxt) == 3:
-                    self.friction['perform_thru'] += 1
-                    end_name = nxt[2]
-                    j += 2
-                header = []
-                k = j
-                while k < len(words) and words[k] not in STATEMENT_BOUNDARY:
-                    header.append(words[k])
-                    k += 1
-                looping = any(w in ('UNTIL', 'TIMES', 'VARYING') for w in header)
+                name = words[i + 1]
+                reference, j = self.procedure_operand(i + 1)
+                if name in ('WITH', 'TEST', 'UNTIL', 'VARYING', 'FOREVER') or words[j:j+1] in (['TIMES'], ['(']):
+                    reference, j = (), i + 1
+                entry = end = None
+                if reference:
+                    entry = self.procedure_target(reference, i)
+                    end = self.ranges.get(entry)
+                    if words[j:j+1] in (['THRU'], ['THROUGH']):
+                        self.friction['perform_thru'] += 1
+                        last, j = self.procedure_operand(j + 1)
+                        destination = self.procedure_target(last, i)
+                        end = self.ranges.get(destination)
+                        if entry is not None and end is not None and end < entry:
+                            self.unresolved.add((i, ' OF '.join(last), 'reversed THRU range'))
+                            end = None
+                header, k = self.loop_header(j)
+                looping = any(w in ('UNTIL', 'TIMES', 'VARYING', 'FOREVER') for w in header)
+                conditions = []
                 for pos, marker in enumerate(header):
                     if marker in ('UNTIL', 'TIMES'):
                         self.add(i)
                     if marker == 'UNTIL':
-                        self.logical_decisions(i, self.condition(j + pos + 1)[0])
+                        until = header[pos + 1:]
+                        condition = until[:until.index('AFTER')] if 'AFTER' in until else until
+                        conditions.append(condition)
+                        self.logical_decisions(i, condition)
+                latch = i
                 if looping:
                     self.cognitive += 1 + depth
-                    if 'VARYING' in header or 'TIMES' in header or any(
-                            word_ == 'UNTIL' and variable(self.condition(j + pos + 1)[0]) for pos, word_ in enumerate(header)):
-                        self.floor_sites.add(i)
-                if out_of_line and end_name in self.ranges:
-                    self.performs[i] = (entry, self.ranges[end_name], k, looping)
-                elif not out_of_line and (looping or name in CONTROL or name in ('WITH', 'FOREVER')):
-                    region = Region('PERFORM', i, len(words))
-                    self.regions.append(region)
-                    scope.append(region)
-                    self.nestings.append(depth + 1)
-                    self.paragraph_at[i].nesting = max(self.paragraph_at[i].nesting, depth + 1)
-            elif word == 'GO' and nxt[:1] == ['TO']:
+                    loops[i] = self.loop_options(header, conditions)
+                    latch = self.action(i, 'loop-test')
+                    times = header[:header.index('TIMES')] if 'TIMES' in header else []
+                    if variable(times) or any(map(variable, conditions)):
+                        self.floor_sites.add(latch if self.test_after(header) and not times else i)
+                if reference:
+                    self.perform_sites[i] = entry, end
+                    invoke = self.action(i, 'perform-call') if looping else i
+                    if looping:
+                        self.connect_loop(i, latch, invoke, k, loops[i])
+                    self.skip[invoke] = -1
+                    if entry is not None and end is not None and (not looping or loops[i].enter):
+                        call = entry, end, latch if looping else k
+                        self.calls[invoke] = call
+                        self.performs[invoke] = (*call, False)  # bypasses are already explicit graph arcs
+                else:
+                    region = open_region(word)
+                    region.body = k
+                    region.latch = latch
+                i = k - 1
+            elif word == 'GO':
                 targets = []
-                j = i + 2
-                while j < len(words) and words[j] in self.starts:
-                    targets.append(self.starts[words[j]])
-                    j += 1
-                computed = words[j:j+2] == ['DEPENDING', 'ON']
-                if computed:
-                    self.add(i, len(targets))
-                    targets.append(min(j + 3, len(words)))
+                written = 0
+                j = i + 1 + (nxt[:1] == ['TO'])
+                while j < len(words) and words[j] != 'DEPENDING':
+                    reference, j = self.procedure_operand(j)
+                    if not reference:
+                        break
+                    written += 1
+                    target = self.procedure_target(reference, i)
+                    if target is None:
+                        unbound_jumps[i].add(reference)
+                    else:
+                        targets.append(target)
+                if words[j:j+2] == ['DEPENDING', 'ON']:
+                    self.add(i, written)
+                    self.resume[i].add(self.condition(j + 2)[1])
                 self.jumps[i] = targets
                 self.cognitive += 1
                 self.friction['goto'] += 1
             elif word == 'ALTER':
                 j = i + 1
-                while j + 4 < len(words) and words[j + 1:j + 4] == ['TO', 'PROCEED', 'TO']:
-                    if words[j] in self.starts and words[j + 4] in self.starts:
-                        altered[self.starts[words[j]]].add(self.starts[words[j + 4]])
-                    j += 5
+                while True:
+                    reference, j = self.procedure_operand(j)
+                    if not reference or words[j:j+3] != ['TO', 'PROCEED', 'TO']:
+                        break
+                    destination, j = self.procedure_operand(j + 3)
+                    origin = self.procedure_target(reference, i)
+                    target = self.procedure_target(destination, i)
+                    if origin is not None:
+                        altered[origin].add((destination, target))
                 self.cognitive += 1
                 self.friction['alter'] += 1
             elif word == 'NEXT' and nxt[:1] == ['SENTENCE']:
-                self.jumps[i] = [next((j + 1 for j in range(i + 2, len(words)) if words[j] == '.'), len(words))]
+                self.jumps[i] = [next((j + 1 for j in range(i + 2, self.stop) if words[j] == '.'), self.stop)]
             elif (word == 'GOBACK' or (word, *nxt[:1]) in (('STOP', 'RUN'), ('EXIT', 'PROGRAM'))):
                 self.exits.add(i)
+            elif word == 'EXIT' and nxt[:1] in (['PERFORM'], ['PARAGRAPH'], ['SECTION']):
+                if nxt[0] == 'PERFORM':
+                    region = next((r for r in reversed(scope) if r.kind == 'PERFORM'), None)
+                    if region:
+                        exits_from[region.head].append((i, nxt[1:2] == ['CYCLE']))
+                else:
+                    paragraph = self.paragraph_at[i]
+                    if nxt[0] == 'SECTION' and paragraph.qualifier:
+                        paragraph = next(p for p in reversed(self.labels[paragraph.qualifier])
+                                         if p.section and p.first <= paragraph.first)
+                    end = self.ranges[paragraph.first] if nxt[0] == 'SECTION' else paragraph.last - 1
+                    self.branch_to(i, (end,))
+                i += 1 + (nxt[:2] == ['PERFORM', 'CYCLE'])
             elif word == 'EXEC':
-                end = next((j for j in range(i + 1, len(words)) if words[j] == 'END-EXEC'), len(words))
-                if nxt[:1] == ['CICS']:
-                    if nxt[1:2] in (['RETURN'], ['XCTL'], ['ABEND']):
-                        self.exits.add(i)
-                    elif nxt[1:3] in (['HANDLE', 'ABEND'], ['HANDLE', 'CONDITION']) and 'CANCEL' not in words[i+2:end]:
-                        body = words[i+2:end]
-                        labels = [body[j + 2] for j in range(len(body) - 3)
-                                  if body[j + 1] == '(' and body[j + 3] == ')' and body[j] not in ('PROGRAM', 'RESP')]
-                        if labels:
-                            self.handlers[i] = [self.starts[label] for label in labels if label in self.starts]
-                            self.friction['handler'] += len(labels)
-                            self.add(i, len(labels))
-                self.skip[i] = min(end + 1, len(words))
+                end = next((j for j in range(i + 1, self.stop) if words[j] == 'END-EXEC'), self.stop - 1)
+                if nxt[:1] == ['CICS'] and i + 2 < end:
+                    self.cics_flow(i, words[i+2:end])
+                self.skip[i] = end + 1
                 i = end
-            elif ((word, *nxt[:1]) in (('AT', 'END'), ('INVALID', 'KEY'))
-                  or word == 'ON' and nxt[:1] in (['SIZE'], ['OVERFLOW'], ['EXCEPTION'])):
-                if words[i-1:i] not in (['NOT'], ['END']):
-                    self.add(i)
-                    self.cognitive += 1 + depth
             elif word in ('INSPECT', 'STRING', 'UNSTRING'):
                 self.friction[word.lower()] += 1
-            elif word == 'CALL' and nxt and not literal_name(nxt[0]):
-                self.friction['dynamic_call'] += 1
-            prev_else = word == 'ELSE'
+            elif word == 'CALL' and nxt:
+                operand = nxt[0]
+                prefixed_literal = operand in LITERAL_PREFIXES and len(nxt) > 1 and re.fullmatch(LITERAL, nxt[1])
+                if has_name(operand) and not operand.isdecimal() and operand not in STATEMENT_BOUNDARY and not prefixed_literal:
+                    self.friction['dynamic_call'] += 1
             i += 1
-        for region in reversed(scope):
-            close(region, len(words))
-        for start, end in skips:
-            self.skip[start] = end
+        while scope:
+            close(scope.pop(), self.stop)
         for site, targets in self.jumps.items():
             start = self.paragraph_at[site].first
             if start in altered and words[site] == 'GO':
-                options = set(targets) | altered[start]
-                self.add(site, len(options - set(targets)))
+                options = set(targets)
+                options.update(target for _, target in altered[start] if target is not None)
+                names = unbound_jumps[site] | {name for name, target in altered[start] if target is None and name}
+                self.add(site, max(0, len(options) + len(names) - 1))
                 targets[:] = sorted(options)
-        procedure = '\n'.join(strip_quoted(line.text.upper()) for p in self.paragraphs for line in p.lines)
-        self.friction['refmod'] = len(REFMOD.findall(procedure))
+            if words[site] == 'GO' and not targets and not unbound_jumps[site] and start not in altered:
+                self.unresolved.add((site, '', 'missing ALTER destination'))
+        procedure = logical([line for paragraph in self.paragraphs for line in paragraph.lines])
+        self.friction['refmod'] = sum(1 for _ in REFMOD.finditer(procedure))
+
+    def local_successors(self, pc):
+        """Return ordinary, structured-branch and jump successors, without PERFORM or handler transfers."""
+        if pc in self.exits:
+            return set()
+        targets = set(self.resume.get(pc, ()))
+        if pc in self.jumps:
+            targets.update(self.jumps[pc])
+        else:
+            proceed = self.skip.get(pc, pc + 1)
+            if 0 <= proceed < len(self.tokens):
+                targets.add(proceed)
+        return targets
+
+    def handler_successors(self, pc, enabled):
+        active = dict(enabled)
+        updates = self.handler_updates.get(pc, {})
+        active.update(updates)
+        enabled = tuple(sorted((key, target) for key, target in active.items() if target is not None))
+        yield from ((target, enabled) for target in self.local_successors(pc))
+        for key, target in enabled:
+            registered = key in updates
+            dispatch = self.handler_dispatch.get(pc)
+            if registered or dispatch == ('abend' if key == 'ABEND' else 'condition'):
+                # An abend exit cannot handle its own abend unless registered again.
+                state = tuple(pair for pair in enabled if pair[0] != 'ABEND') if key == 'ABEND' else enabled
+                yield target, state
+
+    def loop_successors(self, pc, enabled, progress, *, widen=True):
+        """Apply TIMES guards to the same local arcs used by the structural graph."""
+        counted = self.counted_loops.get(pc)
+        latch = self.counted_latches.get(pc)
+        if not (progress or counted or latch):
+            yield from ((target, state, progress) for target, state in self.handler_successors(pc, enabled))
+            return
+        remaining = dict(progress)
+        allowed = None
+        if counted:
+            remaining[pc] = counted.count
+        if latch:
+            left = remaining.get(latch.head)
+            if left is None:
+                return
+            if left > 1:
+                remaining[latch.head] = left - 1
+                allowed = (latch.body,)
+            elif latch.count <= self.EXACT_TIMES_LIMIT:
+                del remaining[latch.head]
+                allowed = (latch.join,)
+            elif widen:
+                # The proven prefix is complete. Zero marks the widened tail, not an
+                # exact zero count: either arc is possible, but neither proves reachability.
+                self.widened_loops.add(latch.head)
+                remaining[latch.head] = 0
+                allowed = (latch.body, latch.join)
+            else:
+                return
+        for target, state in self.handler_successors(pc, enabled):
+            if allowed is not None and target not in allowed:
+                continue
+            anchor = self.anchors.get(target, target)
+            next_progress = []
+            for head, left in remaining.items():
+                loop = self.counted_loops[head]
+                if (target in (loop.body, loop.latch)
+                        or loop.end is not None and head <= anchor <= loop.end):
+                    next_progress.append((head, left))
+            yield target, state, tuple(next_progress)
+
+    def successor_steps(self, pc, frames=(), enabled=()):
+        """Yield (token, PERFORM frames, CICS handlers) for context-sensitive dataflow.
+
+        Start at (0, (), ()). Frames carry local loop counters as well as range returns.
+        Consumers interpreting values across recursion must summarize recursive calls
+        themselves; a repeated range frame does not imply a successful return.
+        """
+        if not 0 <= pc < len(self.tokens):
+            return
+        loop_frame = bool(frames and isinstance(frames[-1], LoopProgress))
+        parent = frames[:-1] if loop_frame else frames
+        progress = frames[-1].remaining if loop_frame else ()
+        if parent and pc == parent[-1][0]:
+            yield parent[-1][1], parent[:-1], enabled
+        elif pc in self.calls:
+            start, end, resume = self.calls[pc]
+            frame = end, resume
+            if frame not in frames:
+                yield start, (*frames, frame), enabled
+        else:
+            for target, state, counters in self.loop_successors(pc, enabled, progress):
+                yield target, (*parent, LoopProgress(counters)) if counters else parent, state
 
     def reachable(self):
+        """Return every possibly reachable token index, including structural nodes."""
+        if self._reach is None:
+            self._reach = frozenset(self.walk_reachable(widen=True))
+        return set(self._reach)
+
+    def walk_reachable(self, *, widen):
         reached = set()
-        pending = [(0, (), False)]
+        pending = [((0, -1, ()), 0, (), ())] if self.tokens else []
         visited = set()
+        waiters = defaultdict(set)
+        returned = defaultdict(set)
         while pending:
-            pc, frames, jumped = state = pending.pop()
+            context, pc, enabled, progress = state = pending.pop()
             if state in visited:
                 continue
             visited.add(state)
-            # Running off a range's end returns to its caller; a jump to the paragraph after it leaves the range open.
-            if frames and pc == frames[-1][0] and not jumped:
-                pending.append((frames[-1][1], frames[:-1], False))
-                continue
-            if pc >= len(self.words):
-                continue
             reached.add(pc)
-            if pc in self.exits:
-                continue
-            if pc in self.performs:
-                start, end, resume, looping = self.performs[pc]
-                frame = end, resume
-                if start < end and frame not in frames:
-                    pending.append((start, frames + (frame,), False))
-                else:
-                    pending.append((resume, frames, False))
-                if looping:
-                    pending.append((resume, frames, False))
-                continue
-            if pc in self.jumps:
-                # NEXT SENTENCE is also kept in jumps, but it only moves on within ordinary flow.
-                pending.extend((nxt, frames, self.words[pc] == 'GO') for nxt in self.jumps[pc])
-                continue
-            targets = set(self.resume.get(pc, ()))
-            proceed = self.skip.get(pc, pc + 1)
-            if proceed >= 0:
-                targets.add(proceed)
-            pending.extend((nxt, frames, False) for nxt in targets)
-            pending.extend((nxt, frames, True) for nxt in self.handlers.get(pc, ()))
+            if pc == context[1]:
+                # Tabulate returns by range and entry handler state. The waiting caller
+                # keeps its loop counters; a new invocation starts with none of its own.
+                returned[context].add(enabled)
+                pending.extend((caller, continuation, enabled, saved) for caller, continuation, saved in waiters[context])
+            elif pc in self.calls:
+                start, end, continuation = self.calls[pc]
+                callee = start, end, enabled
+                waiters[callee].add((context, continuation, progress))
+                pending.append((callee, start, enabled, ()))
+                pending.extend((context, continuation, state, progress) for state in returned[callee])
+            else:
+                ordinary = self.local_successors(pc)
+                for target, state, counters in self.loop_successors(pc, enabled, progress, widen=widen):
+                    if target not in ordinary:
+                        self._exception_edges[pc].add(target)
+                    pending.append((context, target, state, counters))
         return reached
 
     def essential(self):
-        """Count the decisions that stay: each belongs to its innermost region, because nested structured regions collapse first."""
-        regions = self.regions + [Region('loop', target, site) for site, targets in self.jumps.items()
-                                  for target in targets if target < site]
-        broken = {id(region) for region in regions
-                  if any((region.head <= site < region.end and not region.head <= target <= region.end)
-                         or (not region.head <= site <= region.end and region.head < target < region.end)
-                         for site, targets in self.jumps.items() for target in targets)}
+        """Reduce single-entry, single-exit regions of the statement graph, innermost first."""
+        self.reachable()  # Populate the graph's enabled-handler transfers.
+        graph = {pc: self.local_successors(pc) | set(self.handlers.get(pc, ())) | self._exception_edges.get(pc, set())
+                 for pc in range(len(self.tokens))}
+        invocation_entries = defaultdict(set)
+        for pc, (entry, _, continuation) in self.calls.items():
+            # Summarize matched returns without hiding an alternate entry into a loop.
+            graph[pc].add(continuation)
+            invocation_entries[entry].add(pc)
+        statement_regions = {(region.head, region.end + (region.kind == 'PERFORM' and self.words[region.end] == 'END-PERFORM'))
+                             for region in self.regions if region.kind in ('IF', 'EVALUATE', 'PERFORM')}
 
-        def stays(site):
-            if site in self.jumps or site in self.handlers:
-                return True
-            # A loop can start at the token that heads a statement region; max() then keeps the statement region, listed first.
-            owner = max((region for region in regions if region.head <= site <= region.end),
-                        key=lambda region: region.head, default=None)
-            return id(owner) in broken
+        def interval(head, tail):
+            return set(range(head, tail)) | {pc for pc, anchor in self.anchors.items() if head <= anchor < tail}
 
-        return 1 + sum(count for site, count in self.decisions.items() if stays(site))
+        def walk(links, start, allowed):
+            seen = set()
+            pending = [start]
+            while pending:
+                node = pending.pop()
+                if node in allowed and node not in seen:
+                    seen.add(node)
+                    pending.extend(links[node])
+            return seen
+
+        predecessors = defaultdict(set)
+        for pc, edges in graph.items():
+            for target in edges:
+                predecessors[target].add(pc)
+        regions = {(head, tail, frozenset(interval(head, tail))) for head, tail in statement_regions}
+        for site, targets in self.jumps.items():
+            if self.words[site] != 'GO':
+                continue
+            for target in targets:
+                if target > site:
+                    continue
+                enclosing = {(head, end) for head, end in statement_regions if target <= head <= site < end}
+                tail = max((end for _, end in enclosing), default=max(self.resume.get(site, ()), default=site + 1))
+                allowed = interval(target, tail)
+                # Only take nodes on paths round the back edge, plus the complete arms of
+                # constructs that directly enclose it. Intervening routines are not loop bodies.
+                cycle = walk(graph, target, allowed) & walk(predecessors, site, allowed)
+                if target not in cycle:
+                    continue
+                for head, end in enclosing:
+                    if head in cycle:
+                        cycle.update(interval(head, end))
+                regions.add((target, tail, frozenset(cycle)))
+        uncertain = {site for site, _, _ in self.unresolved}
+        # The AAP retains jumps to the performed range's last paragraph as unstructured.
+        range_end_jumps = {site for site, targets in self.jumps.items()
+                           if any(start is not None and end is not None and start <= site <= end
+                                  and self.paragraph_at[end].first in targets
+                                  for start, end in self.perform_sites.values())}
+        scoped = set().union(*(nodes for _, _, nodes in regions))
+        residual = self.decisions.keys() & (scoped | self.jumps.keys() | self.handlers.keys())
+        represented = {}  # A contracted head may not be split by an overlapping region.
+        ordered = sorted(regions, key=lambda region: (len(region[2]), -region[0], region[1], sorted(region[2])))
+        for head, tail, nodes in ordered:
+            member = nodes & graph.keys()
+            if head not in member or (uncertain | range_end_jumps) & member:
+                continue
+            if any(part & nodes and not part <= nodes for part in represented.values()):
+                continue
+            incoming = {pc for pc in member if predecessors[pc] - member or invocation_entries[pc] - nodes}
+            outgoing = {target for pc in member for target in graph[pc] if target not in member}
+            if incoming - {head} or outgoing - {tail}:
+                continue
+            residual.difference_update(member)
+            for pc in member:
+                for target in graph.pop(pc):
+                    predecessors[target].discard(pc)
+                represented.pop(pc, None)
+            graph[head] = outgoing
+            for target in outgoing:
+                predecessors[target].add(head)
+            represented[head] = nodes
+        return 1 + sum(self.decisions[site] for site in residual)
+
+    def recursive_cycles(self):
+        """Count simple directed PERFORM cycles once, from their lowest paragraph index."""
+        recursive = defaultdict(set)
+        for site, (entry, _, _) in self.calls.items():
+            recursive[self.paragraph_at[site].first].add(entry)
+        count = 0
+        for group in components((src, dest) for src, targets in recursive.items() for dest in targets):
+            for root in sorted(group):
+                allowed = {node for node in group if node >= root}
+                path = {root}
+                stack = [(root, iter(recursive[root] & allowed))]
+                while stack:
+                    current, links = stack[-1]
+                    neighbor = next(links, None)
+                    if neighbor is None:
+                        path.remove(current)
+                        stack.pop()
+                    elif neighbor == root:
+                        count += 1
+                    elif neighbor not in path:
+                        path.add(neighbor)
+                        stack.append((neighbor, iter(recursive[neighbor] & allowed)))
+        return count
 
     def values(self):
-        live = {self.paragraph_at[pc].first for pc in self.reachable()}
-        recursive = defaultdict(set)
-        for site, (entry, _, _, _) in self.performs.items():
-            if entry < len(self.paragraph_at):
-                recursive[self.paragraph_at[site].name].add(self.paragraph_at[entry].name)
-        cycles = components((src, dest) for src, targets in recursive.items() for dest in targets)
-        return dict(vg=1 + sum(self.decisions.values()), vg_floor=1 + sum(self.paragraph_at[site].first in live for site in self.floor_sites),
-                    evg=self.essential(), cognitive=self.cognitive + len(cycles),
+        if not self.has_procedure:
+            return {}
+        live = self.reachable()
+        if self.widened_loops:
+            live = self.walk_reachable(widen=False)
+        floor = len(self.floor_sites & live)
+        floor += sum(head in live for head, _ in self.floor_branches)
+        return dict(vg=1 + sum(self.decisions.values()), vg_floor=1 + floor,
+                    evg=self.essential(), cognitive=self.cognitive + self.recursive_cycles(),
                     max_nesting=max(self.nestings, default=0), avg_nesting=f'{sum(self.nestings) / len(self.nestings):.2f}' if self.nestings else '0.00',
                     **{'fr_' + key: value for key, value in self.friction.items()})
 
@@ -2260,22 +5837,473 @@ def components(edges):
     return cycles
 
 
-def jcl_metrics(lines):
-    decisions = cognitive = depth = 0
-    nesting = []
-    for card in jcl_cards(lines):
-        if card.op == 'IF':
-            depth += 1
-            decisions += 1
-            cognitive += depth
-            nesting.append(depth)
-        elif card.op == 'ENDIF':
-            depth = max(0, depth - 1)
-        elif card.op in ('EXEC', 'JOB') and 'COND' in params(card.args):
-            decisions += 1
-            cognitive += 1 + depth
-            nesting.append(1)
-    return dict(vg=1 + decisions, vg_floor=1 + decisions, evg=1, cognitive=cognitive,
+@dataclass(frozen=True)
+class JclGate:
+    kind: str
+    site: Line
+    condition: str
+    depth: int
+
+
+@dataclass
+class JclInvocation:
+    source: Source                 # Member containing the lexical EXEC.
+    card: Card                     # Effective EXEC, with its original site.
+    path: tuple[str, ...]          # Enclosing proc step names, then this step.
+    callers: tuple[Line, ...]      # Enclosing proc invocation sites.
+    kind: str
+    name: str
+    dd: dict[str, Card]             # Effective DD cards in allocation order.
+    gates: tuple[tuple[JclGate, str], ...]
+    targets: tuple[Source, ...]
+    competing: bool
+    library: str
+    related: tuple[Line, ...]       # Effective EXEC overrides and library evidence.
+    dd_provenance: dict[str, tuple[Line, ...]]
+
+
+@dataclass
+class JclGraph:
+    invocations: list[JclInvocation] = field(default_factory=list)
+    unbound_dd: list[tuple[Source, Card]] = field(default_factory=list)
+    nodes: list[JclGate | JclInvocation | None] = field(default_factory=lambda: [None, None])
+    edges: dict[int, list[tuple[str, int]]] = field(default_factory=lambda: defaultdict(list))
+
+    def connect(self, frontier, node):
+        for parent, branch in frontier:
+            self.edges[parent].append((branch, node))
+
+    def add(self, frontier, value):
+        node = len(self.nodes)
+        self.nodes.append(value)
+        self.connect(frontier, node)
+        return node
+
+
+def jcl_symbols(text, lookup):
+    # Substituted values were evaluated in the namespace that supplied them.
+    # In particular, never reinterpret a caller's unresolved symbol in a proc.
+    def resolve(match):
+        name = match[1]
+        value = lookup(name)
+        return match[0] if value is None else value.strip("'\"")
+
+    return re.sub(r'&&[A-Z0-9@$#_.-]*|&([A-Z][A-Z0-9_@$#]*)\.?',
+                  lambda match: resolve(match) if match[1] else match[0], text)
+
+
+def jcl_defaults(defaults, inherited):
+    def value(name, stack):
+        if name in inherited:
+            return inherited[name]
+        if name not in defaults or name in stack:
+            return None
+        return jcl_symbols(defaults[name], lambda other: value(other, stack | {name}))
+
+    return {name: value(name, set()) for name in defaults} | inherited
+
+
+def jcl_override_dd(original, override):
+    incoming = tuple(operands(override.args))
+    if original is None or override.deck or any(v in ('*', 'DATA', 'DUMMY') for v in incoming):
+        return override
+    if not incoming:
+        return original
+    replacement = params(override.args)
+    if any(key in replacement for key in ('DSN', 'DSNAME', 'SYSOUT')):
+        excluded = {'DSN', 'DSNAME', 'SYSOUT'}
+    else:
+        excluded = set(replacement)
+    kept = (v for v in operands(original.args) if v.partition('=')[0].strip() not in excluded
+            and (not excluded & {'DSN', 'DSNAME', 'SYSOUT'} or v not in ('*', 'DATA', 'DUMMY')))
+    deck = [] if excluded & {'DSN', 'DSNAME', 'SYSOUT'} else original.deck
+    return replace(override, args=','.join((*kept, *incoming)), deck=deck)
+
+
+@dataclass(frozen=True)
+class DatasetUse:
+    source: Source | None
+    dd: str
+    action: str
+    site: Line
+    callers: tuple[Line, ...] = ()
+
+
+class BatchProgram:
+    """SELECT/FD uses and a conservative forward proof for CALL dispatch operands."""
+
+    MODES = {'INPUT', 'OUTPUT', 'I-O', 'EXTEND'}
+    OPERATIONS = {'READ': 'read', 'START': 'read', 'RETURN': 'read', 'WRITE': 'write',
+                  'REWRITE': 'update', 'DELETE': 'delete'}
+    MUTATIONS = {'ACCEPT', 'ADD', 'COMPUTE', 'DIVIDE', 'INITIALIZE', 'INSPECT', 'MULTIPLY',
+                 'STRING', 'SUBTRACT', 'UNSTRING', 'READ', 'RETURN', 'SEARCH'}
+
+    def __init__(self, source, lines):
+        self.source = source
+        text = logical(lines)
+        procedure = PROCEDURE.search(text)
+        data = text[:procedure.start()] if procedure else text
+        using = re.search(r'\bUSING\s+(.+?)(?=\bRETURNING\b|\.$)', procedure[0], re.S) if procedure else None
+        self.formals = tuple(word for word in using[1].split() if word not in ('BY', 'REFERENCE')) if using else ()
+        self.flow = CobolFlow(lines)
+        self.uses = defaultdict(list)
+        self.calls = {}
+        self.effects = {}
+        self.layout = {}
+        self.descendants = defaultdict(set)
+        self.pictures = {}
+        self.conditions = {}
+        self.initial = {}
+        self.dispatch = {}
+        self.writes = set()
+        self.read_layouts(data)
+        args = set(self.formals) | self.affected(self.formals)
+        self.required = set()
+        self.read_statements(data, args)
+        actuals = {arg for _, names_ in self.calls.values() for arg in names_}
+        self.tracked = args | self.affected(actuals) | self.forwarded_fields
+
+    def read_layouts(self, data):
+        entries = list(CICS_DATA_ENTRY.finditer(strip_quoted(data)))
+        roots = defaultdict(list)
+        unsupported = set()
+        current = ''
+        stack = []
+        conditions = Counter(entry[3] for entry in entries if entry[2] == '88')
+        definitions_ = Counter(entry[3] for entry in entries if entry[2] and entry[2] != '88')
+        for i, entry in enumerate(entries):
+            section, level, name = entry.groups()
+            if section:
+                current = ''
+                stack.clear()
+                continue
+            body = data[entry.end():entries[i+1].start() if i+1 < len(entries) else len(data)]
+            if level == '88':
+                value = re.fullmatch(rf'\s+VALUES?\s+(?:IS\s+)?({LITERAL}|\d+)\s*\.?\s*', body)
+                if value and conditions[name] == 1 and current:
+                    self.conditions[name] = current, self.literal(value[1])
+                continue
+            level = int(level)
+            if level in (1, 77):
+                stack.clear()
+            while stack and stack[-1][0] >= level:
+                stack.pop()
+            if level in (66, 78):
+                if stack:
+                    unsupported.add(stack[0][1])
+                current = ''
+                continue
+            current = name
+            stack.append((level, name))
+            if (definitions_[name] != 1 or re.search(r'\b(?:EXTERNAL|GLOBAL|REDEFINES|OCCURS|BASED|RENAMES)\b', strip_quoted(body))
+                    or re.search(r'\b(?:SIGN|SYNC|SYNCHRONIZED|JUSTIFIED)\b', strip_quoted(body))):
+                unsupported.add(stack[0][1])
+            pic = re.search(r'\bPIC(?:TURE)?\s+(?:IS\s+)?([A-Z0-9)(V+-]+)(?:\s+(?:(?:USAGE\s+(?:IS\s+)?)?(COMP(?:-[1-5])?|DISPLAY|BINARY|PACKED-DECIMAL)))?',
+                            strip_quoted(body))
+            if pic:
+                picture = re.sub(r'\(0+(?=\d)', '(', pic[1])
+                self.pictures[name] = picture
+                for _, group in stack:
+                    roots[group].append((stack[0][1], (name, (picture, pic[2] or 'DISPLAY'))))
+                    self.descendants[group].add(name)
+                value = re.search(rf'\bVALUES?\s+(?:IS\s+)?({LITERAL}|\d+)', body)
+                if value and (initial := self.fit(name, self.literal(value[1]))) is not None:
+                    self.initial[name] = initial
+        for group, items in roots.items():
+            if {root for root, _ in items}.isdisjoint(unsupported) and definitions_[group] == 1:
+                self.layout[group] = tuple(item for _, item in items)
+
+    @staticmethod
+    def literal(token):
+        if token.startswith(("'", '"')):
+            return token[1:-1].replace(token[0] * 2, token[0]).rstrip()
+        return token if token.isdecimal() else None
+
+    def fit(self, name, value):
+        if value is None:
+            return None
+        picture = self.pictures.get(name, '')
+        if display := re.fullmatch(r'(X+)(?:\(([0-9]{1,8})\))?', picture):
+            width = int(display[2]) if display[2] else len(display[1])
+            return value[:width].rstrip()
+        if value.isdecimal() and (numeric := re.fullmatch(r'S?(9+)(?:\(([0-9]{1,8})\))?', picture)):
+            width = int(numeric[2]) if numeric[2] else len(numeric[1])
+            return value[-width:].lstrip('0') or '0' if width else None
+        return None
+
+    def affected(self, names):
+        return set().union(*(self.descendants[name] for name in names if name in self.descendants))
+
+    def read_statements(self, data, arguments):
+        selects = re.compile(rf'\bSELECT\s+(?:OPTIONAL\s+)?({NAME})\s+ASSIGN\s+(?:TO\s+)?({LITERAL}|{NAME})')
+        files = {file: name.strip("'\"") for file, name in selects.findall(data) if name not in ('DYNAMIC', 'EXTERNAL')}
+        records = {}
+        predicates = {}
+        dependencies = defaultdict(set)
+        fds = re.compile(rf'\bFD\s+({NAME})\b[^.]*\.(.*?)(?=\b(?:FD|SD)\s+|\b{NAME}\s+SECTION\s*\.|$)', re.S)
+        for fd in fds.finditer(data):
+            records.update(dict.fromkeys(re.findall(rf'(?:^|\n)\s*01\s+({NAME})', fd[2]), fd[1]))
+        words = self.flow.words
+        i = 0
+        while i < len(words):
+            verb = words[i]
+            token = self.flow.tokens[i]
+            if verb == 'EXEC':
+                end = next((j for j in range(i + 1, len(words)) if words[j] == 'END-EXEC'), len(words))
+                touched = self.affected(words[i+1:end])
+                if touched:
+                    self.effects[i] = touched, {}
+                i = end + 1
+                continue
+            end = i + 1
+            if verb in self.OPERATIONS or verb in {'OPEN', 'CLOSE', 'CALL', 'MOVE', 'SET', 'IF', 'EVALUATE'} | self.MUTATIONS:
+                while end < len(words) and words[end] and words[end] not in CICS_STATEMENT:
+                    end += 1
+            body = words[i+1:end]
+            if verb in ('OPEN', 'CLOSE'):
+                mode = 'close' if verb == 'CLOSE' else ''
+                for word in body:
+                    if verb == 'OPEN' and word in self.MODES:
+                        mode = 'open:' + word
+                    elif mode and word in files:
+                        self.uses[i].append(DatasetUse(self.source, files[word], mode, token.line))
+            elif verb in self.OPERATIONS and body and (file := records.get(body[0], body[0])) in files:
+                self.uses[i].append(DatasetUse(self.source, files[file], self.OPERATIONS[verb], token.line))
+            if verb == 'CALL' and body:
+                if 'USING' in body:
+                    names_ = body[body.index('USING')+1:]
+                    names_ = names_[:min((names_.index(w) for w in ('RETURNING', 'GIVING', 'EXCEPTION') if w in names_), default=len(names_))]
+                else:
+                    names_ = []
+                self.calls[i] = literal_name(body[0]), tuple(name for name in names_ if name not in ('BY', 'REFERENCE'))
+                self.writes.update(self.affected(names_))
+                if len(body) > 1 and any(w in body for w in ('RETURNING', 'GIVING')):
+                    positions = [body.index(w) + 1 for w in ('RETURNING', 'GIVING') if w in body]
+                    touched = self.affected(body[min(positions):])
+                    self.effects[i] = touched, {}
+            elif verb == 'MOVE' and 'TO' in body:
+                split = body.index('TO')
+                destinations = body[split+1:]
+                source = body[0] if split == 1 else None
+                touched = self.affected(destinations)
+                # A partial/subscripted store does not prove the whole field.
+                proved = {name: source for name in destinations
+                          if source and self.layout.get(name) and self.layout[name][0][0] == name
+                          and len(self.layout[name]) == 1} if all(has_name(w) for w in destinations) else {}
+                self.effects[i] = touched, proved
+                for name in touched:
+                    dependencies[name].update(self.affected(body[:split]))
+            elif verb == 'SET' and 'TO' in body:
+                split = body.index('TO')
+                assignments = [self.conditions[w] for w in body[:split] if w in self.conditions]
+                self.effects[i] = ({name for name, _ in assignments} | self.affected(body[:split]),
+                                   {name: value for name, value in assignments} if body[split+1:] == ['TRUE'] else {})
+            elif verb in self.MUTATIONS:
+                touched = self.affected(body)
+                self.effects[i] = touched, {}
+                for name in touched:
+                    dependencies[name].update(touched - {name})
+            elif verb in ('IF', 'EVALUATE'):
+                condition, start = self.flow.condition(i + 1)
+                predicates[i] = verb, tuple(condition), start
+            i += 1
+        self.writes.update(name for touched, _ in self.effects.values() for name in touched)
+        # Trace simple field copies into dispatch tests. Any more complex
+        # mutation still keeps its dependency, but cannot prove a value.
+        forwarded = defaultdict(set, {name: {name} for name in arguments})
+        dependents = defaultdict(set)
+        for destination, sources in dependencies.items():
+            for source in sources:
+                dependents[source].add(destination)
+        pending = deque(arguments)
+        while pending:
+            source = pending.popleft()
+            for destination in dependents[source]:
+                new = forwarded[source] - forwarded[destination]
+                if new:
+                    forwarded[destination].update(new)
+                    pending.append(destination)
+        for pc, (verb, condition, start) in predicates.items():
+            fields_ = {self.conditions.get(w, (w, None))[0] for w in condition} & forwarded.keys()
+            if fields_:
+                self.required.update(*(forwarded[name] for name in fields_))
+                self.dispatch[pc] = verb, condition, start, fields_
+        self.forwarded_fields = set(forwarded)
+
+    def native_record_width(self, name):
+        layout = self.layout.get(name, ())
+        if len(layout) == 1 and layout[0][0] == name and not layout[0][1][0].startswith('X'):
+            return 0  # An elementary numeric or alphabetic destination cannot preserve a JOB card.
+        width = 0
+        for _, (picture, usage) in layout:
+            field = re.fullmatch(r'([XA9]+)(?:\(([0-9]{1,8})\))?', picture)
+            if not field or usage != 'DISPLAY':
+                return 0
+            width += int(field[2]) if field[2] else len(field[1])
+        return width
+
+    def native_writes(self, lines):
+        """Yield reachable native WRITEs, with their distinct SELECT/FD allocation."""
+        text = logical(lines)
+        procedure = PROCEDURE.search(strip_quoted(text))
+        if not procedure:
+            return
+        data = text[:procedure.start()]
+        masked = strip_quoted(data)
+        assignments = defaultdict(list)
+        selects = re.compile(rf'\bSELECT\s+(?:OPTIONAL\s+)?({NAME})\s+ASSIGN(?:\s+TO\b)?')
+        for select in selects.finditer(masked):
+            operand_ = re.match(rf'\s+({LITERAL}|{NAME})(?=\s|\.|$)', data[select.end():])
+            raw = operand_[1] if operand_ else ''
+            dd = literal_name(raw) if raw.startswith(("'", '"')) else raw
+            assignments[select[1]].append(dd if dd not in ('DYNAMIC', 'EXTERNAL') else '')
+        records = defaultdict(list)
+        boundaries = list(re.finditer(rf'(?m)(?:^|(?<=\.))[ \t]*(?:(FD|SD)\s+({NAME})\b|{NAME}\s+SECTION\s*\.)',
+                                      masked))
+        for i, fd in enumerate(boundaries):
+            if fd[1] != 'FD':
+                continue
+            body = masked[fd.end():boundaries[i+1].start() if i+1 < len(boundaries) else len(masked)]
+            _, _, layouts = body.partition('.')
+            for record in re.finditer(rf'(?m)(?:^|(?<=\.))[ \t]*01\s+({NAME})\b', layouts):
+                records[record[1]].append(fd[2])
+
+        flow = self.flow
+        embedded = -1
+        reached = flow.reachable()
+        for pc, token in enumerate(flow.tokens):
+            if pc <= embedded or token.boundary:
+                continue
+            if token.value == 'EXEC' and pc in flow.skip:
+                embedded = flow.skip[pc] - 1
+            if token.value != 'WRITE' or pc not in reached or pc + 1 >= len(flow.words):
+                continue
+            record = flow.words[pc+1]
+            files = records.get(record, ())
+            choices = assignments.get(files[0], ()) if len(files) == 1 else ()
+            dd = choices[0] if len(choices) == 1 else ''
+            end = pc + 2
+            while end < len(flow.words) and flow.words[end] not in CICS_STATEMENT | {'BEFORE', 'AFTER', 'ADVANCING'}:
+                end += 1
+            args = flow.words[pc+2:end]
+            if args[:1] == ['FROM']:
+                value = tuple(args[1:])
+            elif not args:
+                value = (record,)
+            else:
+                value = ()  # A qualified or otherwise unsupported record selection is open.
+            yield pc, dd, value, token.line, flow.tokens[end-1].line
+
+    def argument_map(self, callee, actuals):
+        if len(callee.formals) != len(actuals):
+            return {}
+        result = {}
+        for actual, formal in zip(actuals, callee.formals):
+            lhs, rhs = self.layout.get(actual, ()), callee.layout.get(formal, ())
+            if not lhs or [pic for _, pic in lhs] != [pic for _, pic in rhs]:
+                continue
+            result.update((param, arg) for (arg, _), (param, _) in zip(lhs, rhs))
+        return result
+
+    def successors(self, pc, frames):
+        """Traverse the shared contextual graph with the batch tracer's state shape."""
+        targets = {(target, context) for target, context, _ in self.flow.successor_steps(pc, frames)}
+        return sorted(targets, key=lambda successor: successor[0])
+
+    def branch(self, pc, values):
+        verb, condition, first, fields_ = self.dispatch[pc]
+        if not fields_.issubset(values):
+            return None
+        if verb == 'IF':
+            if len(condition) == 1 and condition[0] in self.conditions:
+                name, value = self.conditions[condition[0]]
+                test = values[name] == value
+            elif len(condition) == 3 and condition[1] in ('=', 'EQUAL') and condition[0] in values:
+                value = self.literal(condition[2])
+                if value is None:
+                    return None
+                test = values[condition[0]] == value
+            else:
+                return None
+            if test:
+                return {pc + 1, first}
+            return set(self.flow.resume.get(pc, ())) - {pc + 1, first}
+        if len(condition) != 1 or condition[0] not in values:
+            return None
+        region = next((region for region in self.flow.regions if region.head == pc), None)
+        if region is None:
+            return None
+        matched = False
+        for pos, when in enumerate(region.branches):
+            test, body = self.flow.condition(when + 1)
+            if test != ['OTHER'] and (len(test) != 1 or self.literal(test[0]) is None):
+                return None
+            matched |= test == ['OTHER'] or self.literal(test[0]) == values[condition[0]]
+            if matched and (pos + 1 == len(region.branches) or body != region.branches[pos + 1]):
+                return {body}
+        return {region.end}
+
+    def trace(self, inputs, resolve):
+        values_at = {(0, ()): {k: v for k, v in (self.initial | inputs).items() if k in self.tracked}}
+        pending = deque(values_at)
+        open_dispatch = False
+        while pending:
+            pc, frames = state = pending.popleft()
+            if pc >= len(self.flow.words):
+                continue
+            values = values_at[state]
+            outgoing = values.copy()
+            touched, assigned = self.effects.get(pc, ((), {}))
+            for name in touched:
+                outgoing.pop(name, None)
+            if not self.flow.tokens[pc].line.debug:
+                for name, token in assigned.items():
+                    if name in self.tracked:
+                        value = values.get(token) if self.flow.words[pc] == 'MOVE' and self.literal(token) is None else (
+                            self.literal(token) if self.flow.words[pc] == 'MOVE' else token)
+                        if (value := self.fit(name, value)) is not None:
+                            outgoing[name] = value
+            if pc in self.calls:
+                target, actuals = self.calls[pc]
+                callee = resolve(self.source, target)
+                mapping = self.argument_map(callee, actuals) if callee else {}
+                stable = {actual for formal, actual in mapping.items() if formal not in callee.writes}
+                for name in self.affected(actuals) - stable:
+                    outgoing.pop(name, None)
+            allowed = self.branch(pc, values) if pc in self.dispatch and inputs else None
+            if pc in self.dispatch and inputs and allowed is None:
+                open_dispatch = True
+            successors = self.successors(pc, frames)
+            if allowed is not None:
+                if self.dispatch[pc][0] == 'EVALUATE':
+                    # The selected WHEN body bypasses the graph's unresolved tests.
+                    successors = [(target, frames) for target in sorted(allowed)]
+                else:
+                    successors = [successor for successor in successors if successor[0] in allowed]
+            for successor in successors:
+                old = values_at.get(successor)
+                merged = outgoing if old is None else {k: v for k, v in old.items() if outgoing.get(k) == v}
+                if old != merged:
+                    values_at[successor] = merged
+                    pending.append(successor)
+        reached = set()
+        calls = {}
+        for (pc, _), values in values_at.items():
+            reached.add(pc)
+            if pc in self.calls:
+                existing = calls.get(pc)
+                calls[pc] = values if existing is None else {k: v for k, v in existing.items() if values.get(k) == v}
+        return [use for pc in sorted(reached) for use in self.uses.get(pc, ())], calls, open_dispatch
+
+
+def jcl_metrics(graph):
+    # Parallel arms still count when both lead to one successor. Repeated
+    # evaluations of the same JOB condition are one authored decision.
+    gates = {id(node): node for i, node in enumerate(graph.nodes)
+             if isinstance(node, JclGate) and len(graph.edges[i]) > 1}.values()
+    vg = 1 + len(gates)
+    nesting = [gate.depth + 1 if gate.kind == 'IF' else 1 for gate in gates]
+    return dict(vg=vg, vg_floor=vg, evg=1, cognitive=sum(1 + gate.depth for gate in gates),
                 max_nesting=max(nesting, default=0),
                 avg_nesting=f'{sum(nesting) / len(nesting):.2f}' if nesting else '0.00',
                 **{'fr_' + key: 0 for key in FRICTION})
@@ -2294,11 +6322,15 @@ def paragraph_rows(unit, flow):
         primary, last = next(iter(spans.values()))
         evidence = dict.fromkeys(first.through(end) for first, end in spans.values())
         evidence.update(includes)
+        line_count = len({(line.path, line.number, line.included_from) for line in paragraph.lines})
+        reason = 'Fixed-format paragraph and keyword analysis'
+        if not includes:
+            reason += '; no procedure COPY origin applies to this paragraph'
         yield dict(unit_id=unit.id, paragraph=paragraph.name, path=primary.path,
-                   line_start=primary.number, line_end=last.number, included_from=joined(includes),
-                   vg=1 + paragraph.decisions, nesting=paragraph.nesting, lines=len(paragraph.lines),
-                   flag_vg=yes(paragraph.decisions >= 10), flag_lines=yes(len(paragraph.lines) > 100),
-                   method='script', label='INFERRED', label_reason='Fixed-format paragraph and keyword analysis',
+                   line_start=primary.number, line_end=last.end_number or last.number, included_from=joined(includes),
+                   vg=1 + paragraph.decisions, nesting=paragraph.nesting, lines=line_count,
+                   flag_vg=yes(paragraph.decisions >= 10), flag_lines=yes(line_count > 100),
+                   method='script', label='INFERRED', label_reason=reason,
                    evidence=joined(evidence), gap_id='')
 
 
@@ -2315,32 +6347,58 @@ def collect_metrics(model):
     rows, paragraphs = [], []
     for unit in model.units:
         metrics = {}
+        evidence = [unit.evidence, *sorted(unit.root_sites)]
+        label = 'INFERRED'
+        reason = 'Keyword-based COBOL analysis; not compiler control flow' if unit.kind == 'program' else 'Static JCL statement analysis; execution is not observed'
         if unit.end is not None:
             length = 0 if unit.host else len(unit.lines)
             if unit.kind == 'program':
                 flow = CobolFlow(unit.expanded)
                 metrics = flow.values()
-                if metrics['vg'] > 10:
+                if not flow.has_procedure:
+                    label = 'REQUIRES-SME'
+                    reason = 'No recognizable COBOL PROCEDURE DIVISION; complexity, friction and ranks are unknown'
+                    unit.gaps.add(pregap('cobol-adapter', source=unit.source, name=unit.name))
+                    warn(f'COBOL PROCEDURE DIVISION not recognized: {unit.source.path}')
+                elif metrics['vg'] > 10:
                     paragraphs.extend(paragraph_rows(unit, flow))
+                if flow.widened_loops:
+                    reason += f'; TIMES counts above {flow.EXACT_TIMES_LIMIT} use a conservative tail; vg_floor excludes decisions reached only through it'
+                    for pc in sorted(flow.widened_loops):
+                        line = flow.tokens[pc].line
+                        unit.gaps.add(pregap('procedure-loop-count', caller=unit.id, site=line))
+                        evidence.extend((line.site, *line.copy_sites))
+                if flow.unresolved:
+                    locations = []
+                    for pc, name, state in sorted(flow.unresolved):
+                        line = flow.tokens[pc].line
+                        unit.gaps.add(pregap('procedure-target', source=unit.source, name=name, caller=unit.id, site=line))
+                        evidence.extend((line.site, *line.copy_sites))
+                        locations.append(f'{state} at {line.site}')
+                    reason += '; incomplete procedure target binding (' + ', '.join(dict.fromkeys(locations)) + ')'
             else:
-                metrics = jcl_metrics(unit.lines)
-            metrics.update(active_lines=length, density=f'{100 * metrics["vg"] / length:.4f}' if length else '',
-                           tier=tier(metrics['vg']), friction_sum=sum(metrics['fr_' + key] for key in FRICTION),
-                           flag_nesting=yes(metrics['max_nesting'] > 4), flag_cognitive=yes(metrics['cognitive'] > 15),
-                           fan_in=len(fan_in[unit.id]), fan_out=len(fan_out[unit.id]))
-        reason = 'Keyword-based COBOL analysis; not compiler control flow' if unit.kind == 'program' else 'Static JCL statement analysis; execution is not observed'
+                metrics = jcl_metrics(model.expanded_jcl(unit.source, jcl_cards(unit.lines)))
+            if metrics:
+                metrics.update(density=f'{100 * metrics["vg"] / length:.4f}' if length else '',
+                               tier=tier(metrics['vg']), friction_sum=sum(metrics['fr_' + key] for key in FRICTION),
+                               flag_nesting=yes(metrics['max_nesting'] > 4), flag_cognitive=yes(metrics['cognitive'] > 15),
+                               fan_in=len(fan_in[unit.id]), fan_out=len(fan_out[unit.id]))
+            metrics['active_lines'] = length
         if unit.host:
             reason += '; source lines belong to the generating program, so density is not applicable'
         if unit.end is None:
+            label = 'REQUIRES-SME'
             reason = 'Member could not be read; measures and ranks are unknown'
+        if unit.root_note:
+            reason = f'{reason}; {unit.root_note}'
         rows.append(dict(unit_id=unit.id, name=unit.name, unit_type=unit.kind,
                          language='COBOL' if unit.kind == 'program' else 'JCL', path=unit.source.path,
                          line_start=unit.start, line_end=unit.end, component=unit.component, active=yes(unit.id in active),
                          root_evidence=joined(sorted(unit.roots)), dead_class='', lines_counted_in=unit.host,
                          copy_refs=joined(f'{name}={state}' for name, state in sorted(unit.copies.items())),
                          dsn_refs=joined(f'{name}={state}:{binding}' for name, (state, binding) in sorted(unit.dsns.items())),
-                         db_refs=joined(sorted(unit.db)), method='script', label='INFERRED' if unit.end is not None else 'REQUIRES-SME',
-                         label_reason=reason, evidence=unit.evidence, gap_id=joined(sorted(unit.gaps)), **metrics))
+                         db_refs=joined(sorted(unit.db)), method='script', label=label,
+                         label_reason=reason, evidence=joined(dict.fromkeys(evidence)), gap_id=joined(sorted(unit.gaps)), **metrics))
     for column in ('vg', 'cognitive', 'density'):
         def rank_value(row):
             # Density ties use the actual fraction, not the displayed approximation.
@@ -2352,6 +6410,19 @@ def collect_metrics(model):
     return {'units.csv': rows, 'paragraphs.csv': paragraphs, 'call-edges.csv': list(model.edge_rows())}
 
 
+def gap_location(key, fallback=''):
+    """Recover a source locator for diagnostics without printing an interim key."""
+    _, _, scope = key.removeprefix('KEY:').partition(':')
+    _, at, site = scope.partition('@')
+    if at and SITE_ID.fullmatch(site):
+        return site
+    qualifier, _, _ = scope.rpartition(':')
+    side, _, location = qualifier.partition(':')
+    if side in ('INSIDE', 'OUTSIDE') and location and location not in ('base', 'checkout'):
+        return location
+    return fallback or 'source location unavailable'
+
+
 def map_gaps(rows, index):
     missing = set()
     for row in rows:
@@ -2361,13 +6432,38 @@ def map_gaps(rows, index):
             entries = []
             for value in fields(row[column]):
                 if value.startswith('KEY:') and value not in index:
-                    missing.add(value)
+                    location = gap_location(value, row.get('path') or next(iter(fields(row.get('evidence', ''))), ''))
+                    missing.add((value.split(':', 2)[1], location))
                 entries.append(index.get(value, value))
-            row[column] = joined(entries)
+            row[column] = joined(sorted(set(entries)) if column == 'gap_id' else entries)
     if missing:
-        for key in sorted(missing):
-            warn(f'Unmapped first-pass gap: {key}')
-        raise AssessmentError('Second pass blocked for this register: unresolved gap mappings')
+        for kind, location in sorted(missing):
+            warn(f'Unmapped {kind} gap at {location}')
+        raise AssessmentError('gaps.csv has no GAP ID for one or more required mappings')
+
+
+def _cics_gap_diagnostics(model):
+    """Return the private key/locator/reason triples used to register CICS gaps."""
+    for key, description in sorted(model.cics_gaps.items()):
+        site, sep, reason = description.partition(': ')
+        if sep and SITE_ID.fullmatch(site):
+            yield key, site, reason
+        else:
+            yield key, gap_location(key), description
+
+
+def report_cics_gaps(model, index=None):
+    missing = False
+    for key, location, reason in _cics_gap_diagnostics(model):
+        if index is None:
+            warn(f'Unresolved CICS binding: {location} ({reason})')
+        elif key in index:
+            warn(f'Unresolved CICS binding: {index[key]} at {location} ({reason})')
+        else:
+            missing = True
+            warn(f'Unmapped CICS binding in gaps.csv at {location} ({reason})')
+    if missing:
+        raise AssessmentError('gaps.csv has no GAP ID for one or more required CICS bindings')
 
 
 def annotations(gaps, dead):
@@ -2378,13 +6474,20 @@ def annotations(gaps, dead):
                 raise AssessmentError('Invalid or duplicate key mapping in gaps.csv')
             index[row['gap_key']] = row['gap_id']
     classes = {}
-    priority = {'DEAD-CONFIRMED': 0, 'DEAD-LIKELY': 1, 'POSSIBLY-LIVE': 2}
+    priority = {classification: rank for rank, classification in enumerate(DEAD_CLASSES)}
+    whole_units = {
+        'unreferenced program': {'program'},
+        'unreferenced job': {'job'},
+        'unreferenced proc': {'proc'},
+        'unreferenced job, proc or control deck': {'job', 'proc'},
+        'unit reachable only from dead units': UNITS,
+        'unit or copybook reachable only from dead units': UNITS,
+    }
     for row in dead:
         unit, classification = row['unit_id'], row['classification']
+        eligible = whole_units.get(row['class'].strip().lower(), ())
         if (row['row_kind'] == 'finding' and unit and classification in priority
-                and row.get('unit_class', '') in ('program', 'job', 'proc')
-                and ('unit' in row.get('class', '').lower() or 'unreferenced' in row.get('class', '').lower()
-                     and row.get('language', '') in ('COBOL', 'JCL'))):
+                and row['unit_class'] in eligible):
             previous = classes.get(unit, classification)
             classes[unit] = max(previous, classification, key=priority.get)
     return index, classes
@@ -2415,16 +6518,107 @@ QUERIES = {
     'code_page': r'\b(CCSID|CODEPAGE|CODE\s+PAGE)\b',
 }
 DIMENSIONS = (
-    ('Active volume', 5), ('Control flow', 10), ('Data', 10), ('Execution model', 5),
-    ('Proprietary and platform layers', 10), ('Scheduled workflows', 10),
-    ('External endpoints', 10), ('Outside calls', 15), ('Shared database objects', 15),
-    ('Shared datasets', 10),
+    ('Active non-blank, non-comment lines in ACTIVE units, all languages', 5),
+    ('Control flow', 10), ('Data', 10), ('Execution model', 5),
+    ('Proprietary and platform layers beyond the base language', 10), ('Scheduled units / steps / gates', 10),
+    ('Distinct external endpoints', 10), ('OUTSIDE calls', 15), ('Tables and IMS segments shared with OUTSIDE', 15),
+    ('Dataset names shared with OUTSIDE', 10),
 )
 ENDPOINT_TYPES = frozenset(('system', 'queue', 'file-transfer', 'API', 'MQ-manager', 'partner'))
 SHARED_TYPES = frozenset(('shared-dataset', 'shared-database-object'))
 VOLUME_BANDS = (5000, 20000, 60000, 150000)
 FLOW_BANDS = (1, 10, 25, 50)
 SHARED_BANDS = (0, 1, 3, 10)
+
+
+def cobol_search_statements(lines):
+    """Group lexical records by separator, statement verb and EXEC scope."""
+    pending = []
+    embedded = False
+    previous = ''
+    starters = CONTROL | SCOPE_END | {'COPY', 'GOTO', 'INVOKE', 'RECEIVE', 'SEND'}
+    for line in lines:
+        if not line.text.strip():
+            continue
+        start = 0
+        for token in TOKEN.finditer(line.text):
+            word = token[0].upper()
+            if word == 'EXEC' or not embedded and word in starters:
+                if line.text[start:token.start()].strip():
+                    pending.append(replace(line, text=line.text[start:token.start()]))
+                if pending:
+                    yield pending
+                    pending = []
+                start = token.start()
+                embedded = word == 'EXEC'
+            if word == 'END-EXEC' or word == '.' and previous != 'PROGRAM-ID':
+                pending.append(replace(line, text=line.text[start:token.end()]))
+                yield pending
+                pending = []
+                start = token.end()
+                embedded = False
+            previous = word
+        if line.text[start:].strip():
+            pending.append(replace(line, text=line.text[start:]))
+    if pending:
+        yield pending
+
+
+def control_search_statements(lines, *, remove_comments=False):
+    """Keep IDCAMS and BMS explicit continuations inside their own statements."""
+    pending = []
+    block = False
+    for line in lines:
+        text = line.text
+        if remove_comments:
+            text, block = control_text(text, block)
+        text = text.rstrip()
+        if not text:
+            continue
+        continued = text.endswith('-')
+        pending.append(replace(line, text=text[:-1] if continued else text))
+        if not continued:
+            yield pending
+            pending = []
+    if pending:
+        yield pending
+
+
+def sql_search_statements(lines):
+    """Split standalone SQL at unquoted terminators after masking comments."""
+    text = sql_mask('\n'.join(line.text for line in lines), comments_only=True)
+    pending = []
+    for line, code in zip(lines, text.split('\n')):
+        start = 0
+        for match in re.finditer(';', strip_quoted(code)):
+            pending.append(replace(line, text=code[start:match.end()]))
+            yield pending
+            pending = []
+            start = match.end()
+        if code[start:].strip():
+            pending.append(replace(line, text=code[start:]))
+    if pending:
+        yield pending
+
+
+def technology_statements(source, lines):
+    if source.role in ('program', 'copybook'):
+        yield from cobol_search_statements(lines)
+    elif source.role in ('job', 'proc'):
+        for card in jcl_cards(lines):
+            last = card.last or card.site
+            yield [replace(card.site, text=f'{card.op} {card.args}', end_number=last.end_number or last.number)]
+            if next(operands(card.args), '') == 'DATA':
+                yield from ([line] for line in card.deck)
+            else:
+                yield from control_search_statements(card.deck, remove_comments=True)
+    elif source.role in ('map', 'CICS definition', 'control member'):
+        yield from control_search_statements(lines)
+    elif PurePosixPath(source.path.rsplit('!', 1)[-1]).suffix.lower() in ('.sql', '.ddl', '.dclgen'):
+        yield from sql_search_statements(lines)
+    else:
+        # For unstructured text a physical record is the only established boundary.
+        yield from ([line] for line in lines)
 
 
 def technology(model):
@@ -2434,25 +6628,37 @@ def technology(model):
     for source in model.universe.sources:
         if source.text is None:
             continue
-        if source.side == 'OUTSIDE':
-            scope = 'outside'
-        elif source.role == 'catalogue':
-            scope = 'catalogue'
-        elif source.role in LANGUAGES:
+        if source.side == 'INSIDE' and source.role in LANGUAGES:
             scope = 'source'
+        elif source.side == 'INSIDE' and source.path == 'app/catlg/LISTCAT.txt':
+            scope = 'catalogue'
         else:
-            continue
-        lines = model.lines[source.path]
-        if source.role in ('job', 'proc'):
-            cards = list(jcl_cards(lines))
-            lines = [line for card in cards for line in (Line(card.site.path, card.site.number, f'{card.op} {card.args}'), *card.deck)]
-        text = logical(lines)
-        for key, pattern in patterns.items():
-            matches = list(pattern.finditer(text))
-            hits[key][scope] += len(matches)
-            if matches and (key, scope) not in examples:
-                examples[key, scope] = lines[text.count('\n', 0, matches[0].start())].site
+            scope = 'outside'
+        for statement in technology_statements(source, model.lines[source.path]):
+            text = '\n'.join(line.text for line in statement)
+            for key, pattern in patterns.items():
+                for match in pattern.finditer(text):
+                    hits[key][scope] += 1
+                    if (key, scope) not in examples:
+                        first = statement[text.count('\n', 0, match.start())]
+                        last = statement[text.count('\n', 0, match.end() - 1)]
+                        examples[key, scope] = first.through(last)
     return hits, examples
+
+
+def scheduler_product_sites(model):
+    """Cite explicit product evidence tied to a typed definition for a base job."""
+    jobs = {unit.name: unit for unit in model.units if unit.kind == 'job' and not unit.host}
+    sites = set()
+    for source in model.universe.inside():
+        if source.role not in ('control member', 'job', 'proc', 'unattributed'):
+            continue
+        definitions = scheduler_definitions(model.lines.get(source.path, ()),
+                                            plain_comments=source.role == 'unattributed')
+        for name, line, _, product_site in definitions:
+            if product_site and (unit := jobs.get(name)) and model.is_confirmed_schedule(source, unit):
+                sites.update((line.through(line), product_site.through(product_site)))
+    return sites
 
 
 def parse_refs(value):
@@ -2468,8 +6674,61 @@ def is_unit(value):
     return bool(re.fullmatch(r'UNIT-\d{4,}', value))
 
 
-def is_inside_origin(endpoint):
-    return is_unit(endpoint) or endpoint.startswith(('TRAN:app/', 'INSIDE:'))
+def transaction_defining_path(endpoint):
+    path, separator, transaction = endpoint.removeprefix('TRAN:').rpartition(':')
+    return path if endpoint.startswith('TRAN:') and separator and transaction else ''
+
+
+def is_inside_origin(endpoint, model=None):
+    if is_unit(endpoint):
+        return model is None or endpoint in model.by_id
+    path = transaction_defining_path(endpoint)
+    if not path and endpoint.startswith(('INSIDE:', 'OUTSIDE:')):
+        path = endpoint.partition(':')[2]
+    if model is not None and path:
+        source = model.sources.get(path)
+        if source is not None:
+            return source.side == 'INSIDE'
+    return endpoint.startswith('INSIDE:')
+
+
+def unreadable_gap_path(gap, side='INSIDE'):
+    prefix = f'KEY:unreadable:{side}:'
+    key = gap.get('gap_key', '')
+    return key[len(prefix):].rpartition(':')[0] if key.startswith(prefix) else ''
+
+
+def reference_source_role(path, role):
+    # Record samples corroborate definitions; their values do not name call sites.
+    return role not in ('data', 'placeholder') and not is_known_binary(path, role)
+
+
+def reference_source(source):
+    return source.side == 'INSIDE' and reference_source_role(source.path, source.role)
+
+
+def reference_coverage(model, units, gaps):
+    sources = model.universe.sources
+    unreadable = {source.path for source in sources if reference_source(source)
+                  and (source.path in model.universe.unreadable or source.text is None)}
+    # The ledger can be the only record of an inventory omission. A path now
+    # classified as a variant is not an INSIDE omission.
+    for gap in gaps:
+        path = unreadable_gap_path(gap)
+        if not path:
+            continue
+        source = model.sources.get(path)
+        if source is not None:
+            applicable = reference_source(source)
+        else:
+            applicable = reference_source_role(path, attribute(path)[1])
+        if applicable:
+            unreadable.add(path)
+    unreadable.update(unit.source.path for unit in model.units if unit.end is None)
+    expected = {unit.id: unit.source.path for unit in model.units}
+    actual = {row['unit_id']: row['path'] for row in units}
+    missing_units = sorted(key for key in expected.keys() | actual.keys() if expected.get(key) != actual.get(key))
+    return sorted(unreadable), missing_units, any(reference_source(source) for source in sources)
 
 
 def number(row, key):
@@ -2495,62 +6754,273 @@ def missing_live(edges, live):
                for row in edges)
 
 
-def representation(model, hits):
-    declarations = []
-    jcl = []
-    for source in model.universe.inside():
-        text = logical(model.lines.get(source.path, []))
+def representation(model, hits, *, citations=None):
+    inside = {source.path: source for source in model.universe.inside() if source.text is not None}
+    declarations, pages, page_sites = {}, defaultdict(set), set()
+    programs, layouts, copy_users = set(), set(), defaultdict(set)
+    indexed, alternate = defaultdict(set), defaultdict(set)
+    key_fields = set()
+    byte_offsets = False
+    unknown_key = 'unknown'
+    page_option = re.compile(r'\b(?:CCSID|CODEPAGE|CODE\s+PAGE)(?:\s*\(\s*|\s*=\s*|\s+(?:IS\s+)?)'
+                             r'[\'\"]?((?:(?:IBM[- ]?|CP)\s*)?\d{1,6}|UTF-?(?:8|16(?:BE|LE)?|32(?:BE|LE)?)'
+                             r'|EBCDIC-[A-Z]{2,8}|ASCII)(?![\w-])')
+    fixed_pic = re.compile(r'\bPIC(?:TURE)?\s+(?:IS\s+)?((?:[AX9SV](?:\(\d{1,9}\))?)+)(?=\s|\.|$)')
+    fixed_part = re.compile(r'([AX9SV])(?:\((\d{1,9})\))?')
+    fd_start = re.compile(rf'(?m)^[ \t]*FD\s+({NAME})(?![\w-])')
+    layout_entry = re.compile(rf'(?m)(?:^[ \t]*|(?<=\.)[ \t]+)(0?[1-9]|[1-4][0-9]|66|78|88)\s+({NAME})(?![\w-])')
+    select = re.compile(rf'\bSELECT\s+(?:OPTIONAL\s+)?({NAME})(?![\w-])\s+(?=[^.]*\bASSIGN\b)([^.]+)')
+    key_field = re.compile(rf'\b(ALTERNATE\s+)?RECORD\s+KEY\s+(?:IS\s+)?({NAME})(?![\w-])')
+
+    def span(lines, start, end, text):
+        first = lines[text.count('\n', 0, start)]
+        last = lines[text.count('\n', 0, max(start, end - 1))]
+        return first.through(last) if first.path == last.path else first.site
+
+    def record_keys(record):
+        """Map fields to (width, relative offset) for provably fixed DISPLAY records."""
+        entries = list(layout_entry.finditer(record))
+        root = []
+        stack = [(0, root)]
+        for i, item in enumerate(entries):
+            level = int(item[1])
+            if level in (78, 88):
+                continue  # Constants and condition names take no record space.
+            clause = record[item.end():entries[i+1].start() if i + 1 < len(entries) else len(record)]
+            while stack[-1][0] >= level:
+                stack.pop()
+            children = []
+            stack[-1][1].append((item[2], clause, children))
+            stack.append((level, children))
+        facts = defaultdict(list)
+
+        def measure(field, offset):
+            name, clause, children = field
+            picture = fixed_pic.search(clause)
+            usage = re.search(r'\bUSAGE\s+(?:IS\s+)?([\w-]+)', clause)
+            variable_width = (bool(usage and usage[1] != 'DISPLAY') or bool(re.search(
+                r'\b(?:COMP[\w-]*|BINARY|PACKED-DECIMAL|NATIONAL|POINTER|REDEFINES|RENAMES|'
+                r'SYNCHRONIZED|SYNC|OCCURS|SEPARATE|COPY)\b', clause)))
+            if variable_width:
+                width = None
+            elif picture:
+                width = sum(int(count or 1) for token, count in fixed_part.findall(picture[1]) if token not in 'SV')
+            elif children:
+                width = 0
+                for child in children:
+                    child_width = measure(child, offset + width if offset is not None and width is not None else None)
+                    width = width + child_width if width is not None and child_width is not None else None
+            else:
+                width = None
+            facts[name].append((width, offset))
+            return width
+
+        for record_root in root:
+            measure(record_root, 0)
+        return facts
+
+    def clusters(lines):
+        nonlocal byte_offsets
+        for statement in control_search_statements(lines, remove_comments=True):
+            text = logical(statement)
+            clean = strip_quoted(text)
+            if re.search(r'\b(?:FIELDS|BUILD|OVERLAY)\s*=\s*\(\s*\d+\s*,\s*\d+', clean):
+                byte_offsets = True
+            kind = re.match(r'^\s*DEFINE\s+(CLUSTER|ALTERNATEINDEX)\b', clean)
+            if not kind:
+                continue
+            operands_text = re.split(r'\b(?:DATA|INDEX)\s*\(', text[kind.end():], maxsplit=1)[0]
+            names = [re.search(rf'\b{operand_}\s*\(\s*[\'\"]?([A-Z0-9.$@#_-]+)[\'\"]?\s*\)', operands_text)
+                     for operand_ in ('NAME', 'RELATE')]
+            if not names[0]:
+                continue
+            name = names[0][1]
+            keys = re.search(r'\bKEYS\s*\(\s*(\d+)\s*(?:,\s*|\s+)(\d+)\s*\)', clean)
+            length, offset = keys.groups() if keys else (unknown_key, unknown_key)
+            site = statement[0].through(statement[-1])
+            if kind[1] == 'ALTERNATEINDEX':
+                alternate[name, names[1][1] if names[1] else unknown_key, length, offset].add(site)
+            elif not re.search(r'\b(?:NONINDEXED|NUMBERED|LINEAR)\b', clean) and (
+                    keys or re.search(r'\bINDEXED\b', clean)):
+                indexed[name, 'VSAM-KSDS', '-', length, offset].add(site)
+
+    for path, source in inside.items():
+        lines = model.lines[path]
         if source.role in ('program', 'copybook'):
-            declarations.append(PROCEDURE.split(text, 1)[0])
+            text = logical(lines)
+            clean = strip_quoted(text)
+            proc = PROCEDURE.search(clean)
+            declarations[path] = clean[:proc.start()] if proc else clean
+            if layout_entry.search(declarations[path]) or fd_start.search(declarations[path]):
+                layouts.add(path)
+            for line in lines:
+                record = line.text.upper()
+                masked = strip_quoted(record)
+                directive = source.role == 'program' and re.match(r'^\s*(?:CBL|PROCESS)\b', masked)
+                field_encoding = re.match(r'^\s*(?:(?:\d{1,2}|FD)\s+[\w-]+\s+)?(?:CCSID|CODEPAGE|CODE\s+PAGE)\b', masked)
+                if directive or field_encoding:
+                    for setting in page_option.finditer(record):
+                        if not masked[setting.start():setting.start() + 1].strip():
+                            continue
+                        token = re.sub(r'^(?:IBM[- ]?|CP)\s*', '', setting[1])
+                        normalized = str(int(token)) if token.isdecimal() else re.sub(r'^UTF(?=\d)', 'UTF-', token)
+                        if normalized != '0':
+                            pages[path].add(normalized)
+                            page_sites.add(line.site)
+            if source.role != 'program':
+                continue
+            programs.add(path)
+            byte_offsets |= bool(REFMOD.search(clean))
+            program = Unit(source, source.name, 'program', 1, len(source.lines), lines)
+            model.copies(program, scoped=True)
+            for book in program.support:
+                copy_users[book].add(path)
+            expanded = program.expanded
+            expanded_text = strip_quoted(logical(expanded))
+            definition = PROCEDURE.search(expanded_text)
+            data = expanded_text[:definition.start()] if definition else expanded_text
+            file_section = re.search(r'\bFILE\s+SECTION\s*\.', data)
+            table = {}
+            if file_section:
+                begin = file_section.end()
+                following = re.search(r'\b(?:WORKING-STORAGE|LOCAL-STORAGE|LINKAGE|REPORT|SCREEN)\s+SECTION\s*\.', data[begin:])
+                section = data[begin:begin + following.start()] if following else data[begin:]
+                files = list(fd_start.finditer(section))
+                for i, fd in enumerate(files):
+                    end = files[i+1].start() if i + 1 < len(files) else len(section)
+                    table[fd[1]] = (record_keys(section[fd.end():end]), span(expanded, begin + fd.start(), begin + end, expanded_text))
+            for declaration in select.finditer(data):
+                clauses = declaration[2]
+                if not re.search(r'\bORGANIZATION\s+(?:IS\s+)?INDEXED\b', clauses):
+                    continue
+                file = declaration[1]
+                facts, layout_site = table.get(file, ({}, ''))
+                site = span(expanded, declaration.start(), declaration.end(), expanded_text)
+                keys = list(key_field.finditer(clauses))
+                for key in keys or [None]:
+                    name = key[2] if key else unknown_key
+                    if key:
+                        key_fields.add(name)
+                    positions = set(facts.get(name, ()))
+                    width, offset = next(iter(positions)) if len(positions) == 1 else (None, None)
+                    kind = 'COBOL-alternate' if key and key[1] else 'COBOL-indexed'
+                    indexed[file, kind, name, width if width is not None else unknown_key,
+                            offset if offset is not None else unknown_key].update(filter(None, (site, layout_site)))
         elif source.role in ('job', 'proc'):
-            jcl.append(text)
-    layout = strip_quoted('\n'.join(declarations))
+            for card in jcl_cards(lines):
+                if card.name.split('#', 1)[0] in ('SYSIN', 'SYSTSIN'):
+                    clusters(card.deck)
+        elif source.role == 'control member':
+            clusters(lines)
+
+    layout = '\n'.join(declarations.values())
     field_names = re.findall(rf'(?m)^\s*(?:0[1-9]|[1-4][0-9]|66|77)\s+({NAME})\b', layout)
     packed = len(PACKED.findall(layout))
     redefines = len(re.findall(r'\bREDEFINES\b', layout))
     occurs = len(re.findall(r'\bOCCURS\b', layout))
     unkeyed = len(re.findall(r'\bOCCURS\b[^.]*?(?:\.|$)', layout)) - len(re.findall(r'\bOCCURS\b[^.]*?\bKEY\s+IS\b', layout))
-    byte_offsets = any(REFMOD.search(strip_quoted(logical(model.lines.get(s.path, []))))
-                       for s in model.universe.inside() if s.role == 'program') or any(
-        re.search(r'\b(?:FIELDS|BUILD|OVERLAY)\s*=\s*\(\s*\d+\s*,\s*\d+', text) for text in jcl)
-    stores = [name for name in ('vsam', 'relational_sql', 'ims') if hits[name]['source']]
-    code_page_undefined = any(s.path.upper().startswith('APP/DATA/EBCDIC/') and s.role == 'data'
-                              for s in model.universe.inside()) and not hits['code_page']['source']
+    stores = [name for name in ('vsam', 'relational_sql', 'ims') if hits[name]['source'] or name == 'vsam' and indexed]
+    ebcdic = any(path.upper().startswith('APP/DATA/EBCDIC/') and source.role == 'data' for path, source in inside.items())
+    unbound = {path for path in layouts if not pages[path] and (
+        not copy_users[path] or any(not pages[user] for user in copy_users[path]))}
+    page_values = set().union(*pages.values())
+    undefined_pages = bool(unbound) or ebcdic and (not programs or any(not pages[path] for path in programs))
     flags = [key for key, present in {'packed_binary': packed, 'redefines': redefines,
-                                      'undefined_or_mixed_code_page': code_page_undefined,
+                                      'undefined_or_mixed_code_page': undefined_pages or len(page_values) > 1,
                                       'unkeyed_tables': unkeyed, 'byte_offsets': byte_offsets,
                                       'hierarchical_segments': 'ims' in stores}.items() if present]
-    raw = dict(stores=','.join(stores) or 'none', store_count=len(stores), flags=','.join(flags) or 'none',
-               flag_count=len(flags), tables=len({name for s in model.universe.inside() if s.role == 'program'
-                    for name in re.findall(r'\bCREATE\s+TABLE\s+([A-Z0-9_.]+)', logical(model.lines.get(s.path, [])))}),
+
+    indexed_detail = [f'{name} (kind={kind}|key={key}|key_length={width}|key_offset={offset}|evidence={"|".join(sorted(sites))})'
+                      for (name, kind, key, width, offset), sites in sorted(indexed.items(), key=lambda item: str(item[0]))]
+    aix_detail = [f'{name} (kind=VSAM-AIX|base_cluster={base}|key_length={width}|key_offset={offset}|evidence={"|".join(sorted(sites))})'
+                  for (name, base, width, offset), sites in sorted(alternate.items())]
+    if citations is not None:
+        citations.update(page_sites)
+        for sites in (*indexed.values(), *alternate.values()):
+            citations.update(sites)
+    raw = dict(stores=joined(stores) or 'none', store_count=len(stores), flags=joined(flags) or 'none',
+               flag_count=len(flags), tables=len({name for (kind, name), locations in model.database.definitions.items()
+                                                  if kind == 'table' and any(path in inside for path, _ in locations)}),
                packed_fields=packed, redefines=redefines, occurs=occurs, unkeyed_tables=unkeyed,
                filler_fields=field_names.count('FILLER'), fields=len(field_names),
                filler_share=display_pct(pct(field_names.count('FILLER'), len(field_names))),
-               indexed_keys=','.join(sorted(set(re.findall(rf'\b(?:ALTERNATE\s+)?RECORD\s+KEY\s+IS\s+({NAME})', layout)))) or 'none',
-               alternate_indexes=len({name for text in jcl for name in
-                                      re.findall(r'\bDEFINE\s+ALTERNATEINDEX\s*\(\s*NAME\s*\(\s*([^\s)]+)', text)}))
+               code_page_state='mixed and undefined' if len(page_values) > 1 and undefined_pages else
+                               'mixed' if len(page_values) > 1 else 'undefined' if undefined_pages else
+                               'uniform' if page_values else 'not applicable',
+               code_page_values=joined(sorted(page_values)) or 'none', code_page_unbound_layouts=joined(sorted(unbound)) or 'none',
+               code_page_evidence=joined(sorted(page_sites)) or 'none', indexed_keys=joined(sorted(key_fields)) or 'none',
+               indexed_file_layouts=joined(indexed_detail) or 'none', alternate_indexes=len({key[0] for key in alternate}),
+               alternate_index_layouts=joined(aix_detail) or 'none')
     return max(3 if len(stores) == 1 else 4 if stores else 0, band(len(flags), (0, 1, 2, 4))), raw
 
 
-def workflow_counts(rows):
+def workflow_counts(rows, *, scheduled_entries=(), edges=(), call_keys=None, unit_keys=None):
+    """Return units, expanded steps, known gates, conditional steps and open gate rows."""
+    batch_kinds = ('documented-batch', 'submitted-batch', 'single-job')
+    batch_rows = [row for row in rows if row['wf_kind'] in batch_kinds]
+    by_step = {f'{row["wf_id"]}/{row["step_order"]}': row for row in batch_rows}
+    scheduled_ids = {row['wf_id'] for row in batch_rows if row['entry'] in scheduled_entries}
+    selections = {'scheduled': [row for row in batch_rows if row['wf_id'] in scheduled_ids]}
+    selections.update((kind, [row for row in batch_rows if row['wf_kind'] == kind]) for kind in batch_kinds)
+
+    calls = defaultdict(set)
+    for edge in edges:
+        origin, target = edge['from_unit'], edge['to_unit']
+        if (edge['kind'] == 'call' and edge['target_state'] == 'present'
+                and 'literal' in fields(edge['resolution']) and is_unit(origin) and is_unit(target)):
+            calls[origin].add(target)
+
+    def occurrence(row):
+        return row['wf_id'], row['unit'], row['occurrence']
+
+    def day(row):
+        value = row.get('day_offset', '')
+        return int(value) if re.fullmatch(r'[+-]?[0-9]+', value) else None
+
     groups = {}
-    for kind in ('scheduled', 'documented-batch', 'submitted-batch', 'single-job'):
-        selected = [row for row in rows if row['wf_kind'] == kind]
-        if not selected:
-            groups[kind] = None if kind == 'scheduled' else (0, 0, 0, 0, 0)
+    for kind, selected in selections.items():
+        if kind == 'scheduled' and not selected:
+            groups[kind] = None
             continue
-        units = {name for row in selected for name in (row['unit'], row['entry'], *fields(row['invokes'])) if is_unit(name)}
-        units.update(name for row in selected for name in re.findall(r'UNIT-\d{4,}', row.get('proc_path', '')))
-        gates = {(row['wf_id'], row['unit'], row['occurrence'], key) for row in selected for key in fields(row['gate_key'])}
-        # Distinguish additional gates, even if they share a source statement.
+        units = {name for row in selected for name in (
+            row['unit'], row['entry'], *fields(row['invokes']), *re.split(r'[/;]', row.get('proc_path', ''))
+        ) if is_unit(name)}
+        pending = list(units)
+        while pending:
+            origin = pending.pop()
+            for target in calls.get(origin, ()):
+                if call_keys is not None:
+                    call_keys.add((origin, target, 'call'))
+                if target not in units:
+                    units.add(target)
+                    pending.append(target)
+        if unit_keys is not None:
+            unit_keys.update(units)
+
+        gates = set()
+        conditional = unknown = 0
         for row in selected:
-            id_ = row['wf_id'], row['unit'], row['occurrence']
-            if row['external_wait'] and row['external_wait'].lower() not in ('no', '-', 'unknown'):
-                gates.add((*id_, f'wait:{row["external_wait"]}'))
-            if row['day_offset'] and row['day_offset'] not in ('0', '-', 'unknown') and row.get('successor'):
-                gates.update((*id_, f'cross-day:{key}') for key in fields(row['successor']))
-        conditional = sum(bool(re.search(r'\b(?:IF|COND)\b', row['gate_type'], re.I)) for row in selected)
-        groups[kind] = len(units), len(selected), len(gates), conditional, sum(not row['external_wait'] or not row['day_offset'] for row in selected)
+            job_run = occurrence(row)
+            types = {kind.upper() for kind in fields(row['gate_type'])}
+            gates.update((job_run, 'registered', key) for key in fields(row['gate_key']))
+            conditional += bool(types & {'IF', 'COND'})
+            wait = row['external_wait'].strip()
+            wait_unknown = wait.lower() in ('', 'unknown', 'candidate')
+            if not wait_unknown and wait.lower() not in ('no', '-') and 'WAIT' not in types:
+                gates.add((job_run, 'wait', wait))
+            start_day = day(row)
+            day_unknown = start_day is None
+            for key in fields(row.get('successor', '')):
+                if key == 'END':
+                    continue
+                successor = by_step.get(key)
+                end_day = day(successor) if successor is not None else None
+                if end_day is None:
+                    day_unknown = True
+                elif start_day is not None and start_day != end_day and 'CROSS-DAY' not in types:
+                    gates.add((job_run, 'cross-day', occurrence(successor)))
+            unknown += wait_unknown or day_unknown
+        groups[kind] = len(units), len(selected), len(gates), conditional, unknown
     return groups
 
 
@@ -2558,33 +7028,167 @@ def rate(model, registers, *, coverage='standalone'):
     rows = []
     units = registers.get('units.csv', [])
     unit_register = 'units.csv' in registers
+    unavailable = getattr(registers, 'unavailable', {})
     edges = registers.get('call-edges.csv', [])
     gaps = registers.get('gaps.csv', [])
     integrations = registers.get('integrations.csv', [])
     hits, examples = technology(model)
-    model.source_edges()
-    scenarios = model.activation()
-    model.data_bindings()
-    inside_unreadable = any(path.startswith('app/') for path in model.universe.unreadable)
-    unknown_units = (inside_unreadable or not unit_register
-                     or {u.id for u in model.units} != {u['unit_id'] for u in units}
-                     or any(number(row, 'active_lines') is None for row in units))
-    live = {row['unit_id'] for row in units if row['active'] == 'yes'}
-    source_missing = missing_live(edges, live) or any(edge.state == 'missing' and edge.literal
-                        and (edge.origin in scenarios['documented'] or edge.kind == 'entry' and edge.origin.startswith('TRAN:app/csd/'))
-                        for edge in model.edges.values())
+    works = registers.get('workflows.csv', [])
+    inside_sources = {source.path: source for source in model.universe.inside()}
+    inside_gaps = [gap for gap in gaps if gap.get('gap_key', '').startswith('KEY:unreadable:INSIDE:')]
+    unread_paths = inside_sources.keys() & model.universe.unreadable
+    unread_paths = unread_paths | {path for gap in inside_gaps if (path := gap_location(gap['gap_key'], fallback=''))
+                                   != 'source location unavailable'}
+    no_base = not any(source.text is not None for source in inside_sources.values())
+    inside_unreadable = bool(unread_paths) or no_base
+
+    # Model's inventory gives expected identities only. Score neither constructs nor runs the source graph.
+    expected = {unit.id: (unit.source.path, unit.kind, unit.start) for unit in model.units}
+    matched = [row for row in units if expected.get(row['unit_id']) ==
+               (row['path'], row['unit_type'], number(row, 'line_start'))]
+    identities_complete = unit_register and len(matched) == len(units) == len(expected)
+    unknown_units = (inside_unreadable or not identities_complete
+                     or any(number(row, 'active_lines') is None for row in matched))
+    live = {row['unit_id'] for row in matched if row['active'] == 'yes'}
+    edge_register = 'call-edges.csv' in registers
+    closure_edges = [row for row in edges if row['kind'] in ('call', 'exec-pgm', 'exec-proc', 'submit-jcl')
+                     and row['target_state'] == 'present' and 'literal' in fields(row['resolution'])
+                     and row['from_unit'] in expected and row['to_unit'] in expected]
+    successors = defaultdict(set)
+    unscoped_proc_invocations = set()
+    jcl_units = {id_ for id_, (_, kind, _) in expected.items() if kind in ('job', 'proc')}
+    for row in closure_edges:
+        caller, target, kind = row['from_unit'], row['to_unit'], row['kind']
+        if kind in ('exec-pgm', 'exec-proc') and expected[caller][1] == 'proc':
+            details = [text.strip().removeprefix(JCL_INVOCATION_ROOTS) for text in fields(row['label_reason'])
+                       if text.lstrip().startswith(JCL_INVOCATION_ROOTS)]
+            if details == ['none']:
+                continue  # Only invocations outside the base established this edge.
+            contexts = set(details[0].split()) if len(details) == 1 else set()
+            if not contexts or not contexts <= jcl_units:
+                # Old registers keep lexical dependencies but cannot distinguish
+                # the PROC defaults and overrides selected by different callers.
+                unscoped_proc_invocations.add(caller)
+                continue
+            for context in contexts:
+                successors[context].add((target, kind))
+        else:
+            successors[caller].add((target, kind))
+
+    def root_units(*kinds):
+        return {row['unit_id'] for row in matched if set(fields(row['root_evidence'])).intersection(kinds)}
+
+    def close(roots, kinds=('call', 'exec-pgm', 'exec-proc', 'submit-jcl')):
+        reached = set(roots)
+        queue = deque(sorted(roots))
+        while queue:
+            new = {target for target, kind in successors[queue.popleft()] if kind in kinds} - reached
+            reached.update(new)
+            queue.extend(sorted(new))
+        return reached
+
+    transaction_roots = root_units('confirmed-transaction')
+    scheduled_roots = root_units('confirmed-scheduler')
+    job_ids = {id_ for id_, (_, kind, _) in expected.items() if kind == 'job'}
+    scenarios = {
+        'confirmed': close(transaction_roots | scheduled_roots, ('call', 'exec-pgm', 'exec-proc')),
+        'documented': live,
+        'every_job': close(transaction_roots | scheduled_roots | job_ids),
+    }
+    definer = 'app/csd/CARDDEMO.CSD'
+    entry_edges = [row for row in edges if row['kind'] == 'entry'
+                   and row['from_unit'].rsplit(':', 1)[0] == f'TRAN:{definer}' and definer in inside_sources]
+    live_missing_edges = [row for row in edges if row['target_state'] in ('missing', 'unknown')
+                          and site_established(row) and (row['from_unit'] in live or row in entry_edges)]
+    source_missing = bool(live_missing_edges)
     partial = coverage == 'partial'
 
-    def result(n, low, high, raw, reason, evidence):
+    def basis_for(n):
+        if n in (1, 2, 4):
+            return [*units, *closure_edges]
+        if n == 6:
+            batch = [row for row in works if row['wf_kind'] != 'online']
+            participants = {id_ for row in batch for id_ in (row['entry'], row['unit'], *fields(row['invokes']))}
+            invoked = close(participants)
+            return [*batch, *(row for row in units if row['unit_id'] in invoked),
+                    *(row for row in closure_edges if row['from_unit'] in invoked and row['kind'] == 'call')]
+        if n == 7:
+            return [*(row for row in integrations if row['type'] in ENDPOINT_TYPES), *live_missing_edges]
+        if n == 8:
+            return [row for row in edges if row['target_state'] != 'platform']
+        if n == 9:
+            return [*(row for row in integrations if row['type'] == 'shared-database-object'),
+                    *(row for row in units if row['db_refs']), *live_missing_edges]
+        if n == 10:
+            return [*(row for row in integrations if row['type'] == 'shared-dataset'),
+                    *(row for row in units if row['dsn_refs'])]
+        return []
+
+    dependencies = {
+        1: ('units.csv', 'call-edges.csv'), 2: ('units.csv', 'call-edges.csv'), 3: (),
+        4: ('units.csv', 'call-edges.csv'), 5: (), 6: ('workflows.csv', 'units.csv', 'call-edges.csv'),
+        7: ('integrations.csv', 'call-edges.csv', 'units.csv'), 8: ('call-edges.csv', 'units.csv'),
+        9: ('integrations.csv', 'call-edges.csv', 'units.csv'), 10: ('integrations.csv', 'units.csv'),
+    }
+
+    def result(n, low, high, raw, reason, evidence, *, basis=None, needs=None, limitations=(), causes=()):
         name, weight = DIMENSIONS[n - 1]
-        gap_ids = sorted({g['gap_id'] for g in gaps if contains_dimension(g, n) and GAP_ID.fullmatch(g['gap_id'])}) if high != low else []
-        if high != low and not gap_ids:
-            warn(f'Dimension {n}: no registered GAP ID for open bound ({reason})')
+        contributors = basis_for(n) if basis is None else list(basis)
+        known_limits = set(limit for row in contributors for limit in fields(row.get('gap_id', '')))
+        known_limits.update(limit for row in limitations for limit in fields(row.get('gap_id', '')))
+        missing = [name for name in (dependencies[n] if needs is None else needs)
+                   if not (unit_register if name == 'units.csv' else name in registers)]
+        malformed = rating_field_issues(registers, n)
+        if missing or malformed or no_base or n == 10 and inside_unreadable:
+            high = 4
+        if n == 10 and inside_unreadable:
+            known_limits.update(gap['gap_id'] for gap in inside_gaps)
+        reasons = [str(cause) for cause in causes if cause]
+        reasons.extend(cause for issues in malformed.values() for cause in issues)
+        if no_base:
+            reasons.append('No readable INSIDE evidence in the inventory')
+            for key, value in raw.items():
+                if not key.endswith('_floor') and value in (0, '0.0', 'none', 'no', 'not applicable'):
+                    raw[key] = 'unknown'
+            raw['evidence_coverage'] = 'unknown'
+        elif n == 10 and inside_unreadable:
+            reasons.append('Unreadable INSIDE evidence may conceal dataset references')
+        if low != high:
+            if reason:
+                reasons.append(reason)
+            if 'gaps.csv' not in registers:
+                missing.append('gaps.csv')
+        reasons.extend(unavailable.get(name, f'{name} not provided to score') for name in missing)
+
+        matching_inputs = {row['gap_id'] for row in input_gap_rows(gaps, set(missing) | malformed.keys())}
+        applicable = [gap for gap in gaps if GAP_ID.fullmatch(gap['gap_id']) and (
+            gap['gap_id'] in matching_inputs
+            or gap['gap_id'] in known_limits and (contains_dimension(gap, n) or gap in limitations
+                                                  or n == 10 and gap in inside_gaps)
+            or low != high and not missing and contains_dimension(gap, n)
+            and not gap.get('gap_key', '').startswith(INPUT_GAP_PREFIXES))]
+        gap_ids = sorted({gap['gap_id'] for gap in applicable})
+        reason_text = '; '.join(dict.fromkeys(reasons))
+        if low != high and not gap_ids:
+            warn(f'Dimension {n}: no registered GAP ID for open bound ({reason_text})')
+        if low == high and reason_text:
+            raw['basis_limitation'] = reason_text.replace('; ', ' / ')
+        label = weakest_label((*contributors, *applicable))
+        if missing or no_base or low != high and not low:
+            label = 'REQUIRES-SME'
+        elif n == 2 and label == 'CONFIRMED':
+            label = 'INFERRED'
+        locators = {item for row in (*contributors, *applicable) for column in ('evidence', 'sites')
+                    for item in fields(row.get(column, '')) if SITE_ID.fullmatch(item)}
+        keys = {register_row_key(row) for row in contributors} - {''}
+        citations = [evidence, *sorted(locators)]
+        if keys:
+            citations.append('Register lineage: ' + joined(sorted(keys)))
         rows.append(dict(number=n, name=name, weight=weight, rating_low=low, rating_high=high,
-                         raw_metric=raw_pairs(raw), range_reason=reason if high != low else '',
-                         method='script', label='INFERRED' if high == low or low else 'REQUIRES-SME',
-                         label_reason='Static observations and computed bounds; no runtime observation',
-                         evidence=evidence, gap_id=joined(gap_ids)))
+                         raw_metric=raw_pairs(raw), range_reason=reason_text if high != low else '',
+                         method='script', label=label,
+                         label_reason='Static observations and computed bounds; retains the weakest contributing evidence label',
+                         evidence=joined(filter(None, citations)), gap_id=joined(gap_ids)))
 
     def dim_gaps(n):
         return any(contains_dimension(gap, n) for gap in gaps)
@@ -2593,108 +7197,424 @@ def rate(model, registers, *, coverage='standalone'):
         return sum(number(row, 'active_lines') or 0 for row in selected)
 
     def active_rows(scenario):
-        return [row for row in units if row['unit_id'] in scenarios[scenario]]
+        return [row for row in matched if row['unit_id'] in scenarios[scenario]]
 
-    attribution = Counter(s.side for s in model.universe.sources if '!' not in s.path)
-    support = {path for unit in model.units if unit.id in scenarios['documented'] for path in unit.support}
-    if scenarios['documented'] & {u.id for u in model.units if 'confirmed-transaction' in u.roots}:
-        support.update(s.path for s in model.universe.inside() if s.role == 'CICS definition')
-    breakdown = Counter()
-    support_counts = Counter()
-    for source in model.universe.inside():
-        if source.role in UNITS or source.role not in LANGUAGES:
-            continue
-        prefix = 'active' if source.path in support else 'inactive'
-        tag = re.sub(r'[^a-z]+', '_', source.language.lower())
-        support_counts[f'{prefix}_support_{tag}_members'] += 1
-        if source.text is not None:
-            breakdown[f'{prefix}_support_{tag}_lines'] += len(model.lines[source.path])
-    lower_lines = sum_lines(active_rows('confirmed'))
-    upper_lines = sum_lines(units)
-    documented_lines = sum_lines(active_rows('documented'))
-    total_support = sum(v for key, v in breakdown.items() if key.startswith('active_'))
-    raw = {'inside_files': attribution['INSIDE'], 'outside_files': attribution['OUTSIDE'],
-           'unattributed_files': sum(s.role == 'unattributed' for s in model.universe.sources if '!' not in s.path),
-           'unreadable_inside': sum(p.startswith('app/') for p in model.universe.unreadable),
-           'all_unit_lines': upper_lines if unit_register else 'unknown',
-           'active_support_lines': total_support, 'documented_with_support_lines': documented_lines + total_support if unit_register else 'unknown',
-           'documented_unit_band': band(documented_lines, VOLUME_BANDS) if unit_register else 'unknown',
-           'documented_with_support_band': band(documented_lines + total_support, VOLUME_BANDS) if unit_register else 'unknown'}
+    def covered_lines(selected):
+        return all(number(row, 'active_lines') is not None for row in selected)
+
+    def show_total(value, complete, known=True):
+        if complete:
+            return value
+        return f'>={value}' if known else 'unknown'
+
+    # A nonempty edge register may still be partial: fan_out is the same producer's
+    # distinct established non-platform destinations (excluding entry and return).
+    registered_out = defaultdict(set)
+    for row in edges:
+        if row['kind'] not in ('entry', 'return-transid') and row['target_state'] != 'platform' and site_established(row):
+            registered_out[row['from_unit']].add(row['to_unit'])
+    incomplete_origins = {row['unit_id'] for row in matched if (number(row, 'fan_out') or 0)
+                          > len(registered_out[row['unit_id']])}
+    omitted_paths = unread_paths - inside_sources.keys()
+    missing_unit_source = any(attribute(path)[1] in UNITS for path in omitted_paths)
+    scenario_complete = {name: identities_complete and not no_base and not missing_unit_source
+                         and (name == 'documented' or edge_register and not ids & (incomplete_origins | unscoped_proc_invocations))
+                         for name, ids in scenarios.items()}
+    unscoped_scenarios = {name: ids & unscoped_proc_invocations for name, ids in scenarios.items()
+                          if name != 'documented' and ids & unscoped_proc_invocations}
+    scenario_causes = tuple('call-edges.csv lacks caller context for ' + name.replace('_', ' ') + ': ' + ', '.join(sorted(ids))
+                            for name, ids in unscoped_scenarios.items())
+    selected_rows = {name: active_rows(name) for name in scenarios}
+    scenario_lines = {name: sum_lines(selected) for name, selected in selected_rows.items()}
+    scenario_line_complete = {name: scenario_complete[name] and covered_lines(selected)
+                              for name, selected in selected_rows.items()}
+    inventory_causes = []
+    if unread_paths:
+        inventory_causes.append('Unreadable INSIDE evidence: ' + ', '.join(sorted(unread_paths)))
+    if unit_register and not identities_complete:
+        inventory_causes.append('units.csv does not match expected INSIDE unit identities')
+    if identities_complete and not covered_lines(matched):
+        inventory_causes.append('units.csv has units with unknown active_lines')
+    graph_causes = []
+    if incomplete_origins:
+        graph_causes.append('call-edges.csv does not cover the registered fan-out for ' + ', '.join(sorted(incomplete_origins)))
+
+    documented_rows = selected_rows['documented']
+    support_sites = defaultdict(set)
+
+    def support_at(path, *sites):
+        if path in inside_sources:
+            support_sites[path].update(sites)
+
+    def add_cited_support(basis, roles):
+        used = []
+        for row in basis:
+            paths = set()
+            for column in ('evidence', 'sites'):
+                for locator in fields(row.get(column, '')):
+                    if SITE_ID.fullmatch(locator):
+                        path = locator.rsplit(':', 1)[0]
+                        if path in inside_sources and inside_sources[path].role in roles:
+                            support_at(path, locator)
+                            paths.add(path)
+            if paths:
+                used.append(row)
+        return used
+
+    support_edges = [row for row in entry_edges if row['to_unit'] in live and row['to_unit'] in transaction_roots]
+    support_edges.extend(row for row in edges if row['from_unit'] in live and row['kind'] in ('submit-jcl', 'return-transid')
+                         and row['target_state'] == 'present' and site_established(row))
+    used_support_rows = add_cited_support(support_edges, {'CICS definition'})
+    used_support_rows.extend(add_cited_support((row for row in works if row['wf_kind'] != 'online' and row['unit'] in live),
+                                               {'control member'}))
+    for row in documented_rows:
+        source = inside_sources[row['path']]
+        if row['unit_type'] == 'program' and source.text is not None:
+            # Expand only the COPYs of this active program to identify supporting members.
+            # This is not activation, graph generation, or a data-operation binding pass.
+            program = Unit(source, row['name'], 'program', 1, len(source.lines), model.lines[source.path])
+            model.copies(program, scoped=True)
+            for path in program.support:
+                support_at(path)
+            for verb, names_, site in cics_data_operands(program.expanded, complete=not program.gaps):
+                if verb in CICS_FILE_OPS:
+                    providers = [item for item in model.file_defs.get((source.scope, names_[0]), ())
+                                 if item[2] and item[0]]
+                    if len(providers) == 1:
+                        _, definition, _ = providers[0]
+                        support_at(definition.path, site.site)
+                else:
+                    definitions_ = model.map_defs.get((source.scope, *names_), ())
+                    if len(definitions_) == 1:
+                        definition, = definitions_
+                        support_at(definition.path, definition.site, site.site)
+                        providers = {locator.rsplit(':', 1)[0]: locator for locator, installed in definition.csd_sites if installed}
+                        if len(providers) == 1:
+                            path, locator = next(iter(providers.items()))
+                            support_at(path, locator)
+        if row['unit_type'] == 'job' and not row.get('lines_counted_in'):
+            # A literal SYSIN/SYSTSIN DD in a job can prove support without expanding a proc.
+            for card in jcl_cards(model.lines.get(source.path, [])):
+                if card.op != 'DD' or card.name not in ('SYSIN', 'SYSTSIN'):
+                    continue
+                arguments = params(card.args)
+                dsn = arguments.get('DSN', arguments.get('DSNAME', '')).strip('\'"')
+                member = re.fullmatch(rf'[A-Z0-9.$#@-]+\(({NAME})\)', dsn)
+                if member:
+                    candidates = [item for item in model.index['control member', member[1]] if item.side == 'INSIDE']
+                    if len(candidates) == 1:
+                        support_at(candidates[0].path, card.site.site)
+
+    attributed = {source.path: source.side for source in model.universe.sources if '!' not in source.path}
+    attributed.update((path, 'INSIDE') for path in omitted_paths if '!' not in path)
+    attribution = Counter(attributed.values())
+    unattributed = sorted({source.path for source in model.universe.sources if source.role == 'unattributed' and '!' not in source.path}
+                          | {path for path in omitted_paths if '!' not in path and attribute(path)[1] == 'unattributed'})
+    support_roles = ('copybook', 'map', 'CICS definition', 'control member')
+    read_support = [source for source in inside_sources.values() if source.role in support_roles]
+    unknown_support_paths = {path for path in omitted_paths if attribute(path)[1] in support_roles}
+    support_complete = (scenario_complete['documented'] and not unknown_support_paths
+                        and all(inside_sources[row['path']].text is not None for row in documented_rows)
+                        and (not transaction_roots or edge_register))
+    control_usage_known = ('workflows.csv' in registers or not any(row['unit_type'] == 'proc' for row in documented_rows)
+                           or all(source.role != 'control member' or source.path in support_sites for source in read_support))
+    support_lines_complete = support_complete and control_usage_known and all(path in model.lines for path in support_sites)
+    support_causes = []
+    if transaction_roots and not edge_register:
+        support_causes.append('CICS support providers are incomplete: ' + unavailable.get('call-edges.csv', 'call-edges.csv not provided'))
+    if not control_usage_known:
+        support_causes.append('Active proc control members are unproved: ' + unavailable.get('workflows.csv', 'workflows.csv not provided'))
+    lower_lines = scenario_lines['confirmed']
+    upper_lines = sum_lines(matched)
+    documented_lines = scenario_lines['documented']
+    total_support = sum(len(model.lines[path]) for path in support_sites if path in model.lines)
+    doc_and_support_complete = scenario_line_complete['documented'] and support_lines_complete
+    raw = {'inside_files': show_total(attribution['INSIDE'], not no_base),
+           'outside_files': show_total(attribution['OUTSIDE'], bool(attributed)),
+           'unattributed_files': show_total(len(unattributed), bool(attributed)),
+           'unattributed_paths': joined(unattributed),
+           'unreadable_inside': len(unread_paths),
+           'all_unit_lines': show_total(upper_lines, not unknown_units, bool(matched)),
+           'active_support_lines': show_total(total_support, support_lines_complete, bool(support_sites)),
+           'documented_with_support_lines': show_total(documented_lines + total_support, doc_and_support_complete,
+                                                       bool(documented_rows or support_sites)),
+           'documented_unit_band': band(documented_lines, VOLUME_BANDS) if scenario_line_complete['documented'] else 'unknown',
+           'documented_with_support_band': band(documented_lines + total_support, VOLUME_BANDS) if doc_and_support_complete else 'unknown'}
     for scenario in scenarios:
-        raw[f'{scenario}_units'] = len(scenarios[scenario])
-        raw[f'{scenario}_lines'] = sum_lines(active_rows(scenario)) if unit_register else 'unknown'
-    raw.update(sorted((support_counts + breakdown).items()))
+        registered_ids = {row['unit_id'] for row in selected_rows[scenario]}
+        raw[f'{scenario}_units'] = show_total(len(scenarios[scenario]), scenario_complete[scenario],
+                                             bool(registered_ids) or bool(job_ids) and scenario == 'every_job')
+        raw[f'{scenario}_lines'] = show_total(scenario_lines[scenario], scenario_line_complete[scenario], bool(registered_ids))
+    for role in support_roles:
+        tag = LANGUAGES[role].lower().replace(' ', '_')
+        members = [source for source in read_support if source.role == role]
+        for state in ('active', 'inactive'):
+            selected = [source for source in members if (source.path in support_sites) == (state == 'active')]
+            membership_known = (support_complete and (role != 'control member' or control_usage_known)
+                                or not members and not no_base and not unknown_support_paths)
+            lines_known = membership_known and all(source.path in model.lines for source in selected)
+            count = sum(len(model.lines[source.path]) for source in selected if source.path in model.lines)
+            prefix = f'{state}_support_{tag}'
+            raw[f'{prefix}_members'] = show_total(len(selected), membership_known, state == 'active' and bool(selected))
+            raw[f'{prefix}_lines'] = show_total(count, lines_known, bool(selected) and (state == 'active' or membership_known))
     variant_changes = model.universe.variants()
     for state in ('added', 'different', 'unknown'):
         paths = [path for path, outcome in sorted(variant_changes.items()) if outcome == state]
-        raw[f'variant_{state}_count'] = len(paths)
-        raw[f'variant_{state}_members'] = ','.join(paths)
+        raw[f'variant_{state}_count'] = len(paths) if attributed else 'unknown'
+        for index, path in enumerate(paths, 1):
+            raw[f'variant_{state}_member_{index}'] = path
+    support_citations = set().union(*support_sites.values())
+    support_citations.update(f'{source.path}:1-{len(source.lines)}' for source in read_support if source.lines)
     low = band(lower_lines, VOLUME_BANDS)
-    result(1, low, low if not unknown_units and band(upper_lines, VOLUME_BANDS) == low else 4, raw,
-           'Unit lines or scheduled activity do not establish one volume band',
-           'Summed units.csv active_lines by activation closure; distinct supporting members counted once via fixed-format readers')
+    high = low if not unknown_units and band(upper_lines, VOLUME_BANDS) == low else 4
+    result(1, low, high, raw, 'Confirmed-root floor and all-unit cap do not establish one volume band',
+           joined(filter(None, ['compute_metrics.py rate: count distinct fixed-format support and attributed inventory paths',
+                                'Sum units.csv active_lines by registered root and activity' if unit_register else '',
+                                *sorted(support_citations)])),
+           basis=[*matched, *closure_edges, *used_support_rows],
+           limitations=inside_gaps, causes=(*inventory_causes, *graph_causes, *scenario_causes, *support_causes),
+           needs=('units.csv',) if high == low else ('units.csv', 'call-edges.csv'))
 
-    confirmed = active_rows('confirmed')
+    confirmed = selected_rows['confirmed']
     b_top = sum_lines(row for row in confirmed if (number(row, 'vg_floor') or 0) > 10)
     b_floor = 0 if unknown_units else pct(b_top, upper_lines) or 0
-    raw = dict(a_floor=0, b_floor=display_pct(b_floor), b_floor_numerator=b_top if unit_register else 'unknown',
+    numerator_complete = scenario_line_complete['confirmed'] and all(number(row, 'vg_floor') is not None for row in confirmed)
+    raw = dict(a_floor=display_pct(0), b_floor=display_pct(b_floor),
+               b_floor_numerator=show_total(b_top, numerator_complete, bool(confirmed)),
                b_floor_denominator=upper_lines if not unknown_units else 'unknown')
-    for scenario in scenarios:
-        selected = active_rows(scenario)
-        known = unit_register and all(number(row, 'active_lines') is not None and number(row, 'vg') is not None and number(row, 'evg') is not None for row in selected)
-        raw[f'{scenario}_a'] = display_pct(pct(sum_lines(row for row in selected if (number(row, 'evg') or 0) > 1), sum_lines(selected))) if known else 'unknown'
-        raw[f'{scenario}_b'] = display_pct(pct(sum_lines(row for row in selected if (number(row, 'vg') or 0) > 10), sum_lines(selected))) if known else 'unknown'
+    for scenario, selected in selected_rows.items():
+        for metric, column, cutoff in (('a', 'evg', 1), ('b', 'vg', 10)):
+            known = scenario_line_complete[scenario] and all(number(row, column) is not None for row in selected)
+            top = sum_lines(row for row in selected if (number(row, column) or 0) > cutoff)
+            raw[f'{scenario}_{metric}'] = display_pct(pct(top, scenario_lines[scenario])) if known else 'unknown'
     result(2, band(b_floor / 2, FLOW_BANDS), 4, raw, 'No adequate compiler control-flow graph; essential complexity is an estimate',
-           'units.csv vg, vg_floor, evg and active_lines; confirmed-root fixed point with all INSIDE unit lines as upper denominator')
+           joined(filter(None, ['compute_metrics.py rate: confirmed roots and literal register closure; all INSIDE unit lines as upper denominator',
+                                'units.csv vg, vg_floor, evg and active_lines' if unit_register else ''])),
+           basis=[*matched, *closure_edges], limitations=inside_gaps,
+           causes=(*inventory_causes, *graph_causes, *scenario_causes))
 
-    low, raw = representation(model, hits)
+    layout_citations = set()
+    low, raw = representation(model, hits, citations=layout_citations)
     result(3, low, 4 if inside_unreadable else low, raw, 'Some INSIDE source could not be read',
-           f'INSIDE fixed-format declarations, EBCDIC paths and SORT operands; regexes {QUERIES["vsam"]} / {QUERIES["relational_sql"]} / {QUERIES["ims"]}')
+           joined([f'compute_metrics.py representation: INSIDE fixed-format declarations, EBCDIC paths and SORT operands; '
+                   f'regexes {QUERIES["vsam"]} / {QUERIES["relational_sql"]} / {QUERIES["ims"]}', *sorted(layout_citations)]),
+           limitations=inside_gaps, causes=tuple(cause for cause in inventory_causes if cause.startswith('Unreadable INSIDE')))
 
-    # Online means run by a transaction. A component also holds the batch programs of a job it submits.
-    online = [u for u in active_rows('confirmed') if u['unit_type'] == 'program']
-    doc = active_rows('documented')
-    online_code = [logical(model.lines.get(s.path, [])) for s in model.universe.inside() if s.role == 'program']
-    stateful = any(re.search(r'\bEXEC\s+CICS\s+RETURN\b(?:(?!END-EXEC).)*\bCOMMAREA\s*\(', text, re.S) for text in online_code)
-    multiple_paths = any(edge.kind == 'xctl' and edge.established and is_unit(edge.origin) for edge in model.edges.values())
-    tx_roots = sum('confirmed-transaction' in u.roots for u in model.units)
-    batch = any(unit.kind == 'job' for unit in model.units)
-    low = 4 if tx_roots and (stateful or multiple_paths) else (2 if batch else 3) if tx_roots else 0
-    raw = dict(online_units=len(online) if unit_register else 'unknown', batch_units=len(doc) - len(online) if unit_register else 'unknown',
-               online_lines=sum_lines(online) if unit_register else 'unknown', batch_lines=documented_lines - sum_lines(online) if unit_register else 'unknown',
-               online_unit_share=display_pct(pct(len(online), len(doc))) if unit_register else 'unknown',
-               online_line_share=display_pct(pct(sum_lines(online), documented_lines)) if unit_register else 'unknown',
-               batch_unit_share=display_pct(pct(len(doc) - len(online), len(doc))) if unit_register else 'unknown',
-               batch_line_share=display_pct(pct(documented_lines - sum_lines(online), documented_lines)) if unit_register else 'unknown',
-               stateful=yes(stateful), multi_path=yes(multiple_paths), confirmed_online_handlers=tx_roots)
-    result(4, low, 4 if inside_unreadable or not (tx_roots or batch) else low, raw,
-           'Execution paths could not be established from all source',
-           'Enabled INSIDE CICS transaction entries and the programs they call, EXEC CICS RETURN with COMMAREA, XCTL targets, and JCL JOB members')
+    # Follow only registered online paths. Submission is a transition to batch, even within an ONLINE component.
+    handlers = transaction_roots & live
+    entry_targets = {row['from_unit']: row['to_unit'] for row in entry_edges
+                     if row['target_state'] == 'present' and site_established(row) and row['to_unit'] in handlers}
+    online_successors = defaultdict(set)
+    program_ids = {id_ for id_, (_, kind, _) in expected.items() if kind == 'program'}
+    for row in edges:
+        if (row['kind'] in ('call', 'xctl') and row['from_unit'] in program_ids and row['to_unit'] in program_ids
+                and row['target_state'] == 'present' and site_established(row)):
+            online_successors[row['from_unit']].add(row['to_unit'])
+    online_paths = set(handlers)
+    queue = deque(sorted(handlers))
+    while queue:
+        new = online_successors[queue.popleft()] - online_paths
+        online_paths.update(new)
+        queue.extend(sorted(new))
+    online_edges = [row for row in edges if row['from_unit'] in online_paths and row['kind'] in ('call', 'xctl', 'return-transid')]
+    transfer_rows = [row for row in online_edges if row['kind'] == 'xctl'
+                     and row['to_unit'] in program_ids and row['target_state'] == 'present' and site_established(row)]
+    transfers = {(row['from_unit'], row['to_unit']) for row in transfer_rows}
+    online_work = [row for row in works if row['wf_kind'] == 'online' and row['unit'] in online_paths
+                   and row['tran_current'].startswith(f'TRAN:{definer}:')]
+    returns = [row for row in online_edges if row['kind'] == 'return-transid' and row['from_unit'] in handlers]
+    stateful_edges = [row for row in returns if STATEFUL_RETURN in map(str.strip, fields(row['label_reason']))]
+    stateful_rows = [row for row in online_work if row['unit'] in handlers and row['tran_next'].startswith('TRAN:')
+                     and re.match(rf'^RETURN:\s*{NAME}(?:\s|\(|$)', row['state_passed'], re.I)
+                     and not re.match(r'^RETURN:\s*(?:NO|NONE|UNKNOWN|N/A)\b', row['state_passed'], re.I)]
+    stateful = bool(stateful_edges or stateful_rows)
+
+    # A menu needs alternate targets at one screen state or one proven table lookup.
+    # A lexical XCTL, even on an online path, does not by itself prove a menu.
+    choices = defaultdict(list)
+    registered_transfers = set()
+    for row in online_work:
+        if not row['state_passed'].upper().startswith('XCTL:'):
+            continue
+        origin = row['unit']
+        destination = entry_targets.get(row['tran_next'])
+        targets = {destination} if destination else set(fields(row['invokes']))
+        matched_transfers = {(origin, target) for target in targets} & transfers
+        if len(matched_transfers) != 1:
+            continue
+        transfer, = matched_transfers
+        if row['screen'].lower() not in ('', '-', 'unknown') and row['state_key']:
+            registered_transfers.add(transfer)
+            key = row['wf_id'], origin, row['tran_current'], row['state_key'], row['screen']
+            choices[key].append((row, transfer))
+    menu_transitions = [row for options in choices.values() for row, _ in options]
+    table_sites = defaultdict(set)
+    for row in transfer_rows:
+        sites = fields(row['sites'])
+        if (len(sites) == 1 and fields(row['resolution']) == ('resolved',)
+                and MENU_TABLE_TRANSFER in map(str.strip, fields(row['label_reason']))):
+            table_sites[row['from_unit'], sites[0]].add(row['to_unit'])
+    multiple_paths = (any(len({transfer for _, transfer in options}) > 1 for options in choices.values())
+                      or any(len(targets) > 1 for targets in table_sites.values()))
+
+    # A daily or scheduled root proves an independent batch workload. Distinct
+    # entry handlers or an inter-program XCTL show online structure beyond a
+    # small online entry; ordinary CALLs only affect its footprint. Setup,
+    # unlisted jobs and online-triggered jobs do not prove batch leadership.
+    operating_batch = (root_units('documented-daily') | scheduled_roots) & job_ids
+    batch_steps = [row for row in edges if row['from_unit'] in job_ids and row['kind'] in ('exec-pgm', 'exec-proc')
+                   and row['target_state'] in ('present', 'platform') and site_established(row)]
+    online_open = (not edge_register or bool(handlers - set(entry_targets.values()))
+                   or any(row['from_unit'] not in entry_targets for row in entry_edges)
+                   or any(row['target_state'] in ('missing', 'unknown') or 'candidate' in fields(row['resolution'])
+                          for row in online_edges) or bool(online_paths & incomplete_origins))
+    online_complete = not (inside_unreadable or online_open or not identities_complete)
+    # A legacy row without area information does not prove a stateless return.
+    stateful_open = not stateful and any(
+        {STATELESS_RETURN_SITE + site for site in fields(row['sites'])}
+        - {text.strip() for text in fields(row['label_reason'])} for row in returns)
+    transfer_counts = Counter(origin for origin, _ in transfers)
+    menu_open = not multiple_paths and any(transfer_counts[origin] > 1 for origin, _ in transfers - registered_transfers)
+    if stateful or multiple_paths:
+        low = 4
+    elif not handlers:
+        low = 0  # Unresolved online entries cannot prove leadership or close band 0.
+    elif operating_batch:
+        expanded_online = len(set(entry_targets.values())) > 1 or any(start != target for start, target in transfers)
+        low = 2 if expanded_online else 1
+    else:
+        low = 3 if identities_complete and not inside_unreadable else 1
+    classification_known = (online_complete and not stateful_open and not menu_open
+                            and bool(handlers or operating_batch or batch_steps))
+    online = [row for row in documented_rows if row['unit_id'] in online_paths]
+    batch = [row for row in documented_rows if row['unit_id'] not in online_paths]
+    # Shares describe established paths among registered active units, not hypothetical
+    # runtime targets. Their denominator still needs all local unit rows and lines.
+    population_known = (edge_register and not inside_unreadable and scenario_complete['documented']
+                        and not (online_paths & incomplete_origins) and not (handlers - set(entry_targets.values()))
+                        and (bool(handlers) or not entry_edges))
+    lines_known = population_known and scenario_line_complete['documented']
+    raw = dict(online_units=show_total(len(online), population_known, bool(online)),
+               batch_units=len(batch) if population_known else 'unknown',
+               online_lines=show_total(sum_lines(online), lines_known, bool(online)),
+               batch_lines=show_total(sum_lines(batch), lines_known, bool(batch) and population_known),
+               online_unit_share=display_pct(pct(len(online), len(documented_rows))) if population_known else 'unknown',
+               online_line_share=display_pct(pct(sum_lines(online), documented_lines)) if lines_known else 'unknown',
+               batch_unit_share=display_pct(pct(len(batch), len(documented_rows))) if population_known else 'unknown',
+               batch_line_share=display_pct(pct(sum_lines(batch), documented_lines)) if lines_known else 'unknown',
+               stateful='yes' if stateful else 'no' if online_complete and not stateful_open else 'unknown',
+               multi_path='yes' if multiple_paths else 'no' if online_complete and not menu_open else 'unknown',
+               confirmed_online_handlers=show_total(len(handlers), online_complete, bool(handlers)))
+    online_gaps = {id_ for edge in (*entry_edges, *online_edges) if not site_established(edge) or edge['target_state'] != 'present'
+                   for id_ in (*fields(edge['gap_id']), edge['to_unit'])}
+    d4_limits = [gap for gap in gaps if gap['gap_id'] in online_gaps]
+    d4_causes = [*inventory_causes, *graph_causes]
+    if online_open:
+        d4_causes.append('Registered online entries or transfers have an unproved target or path')
+    if low < 4 and stateful_open:
+        d4_causes.append('Registered handler RETURN sites do not establish whether a COMMAREA is passed')
+    if low < 4 and menu_open:
+        d4_causes.append('Registered XCTL targets may be alternatives, but a common screen or menu lookup is unproved')
+    d4_needs = (*dependencies[4], 'workflows.csv') if low < 4 and (stateful_open or menu_open) else dependencies[4]
+    result(4, low, low if classification_known else 4, raw,
+           'Online or batch leadership, or the upper execution shape, is not established',
+           'compute_metrics.py rate: registered enabled base entries, handler RETURN with TRANSID and COMMAREA, '
+           'same-screen or common menu-table XCTL alternatives, and daily or scheduled job roots',
+           basis=[*matched, *batch_steps, *entry_edges, *online_edges, *stateful_rows, *menu_transitions],
+           needs=d4_needs, limitations=[*inside_gaps, *d4_limits], causes=d4_causes)
 
     confirmed_layers = [key for key in ('generator_4gl', 'cics_commands', 'bms_maps', 'ims') if hits[key]['source']]
-    vendor = bool(hits['vendor_routines']['source'] and not any(hits['definition_lookup_cee'].values()))
+    product_sites = scheduler_product_sites(model)
+    if product_sites:
+        confirmed_layers.append('scheduler_product')
+    vendor_calls = defaultdict(set)
+    program_definitions = set()
+    vendor_name = re.compile(r'CEE[A-Z0-9]+')
+    program_declaration = re.compile(rf'PROGRAM-ID\s*\.\s*({LITERAL}|{NAME})(?=\s|\.|$)')
+    for source in model.universe.sources:
+        if source.text is None:
+            continue
+        role = source.role if source.role in ('program', 'copybook') else archive_role(source.path.rsplit('!', 1)[-1])
+        if role == 'unattributed' and re.search(r'(?im)^[ 0-9]{6} +PROGRAM-ID\b', source.text):
+            role = 'program'
+        if role not in ('program', 'copybook'):
+            continue
+        lines = model.lines[source.path] if role == source.role else list(code_lines(replace(source, role=role)))
+        for statement in cobol_search_statements(lines):
+            text = logical(statement).lstrip()
+            if role == 'program' and (declaration := program_declaration.match(text)):
+                token = declaration[1]
+                program_definitions.add(literal_name(token) if token.startswith(('"', "'")) else token)
+            if source.side == 'INSIDE' and (call := CALL.match(text)):
+                name_ = literal_name(call[1])
+                if vendor_name.fullmatch(name_):
+                    vendor_calls[name_].add(statement[0].through(statement[-1]))
+    source_less = vendor_calls.keys() - program_definitions
     low = band(len(confirmed_layers), (0, 1, 2, 4))
-    high = 4 if inside_unreadable else band(len(confirmed_layers) + vendor, (0, 1, 2, 4))
-    raw = {'confirmed_layers': ','.join(confirmed_layers), 'vendor_runtime_or_layer': yes(vendor)}
+    high = 4 if inside_unreadable else band(len(confirmed_layers) + bool(source_less), (0, 1, 2, 4))
+    raw = {'confirmed_layers': ','.join(confirmed_layers), 'vendor_runtime_or_layer': yes(bool(source_less)),
+           'source_less_vendor_routines': len(source_less)}
+    for i, name_ in enumerate(sorted(source_less), 1):
+        raw[f'source_less_vendor_routine_{i}'] = name_
     for key, scope_counts in hits.items():
         for scope, count in scope_counts.items():
             raw[f'{key}_{scope}_hits'] = count
             if (key, scope) in examples:
                 raw[f'{key}_{scope}_example'] = examples[key, scope]
         raw[f'{key}_query'] = QUERIES[key]
+    layer_sites = product_sites.union(examples.values(), *(vendor_calls[name_] for name_ in source_less))
     result(5, low, high, raw, 'Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage',
-           joined(sorted(set(examples.values()))) or 'Scoped case-insensitive technology queries in raw_metric over logical evidence statements')
+           joined(['Python technology regexes in raw_metric over readable source, catalogue and OUTSIDE evidence; '
+                   'scheduler_definitions checks explicit product markers on definitions that bind to base jobs; '
+                   'literal CEE CALL operands matched to complete COBOL PROGRAM-ID names across both sides, including archives',
+                   *sorted(layer_sites)]), limitations=inside_gaps)
 
-    work = workflow_counts(registers.get('workflows.csv', []))
+    workflow_rows = [row for row in works if row['wf_kind'] in ('documented-batch', 'submitted-batch', 'single-job')]
+    scheduled_entries = scheduled_roots & job_ids
+    workflow_calls, workflow_units = set(), set()
+    work = workflow_counts(workflow_rows, scheduled_entries=scheduled_entries, edges=edges,
+                           call_keys=workflow_calls, unit_keys=workflow_units)
     raw = {}
     for kind, counts in work.items():
-        for index, key in enumerate(('units', 'steps', 'gates', 'conditional_steps', 'unknown_wait_or_day_rows')):
-            raw[f'{kind.replace("-", "_")}_{key}'] = counts[index] if counts is not None and 'workflows.csv' in registers else 'unknown'
+        prefix = kind.replace('-', '_')
+        if counts is None or 'workflows.csv' not in registers:
+            raw.update((f'{prefix}_{key}', 'unknown') for key in (
+                'units', 'steps', 'gates', 'known_gate_floor', 'conditional_steps', 'unknown_wait_or_day_rows'))
+            continue
+        unit_count, steps, gate_floor, conditional, unknown = counts
+        unit_fields = ('wf_kind', 'entry', 'unit', 'invokes', 'proc_path')
+        gate_fields = ('wf_kind', 'occurrence', 'gate_key', 'gate_type', 'gate_condition', 'external_wait',
+                       'day_offset', 'successor')
+        units_known = not score_field_issues(registers, 'workflows.csv', unit_fields)
+        gates_known = not score_field_issues(registers, 'workflows.csv', gate_fields)
+        steps_known = not score_field_issues(registers, 'workflows.csv', ('wf_kind',))
+        raw.update({f'{prefix}_units': unit_count if units_known else 'unknown',
+                    f'{prefix}_steps': steps if steps_known else 'unknown',
+                    f'{prefix}_gates': gate_floor if not unknown and gates_known else 'unknown',
+                    f'{prefix}_known_gate_floor': gate_floor,
+                    f'{prefix}_conditional_steps': conditional if gates_known else 'unknown',
+                    f'{prefix}_unknown_wait_or_day_rows': unknown if gates_known else 'unknown'})
+        if steps and 'call-edges.csv' not in registers:
+            raw[f'{prefix}_unit_count_basis'] = 'lower bound without registered literal calls'
     scheduled = work['scheduled']
-    low = max(band(scheduled[i], stops) for i, stops in enumerate(((5, 20, 75, 200), (25, 100, 500, 2000), (0, 3, 10, 25)))) if scheduled else 0
-    result(6, low, 4 if not scheduled or scheduled[-1] or dim_gaps(6) else low, raw,
-           'Confirmed schedule, calendar or workflow gating is not fully established',
-           f'workflows.csv grouped by wf_kind and job occurrence; scheduler query {QUERIES["scheduler_product"]} over evidence')
+    low = max(band(value, stops) for value, stops in zip(scheduled[:3], (
+        (5, 20, 75, 200), (25, 100, 500, 2000), (0, 3, 10, 25)))) if scheduled else 0
+    work_reasons = []
+    if not scheduled:
+        work_reasons.append('No confirmed scheduled workflow could be established')
+    if scheduled_entries - {row['entry'] for row in workflow_rows}:
+        work_reasons.append('A scheduler-root job lacks an expanded batch workflow')
+    if scheduled and scheduled[-1]:
+        work_reasons.append('At least one scheduled wait or day link is unknown')
+    if dim_gaps(6):
+        work_reasons.append('Registered schedule or calendar limitations remain')
+    workflow_units.update(scheduled_entries)
+    work_basis = [*workflow_rows, *(row for row in units if row['unit_id'] in workflow_units),
+                  *(row for row in edges if (row['from_unit'], row['to_unit'], row['kind']) in workflow_calls)]
+    result(6, low, 4 if work_reasons or 'gaps.csv' not in registers else low, raw, '',
+           f'Python regex {QUERIES["scheduler_product"]} over readable evidence, including archives; '
+           'registered confirmed-scheduler entry jobs, expanded batch steps, gate keys by occurrence, '
+           'linked day offsets, and literal INSIDE CALL closure', basis=work_basis, causes=work_reasons)
 
     endpoints = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'confirmed'}
     candidates = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'candidate'} - endpoints
@@ -2703,32 +7623,63 @@ def rate(model, registers, *, coverage='standalone'):
     result(7, low, 4 if not found or 'gaps.csv' not in registers or source_missing or dim_gaps(7) else low,
            dict(confirmed_endpoints=len(endpoints) if found else 'unknown', candidate_endpoints=len(candidates) if found else 'unknown'),
            'A missing integration input, source, or dataset producer/consumer can hide further endpoints',
-           'integrations.csv distinct endpoint where allowed endpoint type and d7_scope=confirmed; gaps.csv D7 limits')
+           joined(filter(None, ['compute_metrics.py rate: count distinct allowed endpoint types with d7_scope=confirmed',
+                                'Endpoint rows from integrations.csv' if found else '',
+                                'D7 limitations from gaps.csv' if 'gaps.csv' in registers else ''])))
 
     crossing = set()
     possible = set()
     peers = set()
     established_pairs = set()
     all_pairs = set()
+    boundary_rows = []
+    graph_rows = []
+
+    def endpoint_side(endpoint, *, state='present'):
+        if is_unit(endpoint):
+            return 'INSIDE'
+        path = transaction_defining_path(endpoint)
+        side, _, location = endpoint.partition(':')
+        if not path and side in ('INSIDE', 'OUTSIDE'):
+            path = location
+        if path in model.sources:
+            return model.sources[path].side
+        if side in ('INSIDE', 'OUTSIDE'):
+            return side
+        if state in ('missing', 'unknown') and (GAP_ID.fullmatch(endpoint) or endpoint.startswith('KEY:')):
+            return 'OUTSIDE'
+        return ''
+
     for row in edges:
-        if row['target_state'] == 'platform' or row['kind'] == 'return-transid':
+        origin, target = pair = row['from_unit'], row['to_unit']
+        if row['target_state'] == 'platform' or any(end.startswith('PLATFORM:') for end in pair):
             continue
-        pair = row['from_unit'], row['to_unit']
+        graph_rows.append(row)
         established = site_established(row)
         all_pairs.add(pair)
         if established:
             established_pairs.add(pair)
-        if row['crosses_boundary'] == 'yes':
-            if established:
-                peers.update(end for end in pair if not is_inside_origin(end))
-                crossing.add(pair)
-            else:
-                possible.add(pair)
+        origin_side = endpoint_side(origin)
+        target_side = endpoint_side(target, state=row['target_state'])
+        crosses = origin_side != target_side if origin_side and target_side else row['crosses_boundary'] == 'yes'
+        if not crosses:
+            continue
+        boundary_rows.append(row)
+        if established:
+            # Keep transactions distinct in the graph, but count their defining member as the peer.
+            peer = origin if origin_side == 'OUTSIDE' or target_side == 'INSIDE' else target
+            peers.add(transaction_defining_path(peer) or peer.removeprefix('OUTSIDE:'))
+            crossing.add(pair)
+        else:
+            possible.add(pair)
     possible -= crossing
 
     def crossing_components(pairs, boundary):
-        return {frozenset(group) for group in components(pairs)
-                if any(a in group and b in group for a, b in boundary)}
+        membership = {}
+        for group in components(pairs):
+            identity = frozenset(group)
+            membership.update((member, identity) for member in group)
+        return {group for a, b in boundary if (group := membership.get(a)) is not None and b in group}
 
     established_cycles = crossing_components(established_pairs, crossing)
     combined_cycles = crossing_components(all_pairs, crossing | possible)
@@ -2737,41 +7688,256 @@ def rate(model, registers, *, coverage='standalone'):
     maybe_cycles = len(combined_cycles - established_cycles)
     low = max(band(len(peers), (0, 1, 3, 6)), band(len(crossing), (0, 1, 5, 15)), 4 if cycle_count else 0)
     found_edges = 'call-edges.csv' in registers
-    unknown_peers = any(row['crosses_boundary'] == 'yes' and row['peer_readiness'] == 'unknown' for row in edges)
-    opaque = any(not path.startswith('app/') or '!' in path for path in model.universe.unreadable) or any(
-        source.text is None and re.search(r'!loadlib/[^/]+\.(?:so|mod)$', source.path, re.I)
-        for source in model.universe.sources)
-    result(8, low, 4 if partial or not found_edges or 'gaps.csv' not in registers or source_missing or unknown_peers or opaque or possible or dim_gaps(8) else low,
+    unknown_peers = any(row['peer_readiness'] == 'unknown' for row in boundary_rows)
+    outside_gaps = [gap for gap in gaps if unreadable_gap_path(gap, 'OUTSIDE')]
+    opaque_paths = {path for path in model.universe.unreadable if endpoint_side(f'OUTSIDE:{path}') == 'OUTSIDE'}
+    opaque_paths.update(source.path for source in model.universe.sources
+                        if source.side == 'OUTSIDE' and source.text is None
+                        and (source.role == 'binary module' or is_compiled_module(source.path.rsplit('!', 1)[-1])))
+    opaque_paths.update(unreadable_gap_path(gap, 'OUTSIDE') for gap in outside_gaps)
+    result(8, low, 4 if (partial or not found_edges or 'gaps.csv' not in registers or source_missing or unknown_peers
+                         or inside_unreadable or opaque_paths or possible or dim_gaps(8)) else low,
            dict(neighbours=len(peers) if found_edges else 'unknown', established_crossings=len(crossing) if found_edges else 'unknown',
                 possible_crossings=len(possible) if found_edges else 'unknown', crossing_cycles=cycle_count if found_edges else 'unknown',
-                possible_crossing_cycles=maybe_cycles if found_edges else 'unknown', opaque_outside_evidence=yes(opaque), estate_coverage=coverage),
+                possible_crossing_cycles=maybe_cycles if found_edges else 'unknown', opaque_outside_evidence=yes(bool(opaque_paths)),
+                estate_coverage=coverage),
            'Missing or ambiguous peer source, a possible crossing, or incomplete estate coverage can change the band',
-           'call-edges.csv distinct directed crossing pairs; literal/resolved sites establish the edge; strongly connected components span the boundary')
+           'Python directed-pair and strongly-connected-component tests over registered non-platform edges, including returns; '
+           'peer attribution and opaque-module checks over inventoried OUTSIDE files and ZIP members',
+           basis=graph_rows, limitations=[*outside_gaps, *inside_gaps],
+           causes=[f'Opaque OUTSIDE evidence: {path}' for path in sorted(opaque_paths)])
 
-    shared_db = {r['endpoint'] for r in integrations if r['type'] == 'shared-database-object'}
-    db_open = any('symbolic' in row.get('db_refs', '') for row in units) or any(
-        re.search(r'\bCREATE\s+(?:VIEW|SYNONYM)\b', text) for text in online_code)
+    db_rows = [row for row in integrations if row['type'] == 'shared-database-object']
+    shared_db = set()
+    unresolved_db_rows = []
+    for row in db_rows:
+        kind = row['object_kind'].lower()
+        grain = ('segment' if re.search(r'\bsegment\b', kind) else 'table' if re.search(r'\btable\b', kind) else '')
+        if grain and row['endpoint']:
+            shared_db.add((grain, row['endpoint']))
+        if not grain or not row['endpoint'] or row['other_side_missing'] in ('yes', 'unknown'):
+            unresolved_db_rows.append(row)
+    db_units = [row for row in units if row['db_refs']]
+    open_db_units = [row for row in db_units if any(binding == 'symbolic' or state in ('missing', 'unknown')
+                     for _, state, binding, _ in parse_refs(row['db_refs']))]
+    db_sites = model.database.open_sites
+    db_causes = [f'Unresolved {kind} at {joined(sorted(sites))}' for kind, sites in sorted(db_sites.items()) if sites]
+    if open_db_units:
+        db_causes.append('Registered symbolic or missing database references: ' + joined(row['unit_id'] for row in open_db_units))
+    if unresolved_db_rows:
+        db_causes.append('Unresolved database object coverage: ' + joined(row['int_id'] for row in unresolved_db_rows))
     low = band(len(shared_db), SHARED_BANDS)
-    result(9, low, 4 if partial or not found or 'gaps.csv' not in registers or source_missing or db_open or dim_gaps(9) else low,
+    result(9, low, 4 if (partial or not found or 'gaps.csv' not in registers or source_missing
+                         or inside_unreadable or db_causes or dim_gaps(9)) else low,
            dict(shared_database_objects=len(shared_db) if found else 'unknown', relational_sql_source_hits=hits['relational_sql']['source'],
                 ims_source_hits=hits['ims']['source'], relational_sql_query=QUERIES['relational_sql'], ims_query=QUERIES['ims']),
-           'Missing source or unresolved database objects can change the band',
-           f'INSIDE regexes {QUERIES["relational_sql"]} / {QUERIES["ims"]}; integrations.csv shared-database-object; gaps.csv D9 limits')
+           'Missing source or unresolved database objects can change the band', model.database.evidence,
+           basis=[*db_rows, *db_units, *live_missing_edges], limitations=inside_gaps, causes=db_causes)
 
-    shared_dsn = [r for r in integrations if r['type'] == 'shared-dataset'
-                  and dataset_name(r['endpoint']) and not re.search(r'[&*]', r['endpoint'])]
-    names_ = {dataset_name(r['endpoint']) for r in shared_dsn}
-    weak = any(r['other_side_missing'].lower() in ('yes', 'true', 'unknown') or r['fragile_handoff'].lower() in ('unknown', 'candidate') for r in shared_dsn)
-    fragile = any(r['fragile_handoff'].lower() == 'yes' for r in shared_dsn)
-    unit_dsn = {name for row in units for name, _, _, _ in parse_refs(row['dsn_refs']) if dataset_name(name)}
-    references_only = {dataset_name(name) for name in model.datasets['base']} - unit_dsn - {''}
-    low = max(band(len(names_), SHARED_BANDS), 3 if fragile else 0)
-    result(10, low, 4 if partial or not found or 'gaps.csv' not in registers or weak or dim_gaps(10) else low,
-           dict(shared_dataset_names=len(names_) if found else 'unknown', unit_dataset_names=len(unit_dsn) if unit_register else 'unknown',
-                definition_only_names=len(references_only) if unit_register else 'unknown', dataset_names=len(references_only | unit_dsn) if unit_register else 'unknown',
-                fragile_handoff=yes(fragile)), 'Unresolved hand-off, dataset definition, or other side can change the band',
-           'integrations.csv shared-dataset; units.csv dsn_refs; catalogue entry and CICS DSNAME scans over INSIDE evidence')
+    dataset_rows = [(row, name_) for row in integrations if row['type'] == 'shared-dataset'
+                    and (name_ := dataset_name(row['endpoint']))]
+    names_ = {name_ for _, name_ in dataset_rows}
+    shared_dsn = [row for row, _ in dataset_rows]
+    incomplete_peers = [row for row in shared_dsn if row['other_side_missing'] not in ('no', '-')]
+    proved = sorted(row['int_id'] for row in shared_dsn if row['fragile_handoff'] in ('yes', 'proved'))
+    unproved = sorted(row['int_id'] for row in shared_dsn if row['fragile_handoff'] not in ('yes', 'proved', 'no', '-'))
+    handoff = 'unknown' if not found else 'proved' if proved else 'unproved' if unproved else 'no'
+
+    dsn_units = [row for row in units if row['dsn_refs']]
+    unit_dsn = {canonical for row in dsn_units for name_, _, binding, _ in parse_refs(row['dsn_refs'])
+                if binding == 'literal' and (canonical := dataset_name(name_))}
+    catalogue = {canonical for source in model.universe.inside() if source.role == 'catalogue'
+                 for line in model.lines.get(source.path, ()) for raw_name in CATALOGUE.findall(line.text.upper())
+                 if (canonical := dataset_name(raw_name))}
+    cics = {canonical for files in model.file_defs.values() for raw_name, source, _ in files
+            if source.side == 'INSIDE' and source.role in ('CICS definition', 'job') and (canonical := dataset_name(raw_name))}
+    references_only = sorted((catalogue | cics) - unit_dsn)
+    has_unit_dsns = unit_register and not score_field_issues(registers, 'units.csv', ('dsn_refs',))
+    raw = dict(shared_dataset_names=len(names_) if found else 'unknown',
+               unit_dataset_names=len(unit_dsn) if has_unit_dsns else 'unknown',
+               definition_only_names=len(references_only) if has_unit_dsns else 'unknown',
+               dataset_names=len(catalogue | cics | unit_dsn) if has_unit_dsns else 'unknown', fragile_handoff=handoff)
+    if has_unit_dsns:
+        raw.update((f'definition_only_literal_{i}', name_) for i, name_ in enumerate(references_only, 1))
+        if unknown_units:
+            raw['dataset_count_basis'] = 'Known union only; definition-only membership may change with complete unit references'
+    for state, ids in (('proved', proved), ('unproved', unproved)):
+        raw.update((f'{state}_handoff_{i}', id_) for i, id_ in enumerate(ids, 1))
+    low = max(band(len(names_), SHARED_BANDS), 3 if proved else 0)
+    # Each contributor retains its ID and gaps without duplicating every use's locator from integrations.csv.
+    dsn_basis = [dict(row, evidence=next((site for site in fields(row.get('evidence', '')) if SITE_ID.fullmatch(site)), ''))
+                 for row in (*shared_dsn, *dsn_units)]
+    result(10, low, 4 if (partial or not found or 'gaps.csv' not in registers or inside_unreadable
+                          or incomplete_peers or unproved or dim_gaps(10)) else low,
+           raw, 'Unresolved hand-off, dataset definition, or other side can change the band',
+           f'Python catalogue entry regex {CATALOGUE.pattern} over readable INSIDE catalogue members; '
+           'DEFINE FILE DSNAME operands from INSIDE CICS definitions and instream CICS decks; '
+           'registered literal unit dsn_refs and shared-dataset integrations, normalized to the GDG base',
+           basis=dsn_basis, limitations=inside_gaps,
+           causes=['Unproved fragile hand-offs: ' + ', '.join(unproved)] if unproved else [])
     return rows
+
+
+ARTIFACT_TOPICS = {
+    'scheduler definitions': r'\b(?:scheduler|scheduling)\s+definitions?\b|\bconfirmed schedules?\b',
+    'transaction definitions': r'\btransactions?\s+(?:definitions?|mappings?)\b|\bCICS\s+definitions?\b',
+    'calendars': r'\bcalendars?\b',
+    'database definitions': r'\b(?:(?:database|db|table|schema|ims|db2)\s+definitions?|dclgen)\b',
+    'DDL': r'\b(?:DDL|data definition language)\b',
+}
+DECISION_TOPICS = {
+    'data code page': r'\b(?:code[ -]?page|ccsid)\b',
+    'compiler level': r'\bcompiler\s+(?:level|release|version)\b',
+    'numeric options': r'\bnumeric\s+options?\b',
+    'scheduler': r'\b(?:scheduler|scheduling)\b',
+    'calendar': r'\bcalendars?\b',
+    'security manager': r'\bsecurity\s+manager\b',
+}
+
+
+def names_readiness(value, category):
+    return any(re.fullmatch(rf'(?:readiness[ :_-]*|r){category}', token.strip(), re.I)
+               for token in fields(value))
+
+
+def backlog_measure(backlog, category, *, database_present=False):
+    artifact = category == 3
+    topics = ARTIFACT_TOPICS if artifact else DECISION_TOPICS
+    mandatory = set(topics)
+    if artifact and not database_present:
+        mandatory.difference_update(('database definitions', 'DDL'))
+    kinds = ('artifact', 'required-artifact') if artifact else ('decision', 'platform-decision')
+    values, contributors = {}, []
+    for row in backlog:
+        if row['kind'].lower() not in kinds or not names_readiness(row['affects'], category):
+            continue
+        item = row['item'].strip()
+        matched = {name for name, pattern in topics.items() if re.search(pattern, item, re.I)}
+        if artifact:
+            matched &= mandatory
+        elif not matched and item:
+            # The plan sets a minimum for platform decisions, not a closed list.
+            matched = {' '.join(item.casefold().split())}
+        if matched:
+            contributors.append(row)
+        for name in matched:
+            values[name] = values.get(name, True) and row['state'] == 'resolved'
+    return values, sorted(mandatory - values.keys()), contributors
+
+
+def has_inside_database(model, units):
+    if any(any(database_ref_counts(row['db_refs'])) for row in units):
+        return True
+    facts = getattr(model, 'database', None)
+    return bool(facts and (facts.uses['INSIDE'] or any(
+        path in model.sources and model.sources[path].side == 'INSIDE'
+        for entries in facts.definitions.values() for path, _ in entries
+    ) or any(facts.sql.get(path) for path, source in model.sources.items() if source.side == 'INSIDE')))
+
+
+def peer_has_known_readiness(value):
+    if value == 'N/A':
+        return True  # A readable member with no references.
+    match = re.fullmatch(r'present=(N/A|[0-9]+/[0-9]+)\|static=(N/A|[0-9]+/[0-9]+)', value)
+    if match is None:
+        return False
+    for ratio in match.groups():
+        if ratio != 'N/A':
+            top, bottom = ratio.split('/')
+            if not (valid_count(top) and valid_count(bottom, minimum=1) and int(top) <= int(bottom)):
+                return False
+    return True
+
+
+def valid_peer_readiness(value):
+    return value in ('-', 'unknown') or peer_has_known_readiness(value)
+
+
+def shared_object_visible(row):
+    owner = row['owner'].strip().casefold()
+    if owner in ('', '-', 'unknown', 'unresolved', 'n/a') or row['other_side_missing'] != 'no':
+        return False
+    peers, readiness_values = (register_list(row[key]) for key in ('outside_peers', 'peer_readiness'))
+    return (len(peers) == len(readiness_values) and all(peers) and all(readiness_values)
+            and any(peer.startswith('OUTSIDE:') and valid_endpoint(peer) and peer_has_known_readiness(value)
+                    for peer, value in zip(peers, readiness_values, strict=True)))
+
+
+LABEL_STRENGTH = ('CONFIRMED', 'INFERRED', 'ASSUMED', 'REQUIRES-SME')
+INPUT_GAP_PREFIXES = ('KEY:register:', 'KEY:score-input:', 'KEY:input:')
+
+
+def weakest_label(rows, *, default='INFERRED'):
+    return max((row.get('label', '') for row in rows if row.get('label') in LABEL_STRENGTH),
+               key=LABEL_STRENGTH.index, default=default)
+
+
+def register_row_key(row):
+    if 'number' in row:
+        return f'D{row["number"]}'
+    if 'from_unit' in row:
+        return f'edge({row["from_unit"]} -> {row["to_unit"]} / {row["kind"]})'
+    if 'wf_id' in row:
+        return f'{row["wf_id"]}/{row["step_order"]}'
+    return next((row[key] for key in ('int_id', 'bl_id', 'dead_id', 'unit_id', 'gap_id') if row.get(key)), '')
+
+
+def register_lineage(name, rows):
+    keys = sorted({register_row_key(row) for row in rows} - {''})
+    return f'Register lineage ({name}): {joined(keys)}' if keys else ''
+
+
+def missing_score_inputs(registers, names):
+    unavailable = getattr(registers, 'unavailable', {})
+    return {name: unavailable.get(name) or f'{name} was not supplied to score'
+            for name in names if name not in registers}
+
+
+def input_gap_rows(gaps, names):
+    """Join missing inputs by basename, never merely by affected category."""
+    basenames = [rf'(?<![\w.-]){re.escape(name)}(?![\w.-])' for name in names]
+    if not basenames:
+        return
+    basename = '(?:' + '|'.join(basenames) + ')'
+    failure = r'\b(?:absent|unavailable|unreadable|invalid|missing|blocked|omitted|not supplied)\b'
+    named_input = re.compile(basename, re.I)
+    input_failure = re.compile(rf'{failure}\s+(?:(?:score )?(?:register|input)\s+)?{basename}'
+                               rf'|{basename}\s*(?::\s*|(?:is|was)\s+)?{failure}', re.I)
+    for row in gaps:
+        key, item = row.get('gap_key', ''), row.get('item', '')
+        if GAP_ID.fullmatch(row.get('gap_id', '')) and (
+                key.startswith(INPUT_GAP_PREFIXES) and named_input.search(key) or not key and input_failure.search(item)):
+            yield row
+
+
+class ReadinessCounts(list):
+    """Six count pairs, with contributing rows and separate denominator blockers."""
+
+    def __init__(self):
+        super().__init__()
+        self.basis = defaultdict(list)
+        self.blockers = {}
+        self.limits = {}
+
+
+def registered_fan_out_bounds(registers, edges, unit_ids):
+    """Distinct generator-grain targets; malformed rows cannot prove a deficit."""
+    established, possible = defaultdict(set), defaultdict(set)
+    unbound = Counter()
+    for edge in edges:
+        origin, target = edge['from_unit'], edge['to_unit']
+        if (origin not in unit_ids or edge['kind'] in ('entry', 'return-transid')
+                or edge['target_state'] == 'platform'):
+            continue
+        if score_field_issues(registers, 'call-edges.csv', ('target_state', 'resolution', 'to_unit'), edge):
+            if target:
+                possible[origin].add(target)
+            else:
+                unbound[origin] += 1
+        elif site_established(edge):
+            established[origin].add(target)
+    return {unit: (len(established[unit]), len(established[unit] | possible[unit]) + unbound[unit])
+            for unit in unit_ids}
 
 
 def readiness(registers, model):
@@ -2779,71 +7945,194 @@ def readiness(registers, model):
     edges = registers.get('call-edges.csv', [])
     integrations = registers.get('integrations.csv', [])
     backlog = registers.get('backlog.csv', [])
-    available = set(registers)
+    gaps = registers.get('gaps.csv', [])
+    result = ReadinessCounts()
+    basis = defaultdict(lambda: defaultdict(list))
+    invalid = defaultdict(lambda: defaultdict(set))
     presence, static = {}, {}
+    unattributed = set()
+
+    def usable(category, name, row, *columns):
+        issues = score_field_issues(registers, name, columns, row)
+        if issues:
+            invalid[category][name].update(issues)
+        return not issues
+
     for edge in edges:
-        if not is_inside_origin(edge['from_unit']) or edge['target_state'] == 'platform':
+        origin = edge['from_unit']
+        state = edge['target_state']
+        if state == 'platform':
             continue
-        rowsites, resolutions = fields(edge['sites']), fields(edge['resolution'])
-        if edge['target_state'] == 'unknown':
-            for site in rowsites:
-                presence['unknown-target-site', site] = False
-        else:
-            target = ('target', edge['to_unit'])
-            presence[target] = presence.get(target, False) or edge['target_state'] == 'present'
-        if edge['kind'] in ('call', 'xctl', 'return-transid'):
-            for site, resolution in zip(rowsites, resolutions, strict=True):
+        transfer = edge['kind'] in ('call', 'xctl', 'return-transid')
+        if not origin:
+            usable(1, 'call-edges.csv', edge, 'from_unit')
+            if transfer:
+                usable(2, 'call-edges.csv', edge, 'from_unit')
+            continue
+        if not is_inside_origin(origin, model):
+            if is_unit(origin) or (path := transaction_defining_path(origin)) and path not in model.sources:
+                unattributed.add(origin)
+            continue
+        presence_key = 'sites' if state == 'unknown' else 'to_unit'
+        if usable(1, 'call-edges.csv', edge, 'target_state', presence_key):
+            basis[1]['call-edges.csv'].append(edge)
+            if state == 'unknown':
+                for site in fields(edge['sites']):
+                    presence['unknown-target-site', site] = False
+            else:
+                target = ('target', edge['to_unit'])
+                presence[target] = presence.get(target, False) or state == 'present'
+        if transfer and usable(2, 'call-edges.csv', edge, 'target_state', 'sites', 'resolution'):
+            basis[2]['call-edges.csv'].append(edge)
+            for site, resolution in zip(fields(edge['sites']), fields(edge['resolution']), strict=True):
                 key = 'transfer', site
-                static[key] = static.get(key, True) and resolution != 'candidate'
+                static[key] = static.get(key, True) and resolution in ('literal', 'resolved')
     for row in units:
-        for kind, column in (('copy', 'copy_refs'), ('dataset', 'dsn_refs'), ('object', 'db_refs')):
-            for name, state, binding, site in parse_refs(row[column]):
+        for category in (1, 2):
+            usable(category, 'units.csv', row, 'path')
+        has_presence = has_static = False
+        for kind, column in (('copy', 'copy_refs'), ('dataset', 'dsn_refs')):
+            known = usable(1, 'units.csv', row, column)
+            if kind == 'dataset':
+                usable(2, 'units.csv', row, column)
+            if not known:
+                continue
+            for name, state, binding, _ in parse_refs(row[column]):
                 if state == 'platform':
                     continue
                 key = kind, name
                 presence[key] = presence.get(key, False) or state in ('resolved', 'present')
-                if column in ('dsn_refs', 'db_refs'):
-                    # Dataset names deduplicate across sites; SQL deduplicates by statement.
-                    static_key = kind, name if kind == 'dataset' else site or name
-                    static[static_key] = static.get(static_key, True) and binding == 'literal'
-    required, decisions = {}, {}
+                has_presence = True
+                if kind == 'dataset':
+                    static[key] = static.get(key, True) and binding == 'literal'
+                    has_static = True
+        known_db = usable(1, 'units.csv', row, 'db_refs')
+        usable(2, 'units.csv', row, 'db_refs')
+        tables, statements = database_ref_counts(row['db_refs']) if known_db else ({}, {})
+        for table, present in tables.items():
+            key = 'object', table
+            presence[key] = presence.get(key, False) or present
+        for site, resolved in statements.items():
+            key = 'sql', site
+            static[key] = static.get(key, True) and resolved
+        if has_presence or tables:
+            basis[1]['units.csv'].append(row)
+        if has_static or statements:
+            basis[2]['units.csv'].append(row)
+
+    def applicable_backlog(category, kinds):
+        for row in backlog:
+            if (usable(category, 'backlog.csv', row, 'kind') and row['kind'] in kinds
+                    and usable(category, 'backlog.csv', row, 'affects') and names_readiness(row['affects'], category)
+                    and usable(category, 'backlog.csv', row, 'item', 'state')):
+                yield row
+
+    required, absent_artifacts, basis[3]['backlog.csv'] = backlog_measure(
+        applicable_backlog(3, ('artifact', 'required-artifact')), 3, database_present=has_inside_database(model, units))
+    decisions, absent_decisions, basis[6]['backlog.csv'] = backlog_measure(
+        applicable_backlog(6, ('decision', 'platform-decision')), 6)
     good = {'CONFIRMED', 'INFERRED'}
-    confidence = []
     signals = {}
     for row in backlog:
-        affects = row['affects'].lower()
-        if re.search(r'\b(?:readiness[ :_-]*|r)3\b', affects) or row['kind'].lower() in ('artifact', 'required-artifact'):
-            required[row.get('item', '')] = row['state'] == 'resolved'
-        if re.search(r'\b(?:readiness[ :_-]*|r)6\b', affects) or row['kind'].lower() in ('decision', 'platform-decision'):
-            decisions[row.get('item', '')] = row['state'] == 'resolved'
-        if row['signal_type'] and row['unit_id']:
+        if (usable(4, 'backlog.csv', row, 'kind') and row['kind'] == 'signal'
+                and usable(4, 'backlog.csv', row, 'signal_type', 'unit_id', 'label')):
             key = row['signal_type'], row['unit_id']
             signals[key] = signals.get(key, True) and row['label'] in good
-    confidence.extend(signals.values())
-    for name in ('units.csv', 'call-edges.csv', 'dead-code.csv', 'integrations.csv', 'workflows.csv'):
-        confidence.extend(row['label'] in good for row in registers.get(name, [])
-                          if (name != 'dead-code.csv' or row['row_kind'] == 'finding') and
-                          (name != 'call-edges.csv' or row['crosses_boundary'] != 'yes' or is_inside_origin(row['from_unit'])))
-    visibility = []
-    for row in integrations:
-        if row['type'] not in SHARED_TYPES:
-            continue
-        owner = row['owner'].strip().lower()
-        peer_paths = [peer.removeprefix('OUTSIDE:') for peer in fields(row['outside_peers'])]
-        other_side = any(path in model.sources and (model.sources[path].text is not None
-                         or model.sources[path].role == 'data' and path not in model.universe.unreadable) for path in peer_paths)
-        visibility.append(owner not in ('', '-', 'unknown', 'unresolved', 'n/a') and other_side
-                          and row['other_side_missing'].strip().lower() == 'no')
-    complete_refs = {'units.csv', 'call-edges.csv'} <= available and all(
-        u.end is not None for u in model.units) and {u.id for u in model.units} == {row['unit_id'] for row in units}
-    complete_artifacts = 'backlog.csv' in available and bool(required)
-    complete_decisions = 'backlog.csv' in available and bool(decisions)
-    complete_findings = {'backlog.csv', 'units.csv', 'call-edges.csv', 'dead-code.csv', 'integrations.csv', 'workflows.csv'} <= available
-    return [(sum(values), len(values)) if known else (None, None) for values, known in (
-        (list(presence.values()), complete_refs), (list(static.values()), complete_refs),
-        (list(required.values()), complete_artifacts), (confidence, complete_findings),
-        (visibility, 'integrations.csv' in available), (list(decisions.values()), complete_decisions),
-    )]
+            basis[4]['backlog.csv'].append(row)
+    confidence = list(signals.values())
+    confidence_registers = ('units.csv', 'call-edges.csv', 'dead-code.csv', 'integrations.csv', 'workflows.csv')
+    for name in confidence_registers:
+        for row in registers.get(name, []):
+            if name == 'dead-code.csv' and row['row_kind'] != 'finding':
+                continue
+            if (name == 'call-edges.csv' and not is_inside_origin(row['from_unit'], model)
+                    and is_inside_origin(row['to_unit'], model)):
+                continue
+            columns = ('label', 'from_unit', 'to_unit') if name == 'call-edges.csv' else ('label',)
+            if usable(4, name, row, *columns):
+                basis[4][name].append(row)
+                confidence.append(row['label'] in good)
+    basis[5]['integrations.csv'] = [row for row in integrations
+                                   if usable(5, 'integrations.csv', row, 'type') and row['type'] in SHARED_TYPES
+                                   and usable(5, 'integrations.csv', row, 'owner', 'other_side_missing',
+                                              'outside_peers', 'peer_readiness')]
+    visibility = [shared_object_visible(row) for row in basis[5]['integrations.csv']]
+
+    unreadable, missing_units, has_source = reference_coverage(model, units, gaps)
+    roster_gaps = {ident for row in units if row['path'] in unreadable or row['unit_id'] in missing_units
+                   for ident in fields(row.get('gap_id', ''))}
+    ref_blockers = []
+    if unreadable:
+        ref_blockers.append('Unreadable INSIDE reference evidence: ' + ', '.join(unreadable))
+    if missing_units and 'units.csv' in registers:
+        ref_blockers.append('units.csv does not cover the INSIDE unit inventory: ' + ', '.join(missing_units))
+    if unattributed:
+        ref_blockers.append('call-edges.csv has origins not reconciled to the evidence inventory: '
+                            + ', '.join(sorted(unattributed)))
+    if not has_source:
+        ref_blockers.append('No INSIDE reference evidence in the inventory')
+
+    edge_deficits = []
+    if 'units.csv' in registers and 'call-edges.csv' in registers:
+        fan_out = registered_fan_out_bounds(registers, edges, {row['unit_id'] for row in units})
+        for row in units:
+            known = usable(1, 'units.csv', row, 'fan_out')
+            usable(2, 'units.csv', row, 'fan_out')
+            reported = number(row, 'fan_out') if known else None
+            if reported is None:
+                continue
+            minimum, maximum = fan_out[row['unit_id']]
+            if not minimum <= reported <= maximum:
+                checked = str(minimum) if minimum == maximum else f'{minimum}–{maximum}'
+                edge_deficits.append(f'{row["unit_id"]} (units.csv {reported}, edge targets {checked})')
+                result.basis['units.csv'].append(row)
+    if edge_deficits:
+        ref_blockers.append('call-edges.csv disagrees with registered fan-out (units.csv fan_out): '
+                            + ', '.join(sorted(edge_deficits)))
+
+    dependencies = (('units.csv', 'call-edges.csv'), ('units.csv', 'call-edges.csv'), ('backlog.csv',),
+                    ('backlog.csv', *confidence_registers), ('integrations.csv',), ('backlog.csv',))
+    values = (presence.values(), static.values(), required.values(), confidence, visibility, decisions.values())
+    missing_topics = {3: (absent_artifacts, ARTIFACT_TOPICS), 6: (absent_decisions, DECISION_TOPICS)}
+    for index, (measure, needed) in enumerate(zip(values, dependencies, strict=True), 1):
+        missing = missing_score_inputs(registers, needed)
+        bad_fields = invalid[index]
+        blockers = [*missing.values(), *(cause for causes in bad_fields.values() for cause in sorted(causes))]
+        gap_inputs = missing.keys() | bad_fields.keys()
+        if index in (1, 2) and edge_deficits:
+            gap_inputs.add('call-edges.csv')
+        limits = {row['gap_id']: row for row in input_gap_rows(gaps, gap_inputs)
+                  if not row.get('limits_classifications') or names_readiness(row['limits_classifications'], index)}
+        if index in (1, 2):
+            blockers.extend(ref_blockers)
+            for gap in gaps:
+                ident = gap['gap_id']
+                if (unreadable_gap_path(gap) in unreadable
+                        or ident in roster_gaps and names_readiness(gap.get('limits_classifications', ''), index)):
+                    limits[ident] = gap
+        if index in missing_topics and not missing:
+            absent, patterns = missing_topics[index]
+            if absent:
+                blockers.append('backlog.csv lacks applicable rows for ' + ', '.join(absent))
+                for gap in gaps:
+                    if (names_readiness(gap.get('limits_classifications', ''), index)
+                            and any(re.search(patterns[topic], gap.get('item', ''), re.I) for topic in absent)):
+                        limits[gap['gap_id']] = gap
+        for name, rows in basis[index].items():
+            result.basis[name].extend(rows)
+        if blockers:
+            blockers.extend(missing_score_inputs(registers, ('gaps.csv',)).values())
+            result.blockers[index] = blockers
+            result.limits[index] = [gap for ident, gap in sorted(limits.items()) if GAP_ID.fullmatch(ident)]
+        elif index != 4:
+            # A gap informs a known percentage only when a counted row links it
+            # and it explains that category, not every other use of the row.
+            references = {ident for rows in basis[index].values() for row in rows
+                          for ident in fields(row.get('gap_id', ''))}
+            result.basis['gaps.csv'].extend(gap for gap in gaps if gap['gap_id'] in references
+                                           and names_readiness(gap.get('limits_classifications', ''), index))
+        result.append((None, None) if blockers else (sum(measure), len(measure)))
+    return result
 
 
 def score_row(dimensions, readiness_counts, gaps, snapshot, run_date, *, coverage='standalone'):
@@ -2866,107 +8155,241 @@ def score_row(dimensions, readiness_counts, gaps, snapshot, run_date, *, coverag
     headline = min(percentages, default=None)
     readiness_band = ('Low' if headline is not None and headline < 60 else 'unknown' if unknown or headline is None
                       else 'Medium' if headline < 90 else 'High')
-    gap_ids = {ident for dimension in dimensions for ident in fields(dimension['gap_id'])}
+    gap_ids = {ident for dimension in dimensions if dimension['rating_low'] != dimension['rating_high']
+               for ident in fields(dimension['gap_id']) if GAP_ID.fullmatch(ident)}
+    basis = defaultdict(list, {name: list(rows) for name, rows in getattr(readiness_counts, 'basis', {}).items()})
+    blockers = getattr(readiness_counts, 'blockers', {})
+    limits = getattr(readiness_counts, 'limits', {})
+    reasons = ['Weighted rating bounds and minimum known readiness; retains the weakest contributing label']
     for index in unknown:
-        matching = {gap['gap_id'] for gap in gaps if GAP_ID.fullmatch(gap['gap_id']) and re.search(
-                    rf'\b(?:readiness[ :_-]*|r){index}\b|{READINESS[index - 1]}', gap['limits_classifications'], re.I)}
+        cause = '; '.join(blockers.get(index, ('reference or item inventory incomplete',)))
+        reasons.append(f'Readiness {index} ({READINESS[index - 1]}) unknown: {cause}')
+        matching = limits.get(index, ())
         if not matching:
-            warn(f'Readiness {index}: denominator cannot be established and no corresponding GAP ID was supplied')
-        gap_ids.update(matching)
-    labels = {dimension['label'] for dimension in dimensions}
-    if unknown:
-        labels.add('REQUIRES-SME')
-    # Computing a bound does not strengthen the evidence behind it.
-    label = next(value for value in ('REQUIRES-SME', 'ASSUMED', 'INFERRED', 'CONFIRMED') if value in labels)
-    reason = 'Weighted rating bounds and minimum known readiness; no runtime execution inferred'
-    if label in ('REQUIRES-SME', 'ASSUMED'):
-        reason += '; retains the weakest label of the rating or readiness basis'
-    if unknown:
-        reason += '; unknown readiness denominators: ' + ', '.join(READINESS[i - 1] for i in unknown)
+            warn(f'Readiness {index}: no registered GAP ID for unknown denominator ({cause})')
+        gap_ids.update(gap['gap_id'] for gap in matching)
+        basis['gaps.csv'].extend(matching)
+    basis['gaps.csv'].extend(gap for gap in gaps if gap['gap_id'] in gap_ids)
+    basis['dimensions.csv'] = dimensions
+    label = ('REQUIRES-SME' if unknown else weakest_label(row for rows in basis.values() for row in rows))
+    evidence = ['compute_metrics.py score: weighted dimension bounds and minimum known readiness']
+    evidence.extend(register_lineage(name, rows) for name, rows in sorted(basis.items()))
     row.update(headline=f'{headline:.1f}' if headline is not None else 'unknown',
                headline_status='PROVISIONAL' if unknown else 'FINAL' if headline is not None else 'unknown',
                band=readiness_band, snapshot_id=snapshot, run_date=run_date, method='script',
-               label=label, label_reason=reason, gap_id=joined(sorted(gap_ids)),
-               evidence=('In-run dimensions.csv weighted bounds; units.csv, call-edges.csv, backlog.csv, dead-code.csv, '
-                         'integrations.csv and workflows.csv readiness inputs; gaps.csv limitations'))
+               label=label, label_reason='; '.join(reasons), gap_id=joined(sorted(gap_ids)),
+               evidence=joined(filter(None, evidence)))
     return row
 
 
-def load_score_inputs(requested):
-    registers = {}
+class ScoreInputs(dict):
+    """Registers with trustworthy identities and field-local validation diagnostics."""
+
+    def __init__(self):
+        super().__init__()
+        self.unavailable = {}
+        self.invalid_fields = {}
+        self._issues = {}
+
+    def admit(self, name, rows, issues):
+        self[name] = rows
+        if not issues:
+            return
+        by_column = defaultdict(list)
+        for issue in issues:
+            warn(issue.message)
+            for column in issue.columns:
+                by_column[column].append(issue)
+                if issue.row is not None:
+                    issue.row[column] = ''
+        self._issues[name] = by_column
+        self.invalid_fields[name] = frozenset(by_column)
+
+    def field_issues(self, name, columns, row=None):
+        """Return safe causes for fields used by a calculation, optionally at one row."""
+        indexed = self._issues.get(name, {})
+        return tuple(sorted({issue.message for column in columns for issue in indexed.get(column, ())
+                             if row is None or issue.row is None or issue.row is row}))
+
+
+def score_field_issues(registers, name, columns, row=None):
+    return registers.field_issues(name, columns, row) if isinstance(registers, ScoreInputs) else ()
+
+
+EDGE_MEASURES = ('from_unit', 'to_unit', 'target_state', 'resolution')
+UNIT_ROSTER = ('path', 'unit_type', 'line_start', 'root_evidence')
+RATING_FIELDS = {
+    1: {'units.csv': (*UNIT_ROSTER, 'active_lines')},
+    2: {'units.csv': (*UNIT_ROSTER, 'active', 'active_lines', 'vg', 'vg_floor', 'evg', 'fan_out'),
+        'call-edges.csv': EDGE_MEASURES},
+    4: {'units.csv': (*UNIT_ROSTER, 'active', 'active_lines', 'fan_out'), 'call-edges.csv': EDGE_MEASURES},
+    5: {'units.csv': ('unit_type', 'root_evidence')},
+    6: {'units.csv': ('unit_type', 'root_evidence'), 'call-edges.csv': EDGE_MEASURES,
+        'workflows.csv': ('wf_kind', 'entry', 'unit', 'invokes', 'proc_path', 'occurrence',
+                          'gate_key', 'gate_type', 'gate_condition', 'external_wait', 'day_offset', 'successor')},
+    7: {'units.csv': ('active',), 'call-edges.csv': EDGE_MEASURES,
+        'integrations.csv': ('type', 'endpoint', 'd7_scope')},
+    8: {'units.csv': ('active',), 'call-edges.csv': (*EDGE_MEASURES, 'crosses_boundary', 'peer_readiness')},
+    9: {'units.csv': ('active', 'db_refs'), 'call-edges.csv': EDGE_MEASURES,
+        'integrations.csv': ('type', 'endpoint', 'object_kind', 'other_side_missing')},
+    10: {'units.csv': ('dsn_refs',), 'integrations.csv': ('type', 'endpoint', 'other_side_missing', 'fragile_handoff')},
+}
+
+
+def rating_field_issues(registers, dimension):
+    return {name: issues for name, columns in RATING_FIELDS.get(dimension, {}).items()
+            if (issues := score_field_issues(registers, name, columns))}
+
+
+def empty_register_reason(name, model, admitted):
+    if model is None:
+        return ''
+    if name == 'units.csv' and model.units:
+        return 'the evidence inventory contains units'
+    if name in ('workflows.csv', 'call-edges.csv'):
+        units = admitted.get('units.csv', [])
+        if any('confirmed-transaction' in fields(row['root_evidence']) for row in units):
+            return 'units.csv registers confirmed online roots'
+        if name == 'workflows.csv':
+            if any(row['unit_type'] == 'job' and (fields(row['root_evidence']) or valid_count(row['fan_out'], minimum=1))
+                   for row in units):
+                return 'units.csv registers batch roots or job invocations'
+            if any(row['kind'] in ('exec-pgm', 'exec-proc') and is_unit(row['from_unit'])
+                   or row['kind'] == 'entry' and row['from_unit'].rsplit(':', 1)[0] == 'TRAN:app/csd/CARDDEMO.CSD'
+                   for row in admitted.get('call-edges.csv', [])):
+                return 'call-edges.csv registers base online entries or batch invocations'
+        if name == 'call-edges.csv' and (
+                any(valid_count(row['fan_out'], minimum=1) or valid_count(row['fan_in'], minimum=1) for row in units)
+                or any(row['invokes'] for row in admitted.get('workflows.csv', []))):
+            return 'other registers establish calls or step invocations'
+    if name == 'integrations.csv' and any(scope == 'base' for scope, _ in model.queue_defs):
+        return 'an installed base queue establishes an endpoint'
+    if name == 'gaps.csv' and (model.universe.unreadable or any(
+            row.get('gap_id') for register in admitted if register != name for row in admitted[register])):
+        return 'unreadable evidence or a register already establishes gaps'
+    if name == 'backlog.csv' and model.units:
+        return 'required artifact and platform decision rows are absent'
+    return ''
+
+
+def score_gap_links(name, rows, index, issues):
+    """Use available first-pass measures without exporting interim identifiers."""
+    unlinked = set()
+    for position, row in enumerate(rows, 2):
+        for column in ('from_unit', 'to_unit'):
+            value = row.get(column, '')
+            if scoped_gap_key(value):
+                if value in index:
+                    row[column] = index[value]
+                else:
+                    issues.append(RegisterIssue((column,),
+                                                f'{name}: row {position}, {column}: no GAP ID in gaps.csv', row))
+        if 'gap_id' not in row:
+            continue
+        ids = set()
+        for value in fields(row['gap_id']):
+            if value in index:
+                ids.add(index[value])
+            elif scoped_gap_key(value):
+                fallback = row.get('path') or next(iter(fields(row.get('evidence', ''))), '')
+                unlinked.add(gap_location(value, fallback))
+            else:
+                ids.add(value)
+        row['gap_id'] = joined(sorted(ids))
+    for location in sorted(unlinked):
+        warn(f'{name}: no GAP ID in gaps.csv at {location}')
+
+
+def load_score_inputs(requested, model=None, *, universe=None):
+    registers = ScoreInputs()
+    admitted, problems = {}, {}
     for name in INPUT_FIELDS:
-        if name in requested:
-            try:
-                registers[name] = read_register(name)
-            except AssessmentError as exc:
-                warn(str(exc))
-        else:
-            warn(f'Score input not authorized or unavailable: {name}')
+        try:
+            if name not in requested:
+                raise AssessmentError(f'Score input not authorized: {name}')
+            issues = []
+            admitted[name] = read_register(name, issues=issues)
+            problems[name] = issues
+        except AssessmentError as exc:
+            warn(str(exc))
+            registers.unavailable[name] = str(exc)
+    gaps = admitted.get('gaps.csv', ())
+    if universe is not None:
+        universe.restore_unreadable(gaps)
+        model = registers.model = Model(universe)
+    empty_reasons = {name: empty_register_reason(name, model, admitted)
+                     for name, rows in admitted.items() if not rows}
+    index = {row['gap_key']: row['gap_id'] for row in gaps if row['gap_key']}
+    for name, rows in admitted.items():
+        reason = empty_reasons.get(name)
+        if reason:
+            message = f'{name}: header-only register; {reason}'
+            warn(message)
+            registers.unavailable[name] = message
+            continue
+        if name in ('units.csv', 'call-edges.csv'):
+            score_gap_links(name, rows, index, problems[name])
+        registers.admit(name, rows, problems[name])
     return registers
 
 
 def run(args):
-    metric_mode = args.mode == 'metrics'
-    selected = names(args.write, METRIC_FILES if metric_mode else SCORE_FILES)
-    usable = []
-    for name in selected:
+    require_safe_filesystem()
+    selected = args.write
+    with ExitStack() as stack:
         try:
-            guarded(OUT / name, missing=True)
-            usable.append(name)
-        except (AssessmentError, OSError):
-            warn(f'Output blocked: {name}')
-    if not usable:
-        return 1
-    if metric_mode:
-        if args.pass_number == 2:
-            gap_map, dead_classes = annotations(read_register('gaps.csv'), read_register('dead-code.csv'))
-    else:
-        requested = names(args.read, set(INPUT_FIELDS), empty=True)
-        if not re.fullmatch(r'(?:[a-f0-9]{40}|[a-f0-9]{64})(?:\+local)?', args.snapshot):
-            raise AssessmentError('Snapshot must be a full Git hash with optional +local')
-        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', args.run_date):
-            raise AssessmentError('Run date must use YYYY-MM-DD')
-        try:
-            date.fromisoformat(args.run_date)
-        except ValueError:
-            raise AssessmentError('Run date is not a valid calendar date') from None
-    universe = Universe.load(args.evidence)
-    model = Model(universe)
-    failed = len(usable) != len(selected)
-    if metric_mode:
-        outputs = collect_metrics(model)
-        for key, reason in sorted(model.cics_gaps.items()):
-            warn(f'Unresolved CICS binding: {key} ({reason})')
-    else:
-        registers = load_score_inputs(requested)
-        dimensions = rate(model, registers)
-        outputs = {'dimensions.csv': dimensions}
-        if 'score.csv' in usable:
+            directory = stack.enter_context(open_directory(OUT))
+        except (AssessmentError, OSError) as exc:
+            raise AssessmentError(f'Output directory blocked for {joined(selected)}: {OUT} ({type(exc).__name__})') from None
+        previous = {}
+        for name in selected:
             try:
-                outputs['score.csv'] = [score_row(dimensions, readiness(registers, model),
-                                                  registers.get('gaps.csv', []), args.snapshot, args.run_date)]
-            except ValueError:
-                usable.remove('score.csv')
-                failed = True
-                warn('score.csv: readiness input lists do not align')
-    for name in usable:
-        rows = outputs[name]
-        try:
-            if metric_mode and args.pass_number == 2:
-                map_gaps(rows, gap_map)
+                previous[name] = output_entry(directory, name)
+            except OSError as exc:
+                raise AssessmentError(f'{name}: cannot check destination ({type(exc).__name__})') from None
+        outputs = prepare_outputs(args, selected)
+        publish_registers(directory, previous, {name: outputs[name] for name in selected})
+    return 0
+
+
+def prepare_outputs(args, selected):
+    universe = Universe.load(args.evidence)
+    if args.mode == 'metrics':
+        gap_map = None
+        if args.pass_number == 2:
+            gaps = read_register('gaps.csv')
+            gap_map, dead_classes = annotations(gaps, read_register('dead-code.csv'))
+            universe.restore_unreadable(gaps)
+        model = Model(universe)
+        outputs = collect_metrics(model)
+        report_cics_gaps(model, gap_map)
+        if gap_map is not None:
+            for name in selected:
+                try:
+                    map_gaps(outputs[name], gap_map)
+                except AssessmentError as exc:
+                    raise AssessmentError(f'{name}: {exc}') from None
+                if name == 'call-edges.csv':
+                    outputs[name].sort(key=lambda row: (row['from_unit'], row['to_unit'], row['kind']))
                 if name == 'units.csv':
-                    for row in rows:
+                    for row in outputs[name]:
                         if row['active'] == 'no':
                             row['dead_class'] = dead_classes.get(row['unit_id'], '')
-            write_register(name, rows)
-        except (AssessmentError, OSError) as exc:
-            failed = True
-            warn(f'{name}: {exc if isinstance(exc, AssessmentError) else type(exc).__name__}')
-    return int(failed)
+    else:
+        registers = load_score_inputs(args.read, universe=universe)
+        model = registers.model
+        dimensions = rate(model, registers)
+        outputs = {'dimensions.csv': dimensions}
+        if 'score.csv' in selected:
+            outputs['score.csv'] = [score_row(dimensions, readiness(registers, model),
+                                              registers.get('gaps.csv', []), args.snapshot, args.run_date)]
+    return outputs
 
 
 def main():
-    args = cli().parse_args()
+    args, unknown = cli().parse_known_args()
+    if unknown:
+        args.command_parser.error('unrecognized arguments: ' + ' '.join(unknown))
     try:
         return run(args)
     except AssessmentError as exc:
