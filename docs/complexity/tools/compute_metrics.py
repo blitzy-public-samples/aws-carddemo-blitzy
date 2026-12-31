@@ -21,13 +21,16 @@ Generated JCL belongs to its hosting program for line counts. COBOL flow uses
 keyword decisions and contextual paragraph reachability, not a compiler CFG.
 Essential complexity is approximate (including jumps to a performed range's
 end); it never provides a rating floor. Source bindings do not prove execution.
+CICS data bindings use same-build definitions (a CSD, or an archive's own file
+table joined to its cluster catalogue) and conservative literal proof; metrics
+prints scoped unresolved CICS keys, including sites with no unit row.
 """
 
 import argparse
 from collections import Counter, defaultdict, deque
 import csv
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 import json
 from pathlib import Path, PurePosixPath
@@ -269,7 +272,7 @@ class Universe:
                         and components.parts[0] in ('catalog', 'migrated_app')
                         and not components.name.startswith('.')):
                     role = ROLES.get(components.parent.name.lower(), role)
-                if member.endswith('/catlg/tpe/pct.lst'):
+                if member.endswith(('/catlg/tpe/pct.lst', '/catlg/tpe/fct.lst')):
                     role = 'CICS definition'
                 if role == 'unattributed' and 'catalog' in components.parts and 'listcat' in member.lower():
                     role = 'catalogue'
@@ -357,6 +360,7 @@ class Line:
     number: int
     text: str
     included_from: str = ''
+    debug: bool = False
 
     @property
     def site(self):
@@ -389,9 +393,12 @@ def code_lines(source):
     role = source.role
     block = False
     for number, line in enumerate(source.lines, 1):
+        debug = False
         if role in ('program', 'copybook'):
-            if line[6:7] in ('*', '/'):
+            indicator = line[6:7]
+            if indicator in ('*', '/'):
                 continue
+            debug = indicator.upper() == 'D'
             line = INLINE_COMMENT.sub(lambda m: '' if m[0].startswith('*>') else m[0], line[7:72])
         elif role == 'map':
             if line.startswith('*'):
@@ -421,7 +428,7 @@ def code_lines(source):
                         block = True
                         break
         if line.strip():
-            yield Line(source.path, number, line)
+            yield Line(source.path, number, line, debug=debug)
 
 
 def logical(lines):
@@ -511,7 +518,8 @@ def execution(card):
 
 def definitions(lines):
     text = logical(lines)
-    starts = list(re.finditer(rf'\bDEFINE\s+(?P<kind>TRANSACTION|PROGRAM|MAPSET|FILE|TDQUEUE)\s*\(\s*(?P<name>{NAME})\s*\)', text))
+    starts = list(re.finditer(rf'(?<![\w-])DEFINE\s+(?P<kind>TRANSACTION|PROGRAM|MAPSET|FILE|TDQUEUE)\s*\(\s*(?P<name>{NAME})\s*\)',
+                              strip_quoted(text)))
     for i, match in enumerate(starts):
         end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
         body = text[match.end():end]
@@ -653,6 +661,14 @@ def dataset_name(value):
     return name
 
 
+def catalogue_rows(lines):
+    """Yield (CICS file, dataset) from an archive's catalogue table; the file is '' where the table names none."""
+    for row in csv.DictReader(line.text for line in lines):
+        dsn = (row.get('dataset') or '').strip().upper()
+        if re.fullmatch(DSN_VALUE, dsn):
+            yield (row.get('fct name') or '').strip().upper(), dsn
+
+
 def operand(text, key):
     match = re.search(rf'\b{key}\s*\(\s*({LITERAL}|{NAME})', text)
     return match[1] if match else ''
@@ -676,7 +692,10 @@ class Model:
         self.by_id = {}
         self.edges = {}
         self.trans = defaultdict(list)
-        self.file_defs = {}
+        self.file_defs = defaultdict(list)
+        self.mapsets = Counter()
+        self.map_defs = defaultdict(list)
+        self.cics_gaps = {}
         self.queue_defs = {}
         self.archive_libraries = defaultdict(dict)
         self.archive_library_sites = defaultdict(list)
@@ -765,6 +784,21 @@ class Model:
             lines = self.lines.get(source.path, [])
             if source.role == 'catalogue':
                 self.datasets[source.scope].update(CATALOGUE.findall(logical(lines)))
+            elif source.role == 'map':
+                mapset = ''
+                for line in lines:
+                    text = line.text.upper()
+                    if re.match(rf'^(?:{NAME})?\s+DFHMSD\s+TYPE\s*=\s*FINAL\b', text):
+                        mapset = ''
+                        continue
+                    label = re.match(rf'^({NAME})\s+(DFHMSD|DFHMDI)\b', text)
+                    if not label:
+                        continue
+                    if label[2] == 'DFHMSD':
+                        mapset = label[1]
+                        self.mapsets[source.scope, mapset] += 1
+                    elif mapset:
+                        self.map_defs[source.scope, mapset, label[1]].append(source)
             elif source.role in ('job', 'proc', 'control member'):
                 text = logical(lines)
                 for match in re.finditer(r'\bDEFINE\s+(?:CLUSTER|PATH|ALTERNATEINDEX|GENERATIONDATAGROUP)\b(.+?)(?=\b(?:DEFINE|DELETE|REPRO|IF|SET)\b|$)', text, re.S):
@@ -776,6 +810,13 @@ class Model:
                             and re.fullmatch(r'[A-Z0-9]{4}', columns[2].strip().upper())):
                         program, tran = columns[0].strip().upper(), columns[2].strip().upper()
                         self.trans[source.scope, tran].append((source, program, site, site, False, True))
+                continue
+            if source.path.endswith('/catlg/tpe/fct.lst'):
+                for name, dsn in self.archive_files(source):
+                    self.file_defs[source.scope, name].append((dsn, source, True))
+                continue
+            if re.search(r'/catlg/bpe/BPECAT\.(?:cluster|nonvsam|gdg_base)\.csv$', source.path):
+                self.datasets[source.scope].update(dsn for _, dsn in catalogue_rows(lines))
                 continue
             if source.role not in ('CICS definition', 'job'):
                 continue
@@ -789,13 +830,34 @@ class Model:
                         if program:
                             enabled = installed and 'STATUS(ENABLED)' in re.sub(r'\s+', '', body)
                             self.trans[source.scope, name].append((source, program, site, end, enabled, installed))
-                    elif kind == 'FILE' and installed:
-                        dsn = next(iter(DSNAME.findall(body)), '')
-                        if dsn:
-                            self.datasets[source.scope].add(dsn)
-                            self.file_defs[source.scope, name] = dsn
+                    elif kind == 'FILE':
+                        labels = list(re.finditer(r'(?<![\w-])DSNAME(?![\w-])', strip_quoted(body)))
+                        dsn = ''
+                        if len(labels) == 1:
+                            value = re.match(rf"\s*\(\s*({DSN_VALUE}|'{DSN_VALUE}'|\"{DSN_VALUE}\")\s*\)",
+                                             body[labels[0].end():])
+                            if value:
+                                dsn = value[1].strip("'\"")
+                                if installed:
+                                    self.datasets[source.scope].update((dsn, dataset_name(dsn) or dsn))
+                        self.file_defs[source.scope, name].append((dsn, source, installed))
                     elif kind == 'TDQUEUE' and installed and operand(body, 'DDNAME') in ('INREADER', 'INTRDR'):
                         self.queue_defs[source.scope, name] = site
+
+    def archive_files(self, table):
+        """Yield each file of an archive's CICS file table with its dataset name.
+
+        The table names files only. The cluster catalogue beside it names the
+        dataset behind a file. A file with no single dataset there gets ''.
+        """
+        catalogue = f'{PurePosixPath(table.path).parents[1]}/bpe/BPECAT.cluster.csv'
+        clusters = defaultdict(set)
+        for name, dsn in catalogue_rows(self.lines.get(catalogue, [])):
+            clusters[name].add(dsn)
+        for columns in csv.reader(line.text for line in self.lines.get(table.path, [])):
+            name = columns[0].strip().upper()
+            if has_name(name):
+                yield name, next(iter(clusters[name])) if len(clusters[name]) == 1 else ''
 
     def lookup(self, source, role, name, *, library=''):
         options = self.index[role, name]
@@ -885,7 +947,7 @@ class Model:
             self.record(origin, identity, kind, 'present' if target.text is not None else 'missing',
                         crossing, site, binding, actual, gap, end=end, related=(*related, *library_sites))
 
-    def copies(self, unit):
+    def copies(self, unit, *, scoped=False):
         source = unit.source
 
         def expand(lines, stack, procedural=False):
@@ -901,13 +963,25 @@ class Model:
                 i = text.count('\n', 0, match.start())
                 j = text.count('\n', 0, match.end())
                 name = match[1].strip("'\"")
-                options, competing = self.lookup(source, 'copybook', name)
+                if scoped:
+                    before = text[text.rfind('\n', 0, match.start()) + 1:match.start()]
+                    after = text[match.end():].split('\n', 1)[0]
+                    if before.strip() or after.strip() or match[2] and not (procedural or match.start() >= procedure_start):
+                        # Inline text or data replacements need a full COBOL preprocessor.
+                        unit.gaps.add(pregap('copybook', source=source, name=name))
+                        continue
+                    options = [s for s in self.index['copybook', name] if s.scope == source.scope]
+                    competing = len(options) > 1
+                else:
+                    options, competing = self.lookup(source, 'copybook', name)
                 target = options[0] if len(options) == 1 else None
                 unit.copies[name] = 'platform' if name in PLATFORM else 'resolved' if target and target.text is not None else 'missing'
                 result.extend(lines[cursor:i])
                 if target and target.text is not None and target.path not in stack and not competing:
                     unit.support.add(target.path)
                     copied = expand(self.lines[target.path], stack | {target.path}, procedural or match.start() >= procedure_start)
+                    if scoped and any(line.debug for line in lines[i:j+1]):
+                        copied = [replace(line, debug=True) for line in copied]
                     if procedural or match.start() >= procedure_start:
                         call_site = lines[i].through(lines[j])
                         replacements = [(a.removeprefix('==').removesuffix('=='), b.removeprefix('==').removesuffix('=='))
@@ -923,8 +997,10 @@ class Model:
                                     if re.fullmatch(r'[\w-]', before[-1]):
                                         pattern += r'(?![\w-])'
                                     content = re.sub(pattern, lambda _: after, content, flags=re.I)
-                            result.append(Line(line.path, line.number, content,
-                                               '@'.join(filter(None, (call_site, line.included_from)))))
+                            result.append(replace(line, text=content,
+                                                  included_from='@'.join(filter(None, (call_site, line.included_from)))))
+                    elif scoped:
+                        result.extend(copied)
                 elif name not in PLATFORM:
                     unit.gaps.add(pregap('copybook', source=target, name=name))
                 cursor = j + 1
@@ -1233,8 +1309,56 @@ class Model:
             unit.component = 'SHARED' if len(group) > 1 else next(iter(group), 'BATCH-UNLISTED')
         return {'confirmed': confirmed, 'documented': documented, 'every_job': every}
 
+    def cics_bindings(self, source, unit):
+        # Keep the provenance analysis and same-build COPY lookup independent of transfer edges.
+        program = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
+        self.copies(program, scoped=True)
+        origin = unit.id if unit else source.key
+        unresolved_counts = Counter()
+
+        def unresolved(kind, site, reason):
+            occurrence = '@'.join(filter(None, (site.site, site.included_from)))
+            unresolved_counts[kind, occurrence] += 1
+            ordinal = unresolved_counts[kind, occurrence]
+            # Keep the first key and the physical citation unchanged.
+            caller = origin if ordinal == 1 else f'{origin}#{ordinal}'
+            item = f'{caller}@{occurrence}'
+            key = f'KEY:{kind}:{item}'
+            self.cics_gaps[key] = reason
+            if unit:
+                unit.gaps.add(key)
+                if kind == 'cics-file':
+                    unit.dsns[item] = 'unknown', 'symbolic'
+            elif kind == 'cics-file':
+                self.peer_refs[source.path]['dataset', item] = False, False
+
+        for verb, names_, site in cics_data_operands(program.expanded, complete=not program.gaps):
+            if verb in CICS_FILE_OPS:
+                file, = names_
+                definitions_ = self.file_defs.get((source.scope, file), ())
+                if len(definitions_) == 1 and definitions_[0][0] and definitions_[0][2]:
+                    dsn, definition, _ = definitions_[0]
+                    self.add_dataset(unit, source, dsn, {CICS_FILE_OPS[verb]}, site)
+                    if unit:
+                        unit.support.add(definition.path)
+                else:
+                    reason = ('FILE/DATASET operand not proved' if not file else
+                              'same-scope FILE definitions compete' if len(definitions_) > 1 else
+                              'installed same-scope FILE with DSNAME not found')
+                    unresolved('cics-file', site, reason)
+            else:
+                mapset, mapname = names_
+                definitions_ = self.map_defs.get((source.scope, mapset, mapname), ())
+                if self.mapsets[source.scope, mapset] == 1 and len(definitions_) == 1:
+                    if unit:
+                        unit.support.add(definitions_[0].path)
+                else:
+                    reason = ('MAP/MAPSET operand not proved' if not mapset or not mapname else
+                              'same-scope BMS map or mapset missing or ambiguous')
+                    unresolved('cics-map', site, reason)
+
     def data_bindings(self):
-        """Resolve DDs and retain operation evidence independently of allocation."""
+        """Resolve DDs and CICS resources; retain operation evidence independently of allocation."""
         selects = re.compile(rf'\bSELECT\s+(?:OPTIONAL\s+)?({NAME})\s+ASSIGN\s+(?:TO\s+)?({LITERAL}|{NAME})')
         sql = re.compile(r'\bEXEC\s+SQL\s+(.*?)\bEND-EXEC\b', re.S)
         programs = {}
@@ -1249,12 +1373,14 @@ class Model:
             for fd in re.finditer(rf'(?m)^\s*FD\s+({NAME})\b[^.]*\.\s*01\s+({NAME})', text):
                 records[fd[2]] = fd[1]
             ops = defaultdict(set)
-            for match in re.finditer(rf'\b(READ|START|RETURN|WRITE|REWRITE|DELETE)\s+({NAME})', strip_quoted(text)):
+            # EXEC CICS operations are handled separately, never as native COBOL file verbs.
+            native_code = COMMAND.sub(' ', strip_quoted(text))
+            for match in re.finditer(rf'\b(READ|START|RETURN|WRITE|REWRITE|DELETE)\s+({NAME})', native_code):
                 fname = records.get(match[2], match[2])
                 if fname in file_names:
                     ops[file_names[fname]].add({'READ': 'read', 'START': 'read', 'RETURN': 'read', 'WRITE': 'write',
                                                 'REWRITE': 'update', 'DELETE': 'delete'}[match[1]])
-            for match in re.finditer(rf'\bOPEN\s+(INPUT|OUTPUT|I-O|EXTEND)\s+({NAME})', strip_quoted(text)):
+            for match in re.finditer(rf'\bOPEN\s+(INPUT|OUTPUT|I-O|EXTEND)\s+({NAME})', native_code):
                 if match[2] in file_names:
                     mode = {'INPUT': 'read', 'OUTPUT': 'create', 'I-O': 'update', 'EXTEND': 'append'}[match[1]]
                     ops[file_names[match[2]]].add(mode)
@@ -1269,24 +1395,7 @@ class Model:
                     action = re.findall(rf'\bSET\s+{NAME}-(OPEN|READ-K|READ|WRITE|REWRITE|CLOSE)\s+TO\s+TRUE', prefix)
                     calls.append((name, destination, action[-1] if action else ''))
             programs[source.path] = ops, calls
-            for match in COMMAND.finditer(text):
-                first = match[1].strip().split(None, 1)
-                if first and first[0] in ('READ', 'READNEXT', 'READPREV', 'STARTBR', 'WRITE', 'REWRITE', 'DELETE'):
-                    file = literal_name(operand(match[1], '(?:FILE|DATASET)'))
-                    if file:
-                        dsn = self.file_defs.get((source.scope, file), '')
-                        if dsn:
-                            op = {'WRITE': 'write', 'REWRITE': 'update', 'DELETE': 'delete'}.get(first[0], 'read')
-                            self.add_dataset(unit, source, dsn, {op}, lines[text.count('\n', 0, match.start())])
-                            if unit:
-                                unit.support.update(s.path for s in self.universe.inside() if s.role == 'CICS definition')
-                        elif unit:
-                            unit.gaps.add(pregap('cics-file', source=source, name=file))
-                mapset = literal_name(operand(match[1], 'MAPSET'))
-                mapname = literal_name(operand(match[1], 'MAP'))
-                if unit and (mapset or mapname):
-                    maps, _ = self.lookup(source, 'map', mapset or mapname)
-                    unit.support.update(s.path for s in maps if s.side == 'INSIDE')
+            self.cics_bindings(source, unit)
             if unit:
                 for match in sql.finditer(text):
                     dynamic = bool(re.match(r'\s*(?:PREPARE|EXECUTE\s+IMMEDIATE)\b', match[1]))
@@ -1484,6 +1593,235 @@ CONDITION_WORDS = frozenset(('IS', 'NOT', 'NUMERIC', 'ALPHABETIC', 'POSITIVE', '
 PARAGRAPH = re.compile(rf'^ {{0,3}}({NAME})(?:\s+(SECTION)(?:\s+\d+)?)?\s*\.(?:\s|$)')
 PACKED = re.compile(r'(?<![\w-])(?:COMP(?:UTATIONAL)?(?:-[345])?|PACKED-DECIMAL|BINARY(?:-(?:CHAR|SHORT|LONG|DOUBLE))?)(?![\w-])')
 REFMOD = re.compile(rf'\b{NAME}\s*\([^():]*:[^()]*\)')
+
+CICS_FILE_OPS = dict.fromkeys(('READ', 'READNEXT', 'READPREV', 'STARTBR'), 'read') | {
+    'WRITE': 'write', 'REWRITE': 'update', 'DELETE': 'delete',
+}
+CICS_FILE_SELECTORS = frozenset(('FILE', 'DATASET'))
+CICS_FILE_INPUT = CICS_FILE_OPS.keys() | {'ENDBR', 'RESETBR', 'UNLOCK'}
+CICS_OTHER_SELECTORS = {
+    'DELETE': {'ACTIVITY', 'CHANNEL', 'CONTAINER', 'COUNTER', 'DCOUNTER', 'EVENT', 'TIMER'},
+    'WRITE': {'JOURNALNAME', 'JOURNALNUM', 'OPERATOR'},
+}
+CICS_STATEMENT = STATEMENT_BOUNDARY | frozenset((
+    'ALLOCATE AT COPY DISABLE ENABLE END-DISPLAY END-INVOKE END-PERFORM END-RECEIVE '
+    'END-SEND ENTRY EXHIBIT FREE GENERATE GOTO IGNORE INVALID INVOKE JSON ON PURGE '
+    'RAISE RECEIVE REPLACE RESUME SEND SERVICE SUPPRESS TERMINATE TRANSFORM VALIDATE XML'
+).split())
+CICS_DATA_ENTRY = re.compile(
+    rf'(?m)(?:^|(?<=\.))[ \t]*(?:(WORKING-STORAGE|LOCAL-STORAGE|LINKAGE|FILE|REPORT|SCREEN)'
+    rf'[ \t]+SECTION\s*\.|(0?[1-9]|[1-4][0-9]|66|77|78|88)[ \t]+({NAME})(?![\w-]))'
+)
+CICS_PIC = re.compile(rf'\s*PIC(?:TURE)?\s+(?:IS\s+)?(X+)(?:\s*\(\s*([0-9]{{1,9}})\s*\))?'
+                      rf'(?:\s+VALUES?\s+(?:IS\s+)?({LITERAL}))?\s*\.?\s*')
+
+
+def cics_options(words):
+    """Read whole top-level options, including nested or invalid selector arguments."""
+    options = defaultdict(list)
+    i = 0
+    while i < len(words):
+        key = words[i]
+        if not has_name(key) or key.isdecimal():
+            return None
+        i += 1
+        start = i
+        if words[i:i+1] != ['(']:
+            options[key].append(())
+            continue
+        depth = 1
+        i += 1
+        while i < len(words) and depth:
+            depth += (words[i] == '(') - (words[i] == ')')
+            i += 1
+        if depth:
+            return None
+        options[key].append(tuple(words[start+1:i-1]))
+    return options
+
+
+def single_cics_option(options, *keys):
+    args = [arg for key in keys for arg in options.get(key, ())]
+    return args[0][0] if len(args) == 1 and len(args[0]) == 1 else ''
+
+
+def cics_storage(data):
+    """Return simple private display fields, literal defaults and write footprints."""
+    entries = list(CICS_DATA_ENTRY.finditer(strip_quoted(data)))
+    location = ''
+    subject = ''
+    stack = []
+    declared = Counter()
+    affected = defaultdict(set)
+    conditions = defaultdict(set)
+    sizes, initial = {}, {}
+    blocked = set()
+    overlays = set()
+    for i, entry in enumerate(entries):
+        section, level, name = entry.groups()
+        if section:
+            location = section
+            subject = ''
+            stack.clear()
+            continue
+        level = int(level)
+        declared[name] += 1
+        body = data[entry.end():entries[i+1].start() if i+1 < len(entries) else len(data)]
+        clauses = strip_quoted(body)
+        if level == 88:
+            if subject:
+                conditions[name].add(subject)
+            continue
+        subject = name
+        if level == 66:  # RENAMES can span any part of the enclosing record.
+            if stack:
+                overlays.add(stack[0][1])
+        if level in (66, 78):
+            subject = ''
+            continue
+        if level == 77:
+            stack.clear()
+        while stack and stack[-1][0] >= level:
+            stack.pop()
+        if overlay := re.search(rf'\bREDEFINES\s+({NAME})(?![\w-])', clauses):
+            overlays.add(overlay[1])
+        unsafe = (location not in ('WORKING-STORAGE', 'LOCAL-STORAGE') or bool(
+            re.search(r'\b(?:REDEFINES|OCCURS|EXTERNAL|GLOBAL|BASED)\b', clauses)) or
+            bool(stack and stack[-1][2]))
+        if unsafe:
+            blocked.add(name)
+        for _, group, _ in stack:
+            affected[group].add(name)
+        affected[name].add(name)
+        if level != 77:
+            stack.append((level, name, unsafe))
+        if match := CICS_PIC.fullmatch(body):
+            picture, count, token = match.groups()
+            width = int(count) if count else len(picture)
+            if width and (not count or picture == 'X'):
+                sizes[name] = width
+                if token:
+                    initial[name] = token[1:-1][:width]
+    blocked.update(name for name, count in declared.items() if count != 1)
+    blocked.update(name for overlay in overlays for name in affected[overlay])
+    # SET of a condition name writes its subject, including the group's descendants.
+    for condition, subjects in conditions.items():
+        affected[condition].update({name for subject in subjects for name in affected[subject]})
+    return {name: width for name, width in sizes.items() if name not in blocked}, initial, affected
+
+
+def cics_statements(tokens):
+    """Split at procedure verbs and scope boundaries; keep EXEC bodies opaque."""
+    i = 0
+    while i < len(tokens):
+        start = i
+        i += 1
+        if tokens[start].value == 'EXEC':
+            while i < len(tokens) and tokens[i].value not in ('END-EXEC', 'EXEC', '.'):
+                i += 1
+            if i < len(tokens) and tokens[i].value == 'END-EXEC':
+                i += 1
+        else:
+            while i < len(tokens):
+                if tokens[i].value in CICS_STATEMENT:
+                    break
+                i += 1
+        statement = tokens[start:i]
+        yield [token.value for token in statement], statement[0].line, any(token.line.debug for token in statement)
+
+
+def cics_data_operands(lines, *, complete):
+    """Prove immutable VALUEs or simple MOVEs in an uninterrupted statement sequence.
+
+    No reaching value is carried through a control boundary or inferred from a
+    name, external input, uncertain layout, or incomplete source.
+    """
+    text = logical(lines)
+    masked = strip_quoted(text)
+    if not re.search(r'\bEXEC\s+CICS\b', masked):
+        return
+    headers = list(PROCEDURE.finditer(masked))
+    header = headers[0] if headers else None
+    first = masked.count('\n', 0, header.end()) if header else 0
+    offset = header.end() - masked.rfind('\n', 0, header.end()) - 1 if header else 0
+    tokens = [Token(word, line) for i, line in enumerate(lines[first:])
+              for word in TOKEN.findall(line.text.upper()[offset if i == 0 else 0:])]
+    if (complete and len(headers) == 1 and not any(line.debug for line in lines[:first+1])
+            and not re.search(r'(?m)^\s*(?:>>|REPLACE\s|COPY\s)', masked)):
+        sizes, initial, affected = cics_storage(text[:header.start()])
+    else:
+        sizes, initial, affected = {}, {}, {}
+
+    def touched(words):
+        return {name for word in words for name in affected.get(word, ())}
+
+    events = []
+    writes = set()
+    escaped = set()
+    for words, site, optional in cics_statements(tokens):
+        verb = words[0]
+        command = words[2] if words[:2] == ['EXEC', 'CICS'] and len(words) > 2 else ''
+        args = cics_options(words[3:-1]) if command and words[-1] == 'END-EXEC' else None
+        if args is not None:
+            inputs = (CICS_FILE_SELECTORS if command in CICS_FILE_INPUT else
+                      {'MAP', 'MAPSET'} if command in ('SEND', 'RECEIVE') else set())
+            mutations = touched(word for key, values in args.items() for arg in values
+                                if key not in inputs or len(arg) != 1 for word in arg)
+        elif verb == 'MOVE' and words[2:3] == ['TO']:
+            mutations = touched(words[3:])
+        else:
+            mutations = touched(words[1:])
+        writes.update(mutations)
+        for i in range(len(words) - 2):
+            if words[i:i+2] == ['ADDRESS', 'OF']:
+                escaped.update(touched(words[i+2:i+3]))
+        if verb in ('CALL', 'INVOKE', 'ENTRY') or command in ('LINK', 'XCTL', 'START'):
+            escaped.update(mutations)
+        events.append((words, site, command, args, mutations, optional))
+
+    stable = {name: value for name, value in initial.items() if name in sizes and name not in writes | escaped}
+    local = {}
+
+    def value_of(token):
+        return token[1:-1] if re.fullmatch(LITERAL, token) else local.get(token, stable.get(token, ''))
+
+    def resource_name(token):
+        name = value_of(token).rstrip(' ')
+        return name if has_name(name) and not name.isdecimal() else ''
+
+    for words, site, command, args, mutations, optional in events:
+        if command in CICS_FILE_OPS:
+            options = args or {}
+            alternative = options.keys() & CICS_OTHER_SELECTORS.get(command, ())
+            if not alternative or options.keys() & CICS_FILE_SELECTORS:
+                # Conflicting top-level selectors are not proof of a file operation.
+                token = '' if alternative else single_cics_option(options, *CICS_FILE_SELECTORS)
+                yield command, (resource_name(token),), site
+        elif command in ('SEND', 'RECEIVE'):
+            if args is None:
+                # A malformed command still owes a gap for a mentioned map.
+                if {'MAP', 'MAPSET'}.intersection(words[3:]):
+                    yield command, ('', ''), site
+            elif 'MAP' in args or 'MAPSET' in args:
+                mapname = resource_name(single_cics_option(args, 'MAP'))
+                mapset = resource_name(single_cics_option(args, 'MAPSET')) if 'MAPSET' in args else mapname
+                yield command, (mapset, mapname), site
+        verb = words[0]
+        if verb == 'MOVE' and words[2:3] == ['TO']:
+            value = value_of(words[1])
+            for name in mutations:
+                local.pop(name, None)
+            receivers = words[3:]
+            # A debug MOVE may clobber a prior value, but cannot establish a reaching value.
+            if not optional and value and all(name in sizes and name not in escaped for name in receivers):
+                for name in receivers:
+                    local[name] = value[:sizes[name]]
+        elif (verb == 'SET' and words[-2:] in (['TO', 'TRUE'], ['TO', 'FALSE']) or
+              args is not None and command in CICS_FILE_OPS):
+            for name in mutations:
+                local.pop(name, None)
+        else:
+            local.clear()
 
 
 def yes(condition):
@@ -2370,7 +2708,7 @@ def rate(model, registers, *, coverage='standalone'):
     names_ = {dataset_name(r['endpoint']) for r in shared_dsn}
     weak = any(r['other_side_missing'].lower() in ('yes', 'true', 'unknown') or r['fragile_handoff'].lower() in ('unknown', 'candidate') for r in shared_dsn)
     fragile = any(r['fragile_handoff'].lower() == 'yes' for r in shared_dsn)
-    unit_dsn = {name for row in units for name, _, _, _ in parse_refs(row['dsn_refs'])}
+    unit_dsn = {name for row in units for name, _, _, _ in parse_refs(row['dsn_refs']) if dataset_name(name)}
     references_only = {dataset_name(name) for name in model.datasets['base']} - unit_dsn - {''}
     low = max(band(len(names_), SHARED_BANDS), 3 if fragile else 0)
     result(10, low, 4 if partial or not found or 'gaps.csv' not in registers or weak or dim_gaps(10) else low,
@@ -2529,6 +2867,8 @@ def run(args):
     failed = len(usable) != len(selected)
     if metric_mode:
         outputs = collect_metrics(model)
+        for key, reason in sorted(model.cics_gaps.items()):
+            warn(f'Unresolved CICS binding: {key} ({reason})')
     else:
         registers = load_score_inputs(requested)
         dimensions = rate(model, registers)
