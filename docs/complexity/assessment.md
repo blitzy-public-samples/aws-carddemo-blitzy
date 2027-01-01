@@ -448,6 +448,7 @@ config:
   themeVariables:
     fontSize: 16px
   flowchart:
+    wrappingWidth: 200
     nodeSpacing: 16
     rankSpacing: 14
     padding: 10
@@ -479,6 +480,7 @@ config:
   themeVariables:
     fontSize: 16px
   flowchart:
+    wrappingWidth: 200
     nodeSpacing: 16
     rankSpacing: 14
     padding: 10
@@ -503,6 +505,7 @@ config:
   themeVariables:
     fontSize: 16px
   flowchart:
+    wrappingWidth: 200
     nodeSpacing: 16
     rankSpacing: 14
     padding: 10
@@ -526,6 +529,7 @@ config:
   themeVariables:
     fontSize: 16px
   flowchart:
+    wrappingWidth: 200
     nodeSpacing: 16
     rankSpacing: 14
     padding: 10
@@ -996,7 +1000,7 @@ The source confirms one queue for report jobs and shows that batch jobs address 
 
 Static searches distinguish known unreachable material from items that may still be used by a missing program, scheduler or dataset participant.
 
-[Dead-code register](dead-code.csv): **60 finding rows**, **122 items**, **1,569 net lines**, and **4 live-set passes** (new active units: **37/7/1/0**, including the final no-add pass). These totals and all class/classification subtotals use `script` / **INFERRED** finding or run rows; `DEAD-CONFIRMED` is a classification, not the evidence label. The `run` row gives the replay: start from documented roots, then advance one breadth pass at a time using only the preceding pass's newly marked units. A proc step with explicit `none` has no base invocation root; missing or malformed invocation context is recorded in [gaps.csv](gaps.csv) and leaves the replay incomplete. Each finding records its query, exact result, contrary reference when present and uncertainty. `DEAD-0001`–`DEAD-0004`, `DEAD-0006` and `DEAD-0035` are retired, not reused. The first five named datasets that Micro Focus jobs allocate to compiled programs; whether those programs read or write them is unknown, so each is a gap and not a finding (GAP-0007, GAP-0008, GAP-0175, GAP-0187, GAP-0189). No conclusion about runtime execution follows from a negative search.
+[Dead-code register](dead-code.csv): **60 finding rows**, **122 items**, **1,569 net lines**, and **4 live-set passes** (new active units: **37/7/1/0**, including the final no-add pass). These totals and all class/classification subtotals use `script` / **INFERRED** finding or run rows; `DEAD-CONFIRMED` is a classification, not the evidence label. The `run` row gives the replay: start from documented roots, then advance one breadth pass at a time using only the preceding pass's newly marked units. A proc step with explicit `none` has no base invocation root; missing or malformed invocation context is recorded in [gaps.csv](gaps.csv) and leaves the replay incomplete. Each finding records its query, exact result, contrary reference when present and uncertainty. Micro Focus job and procedure definitions show dataset allocations, but the available evidence does not establish whether the compiled programs read or write those datasets. These unresolved record operations are gaps, not dead-code findings (GAP-0007, GAP-0008, GAP-0175, GAP-0187, GAP-0189). No conclusion about runtime execution follows from a negative search.
 
 | Class | Classification | Finding rows | Items | Net lines |
 | --- | --- | --- | --- | --- |
@@ -1814,6 +1818,8 @@ Finding confidence counts eligible labelled call edges to platform services. For
 
 The open items show where source evidence cannot establish what runs, what owns the data, or how accurately the control flow is measured.
 
+**Unresolved CSV reconciliation: CICS file definitions by deck.** The delivered CSVs contain neither a roster nor a count of `DEFINE FILE` statements for either deck. [The integration register](integrations.csv) records file-command uses against shared datasets, not definitions. A file can have multiple uses, and a definition can have no recorded use, so counting uses or distinct file names used cannot establish the per-deck totals. [Dimension 5](dimensions.csv) records platform layers and technology query hits, not definitions by deck. See [Part 16’s source evidence](#16-ambiguities) for the counts and their locators.
+
 The [gap ledger](gaps.csv) gives the exact evidence and band effect for each ID below. Groups list IDs with the same classification limits and label; range notation includes each ID between its endpoints. Confirmed skips and catalogue reconciliations are audits, not new unresolved dependencies. The [validation backlog](backlog.csv) records the associated artifacts, questions and signals. No value is substituted for an unresolved item. Numbers missing from the table are withdrawn IDs and are not reused.
 
 | Impacted classification or audit | Label | Gap IDs |
@@ -1925,7 +1931,7 @@ These interpretations distinguish what the repository actually says from assumpt
 | No JCL job streams are included. | The [unit register](units.csv) includes 29 job members, such as `POSTTRAN` [app/jcl/POSTTRAN.jcl:1], plus the generated job (UNIT-0020). |
 | There are 18 online and 10 batch programs. | The [enabled CSD mappings](call-edges.csv) have 18 distinct handler names, 17 with base program source and one missing (CDV1 → `COCRDSEC`). 10 other [program units](units.csv) serve batch paths, including the report writer `CBTRN03C` invoked by JCL even though its component is ONLINE-REPORT; `CSUTLDTC` is a shared date routine called from the online code, not an additional enabled transaction handler [app/csd/CARDDEMO.CSD:306-488], [app/cbl/COTRN02C.cbl:393-413], [app/cbl/CSUTLDTC.cbl:116]. `CBADMCDJ` also defines five different candidate transaction mappings; those definitions do not add enabled base source handlers [app/jcl/CBADMCDJ.jcl:147-157]. |
 | Transaction IDs include `CCVW`, `CBIL` and `CRPT`. | Neither definition set has these IDs; the [CSD entry mappings](call-edges.csv) show card view, bill payment and reports as `CCDL`, `CB00` and `CR00` [app/csd/CARDDEMO.CSD:306-488], [app/jcl/CBADMCDJ.jcl:147-157]. |
-| At least 13 CICS files are defined. | Eight file resources are defined in the CSD, none in the job's definition deck; this counts file resources, not DDs, programs or datasets [app/csd/CARDDEMO.CSD:1-98], [app/jcl/CBADMCDJ.jcl:44-159]. |
+| At least 13 CICS files are defined. | Counting lines that start with `DEFINE FILE`, ignoring indentation and case, confirms eight file resources in the CSD and none in the job's definition deck [app/csd/CARDDEMO.CSD:1-98], [app/jcl/CBADMCDJ.jcl:44-159]. These are counts of definitions, not DDs, programs, datasets or runtime uses. See [Part 15’s unresolved CSV reconciliation](#15-gaps-and-validation-backlog). |
 | Programs use CICS LINK and HANDLE CONDITION. | The [CICS LINK/START and HANDLE CONDITION queries](#2-languages-and-adapters) find neither. Source has [`XCTL` from UNIT-0011](call-edges.csv) and `HANDLE ABEND` instead [app/cbl/COACTUPC.cbl:956-959], [app/cbl/COACTUPC.cbl:862-864]. |
 | `CEESECS`, `CEEDATE` and `CEECBLDY` are used. | The [vendor-routine and CEE definition queries](#2-languages-and-adapters) show calls only to [`CEEDAYS` and `CEE3ABD`](call-edges.csv) [app/cbl/CSUTLDTC.cbl:116], [app/cbl/CBTRN02C.cbl:711], with no matching routine source. |
 | The communication area is 1,024 bytes. | The shared layout totals 160 bytes; a calling program may append state, as in the 2,000-byte account update return ([WF-015/9](workflows.csv)) [app/cpy/COCOM01Y.cpy:19-44], [app/cbl/COACTUPC.cbl:850], [app/cbl/COACTUPC.cbl:1010-1018]. |

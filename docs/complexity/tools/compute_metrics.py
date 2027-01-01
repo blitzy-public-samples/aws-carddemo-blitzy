@@ -919,7 +919,8 @@ def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=Non
                 rows.append(row)
             if name == 'dead-code.csv':
                 runs = [row for row in rows if row['row_kind'] == 'run']
-                if len(runs) != 1 or id(runs[0]) in rejected:
+                invalid_run = len(runs) != 1 or id(runs[0]) in rejected
+                if invalid_run:
                     message = f'{name}: requires exactly one valid run row'
                     if not dead_pass2:
                         raise AssessmentError(message)
@@ -935,9 +936,8 @@ def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=Non
                     for language, unit_class in sorted(covered - dead_basis):
                         warn(f'{name}: basis group {language}/{unit_class} is not in the measured inventory')
                     admitted = [row for row in findings if id(row) not in rejected and finding_ids[row['dead_id']] == 1]
-                    # An invalid row kind may hide a finding; basis and run rows never supply annotations.
-                    incomplete = len(admitted) != len(findings) or any(
-                        row['row_kind'] not in ('finding', 'basis', 'run') for row in rows)
+                    # Run and basis rows are required even when there are no findings.
+                    incomplete = invalid_run or covered != dead_basis or bool(rejected)
                     return admitted, incomplete
             if issues is not None:
                 issues.extend(validation_issues)
@@ -1299,14 +1299,14 @@ def inventory_paths(inventory):
         entries = data.decode('utf-8-sig').split('\n', MAX_INVENTORY_PATHS + 1)
         if len(entries) > MAX_INVENTORY_PATHS + 1 or len(entries) > MAX_INVENTORY_PATHS and entries[-1]:
             raise AssessmentError('exceeds the path limit')
-        paths, denied, unavailable = set(), {}, []
+        paths, denied, unavailable = {}, {}, {}
         for number, raw in enumerate(entries, 1):
             if not (raw := raw.removesuffix('\r')):
                 continue
             path = normalize_evidence_path(raw)
             if not safe_relative(path):
                 raise AssessmentError(f'line {number}: invalid relative path')
-            if not evidence_path_allowed(path) or path in paths or path in denied:
+            if not evidence_path_allowed(path) or path in paths or path in denied or path in unavailable:
                 continue
             leaf = Path(path)
             try:
@@ -1316,9 +1316,9 @@ def inventory_paths(inventory):
                 denied[path] = number
                 continue
             except (OSError, AssessmentError):
-                unavailable.append(number)
+                unavailable[path] = number
                 continue
-            paths.add(path)
+            paths[path] = number
         if not paths:
             raise AssessmentError('no existing regular evidence entries')
     except (OSError, UnicodeError, ValueError, AssessmentError) as exc:
@@ -1331,9 +1331,9 @@ def inventory_paths(inventory):
         else:
             reason = 'invalid list path'
         raise AssessmentError(f'Cannot read --evidence list: {reason}') from None
-    for number in unavailable:
+    for number in unavailable.values():
         warn(f'--evidence list line {number}: no verified regular evidence entry')
-    return sorted(paths), denied, len(unavailable)
+    return paths, denied, unavailable
 
 
 def attribute(path, variant_root=''):
@@ -1530,6 +1530,11 @@ def is_variant_only_store_module(source, variant_archives):
 def is_known_binary(path, role):
     name = PurePosixPath(path)
     return role == 'binary module' or name.suffix.lower() in BINARY_SUFFIXES or name.name == '.DS_Store'
+
+
+def roster_candidate(path):
+    side, role, _ = attribute(path)
+    return side == 'INSIDE' and role in UNITS and not (is_compiled_module(path) or is_known_binary(path, role))
 
 
 def archive_role(member):
@@ -1790,6 +1795,9 @@ class Universe:
     sources: list[Source] = field(default_factory=list)
     unreadable: set[str] = field(default_factory=set)
     unknown_inventory_entries: int = 0
+    lost_roster_entries: set[int] = field(default_factory=set, init=False)
+    listed_roster_paths: set[str] = field(default_factory=set, init=False)
+    roster_evidence_paths: set[str] = field(default_factory=set, init=False)
     unverified_inventory_paths: set[str] = field(default_factory=set, init=False)
     by: dict[str, Source] = field(default_factory=dict, init=False)
     _reasons: dict[str, str] = field(default_factory=dict, init=False)
@@ -2093,13 +2101,34 @@ class Universe:
         require_safe_filesystem()
         universe = cls()
         universe._private = ProtectedValues()
-        paths, denied, universe.unknown_inventory_entries = inventory_paths(inventory)
-        for raw in paths:
+        paths, denied, unavailable = inventory_paths(inventory)
+        universe.unknown_inventory_entries = len(unavailable)
+        # A nested package can use sibling sources or a manifest to establish its side.
+        package_roots = {parent for raw in paths.keys() | denied.keys() | unavailable.keys()
+                         if roster_candidate(raw) for parent in PurePosixPath(raw).parents if len(parent.parts) > 2}
+
+        def affects_roster(raw):
+            side, role, _ = attribute(raw)
+            return (roster_candidate(raw) or raw == 'app/csd/CARDDEMO.CSD'
+                    or side == 'INSIDE' and role == 'control member'
+                    or any(parent in package_roots for parent in PurePosixPath(raw).parents))
+
+        universe.lost_roster_entries.update(number for raw, number in (denied | unavailable).items()
+                                            if affects_roster(raw))
+        verified, witnesses = [], []
+        for raw, number in sorted(paths.items()):
             path = encode_locator(raw)
             side, role, scope = attribute(path)
             source = universe.add(path, scope, side, 'binary module' if is_compiled_module(raw) else role)
+            roster_evidence = affects_roster(raw)
+            if roster_candidate(raw):
+                verified.append(source)
+            if roster_evidence:
+                witnesses.append(source)
+            opened = False
             try:
                 with open_regular(Path(raw), 'rb') as stream:
+                    opened = True
                     size = os.fstat(stream.fileno()).st_size
                     if not is_known_binary(raw, source.role):
                         signature = stream.read(4)
@@ -2114,8 +2143,13 @@ class Universe:
                             source.text = universe.text_payload(data, source.role, raw)
                             universe._private.source(raw, raw, source.text)
             except ARCHIVE_ERRORS as exc:
+                if (roster_evidence and (not opened or isinstance(exc, OSError))
+                        and not isinstance(exc, PermissionError)):
+                    universe.lost_roster_entries.add(number)
                 universe.mark_unreadable(path, str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
         universe.finish_identities()
+        universe.listed_roster_paths.update(source.path for source in verified)
+        universe.roster_evidence_paths.update(source.path for source in witnesses)
         universe.discover_variants()
         universe.include_denied_inventory(denied)
         universe.include_inventory_omissions(set(paths) | denied.keys())
@@ -2123,6 +2157,49 @@ class Universe:
 
     def inside(self):
         return (s for s in self.sources if s.side == 'INSIDE')
+
+    def admit_unit_members(self):
+        """Resolve path candidates before indexing names or allocating UNIT IDs."""
+        admitted, opaque = set(), defaultdict(list)
+        for source in self.inside():
+            if source.role not in UNITS:
+                continue
+            identity = source.role, source.member_name
+            if unit_member_format(source):
+                admitted.add(identity)
+            elif source.text is None and source.path in self.listed_roster_paths:
+                opaque[identity].append(source)
+            else:
+                source.role, source.language = 'unattributed', ''
+        if not opaque:
+            return
+
+        references = set()
+        for source in self.inside():
+            if source.text is None:
+                continue
+            if source.role in UNITS:
+                lines = list(code_lines(source))
+                if source.role == 'program' and (name := declared_program_id(lines)):
+                    admitted.add(('program', name))
+                references.update(variant_references(source.role, lines, logical(lines)))
+                if source.role in ('job', 'proc'):
+                    references.update(('job', name) for card in jcl_cards(lines) if card.op == 'COMMAND'
+                                      and not card.limited and (name := submit_member(job_command(card.site))))
+            elif source.path == 'app/csd/CARDDEMO.CSD' and source.role == 'CICS definition':
+                for kind, name, body, *_ in definitions(list(code_lines(source))):
+                    if kind == 'PROGRAM':
+                        references.add(('program', name))
+                    elif kind == 'TRANSACTION' and (target := program_operand(body)[0]):
+                        references.add(('program', target))
+            elif source.role == 'control member':
+                references.update(('job', name) for name, _, _, _ in scheduler_definitions(code_lines(source)))
+
+        for identity, sources in opaque.items():
+            if len(sources) == 1 and identity in references and identity not in admitted:
+                continue  # A typed base statement corroborates this listed member's identity.
+            for source in sources:
+                source.role, source.language = 'unattributed', ''
 
     def unresolved_attribution(self, source):
         if source.side == UNATTRIBUTED:
@@ -2162,6 +2239,8 @@ class Universe:
         base_definitions = defaultdict(set)
         for source in self.inside():
             if source.role not in VARIANT_MARKERS or '!' in source.path or self.loose_collection(source.path):
+                continue
+            if source.role in UNITS and not unit_member_format(source):
                 continue
             base_names[source.role].add(source.member_name)
             if source.text is None or source.role not in ('program', 'proc', 'copybook'):
@@ -2633,6 +2712,28 @@ def declared_program_id(lines):
         return ''
     name = declaration[1]
     return literal_name(name) if name.startswith(("'", '"')) else name if not name.isdecimal() else ''
+
+
+def unit_member_format(source):
+    """Recognize a typed member, using a matching suffix only without readable text."""
+    if source.text is None:
+        return EXTENSIONS.get(PurePosixPath(source.private_member).suffix.lower()) == source.role
+    if source.role == 'program':
+        return bool(declared_program_id(cobol_lines(source)))
+    raw = (Line(source.path, number, text) for number, text in enumerate(source.lines, 1) if text.strip())
+    for kind, _, part in jcl_records(raw):
+        if kind in ('continue', 'limit'):
+            continue
+        if kind != 'card':
+            return False
+        name, op, _ = part
+        if source.role == 'job':
+            return op == 'JOB' and has_name(name)
+        if op in ('PROC', 'EXEC'):
+            return True  # A catalogued procedure can omit its PROC card.
+        if op not in ('SET', 'EXPORT', 'JCLLIB', 'INCLUDE', 'OUTPUT'):
+            return False
+    return False
 
 
 def copy_words(lines, *, directive=False):
@@ -3257,6 +3358,13 @@ class Edge:
 
 
 @dataclass(frozen=True)
+class NativeDeckRecord:
+    target: str | int
+    position: int
+    minimum_width: int
+
+
+@dataclass(frozen=True)
 class NativeSubmission:
     context: str
     source: Source
@@ -3431,9 +3539,9 @@ DATABASE_INDIRECTION = re.compile(rf'(?:{SQL_CREATE}|(?:ALTER|DROP|REFRESH|RENAM
                                   rf'({SQL_INDIRECT_KIND})\b')
 DATABASE_DDL = re.compile(rf'(?m)^[^\S\n]*(?:{SQL_CREATE}TABLE\b|DECLARE\b|{DATABASE_INDIRECTION.pattern})')
 DECLARE_TABLE = re.compile(r'\sTABLE\b')
-DATABASE_QUERY = ('database_facts: EXEC SQL … END-EXEC and SQL/DDL members; dynamic SQL including prepared-statement '
-                  'DESCRIBE; CREATE/DECLARE TABLE and typed view, synonym or alias statements; '
-                  'EXEC DLI … END-EXEC and IMS DBD, PSBGEN, PCB, SEGM, SENSEG statements')
+DATABASE_QUERY = ('database_facts: typed COBOL with scoped COPY expansion for cited uses, and SQL/DDL and IMS members; '
+                  'EXEC SQL … END-EXEC, dynamic SQL including prepared-statement DESCRIBE, CREATE/DECLARE TABLE, '
+                  'typed view, synonym or alias, EXEC DLI … END-EXEC and IMS DBD, PSBGEN, PCB, SEGM, SENSEG statements')
 
 
 def sql_mask(text, *, comments_only=False, on_unclosed=None):
@@ -3596,25 +3704,27 @@ def database_blocks(lines, *, standalone=False, on_unclosed=None):
     ordinal = Counter()
     occupied = []
 
-    def fact(kind, start, body_start, end, complete=True):
-        index = bisect_right(offsets, start) - 1
-        line = lines[index]
+    def fact(kind, start, body_start, end, *, stop=None, complete=True):
+        first = bisect_right(offsets, start) - 1
+        last = bisect_right(offsets, (end if stop is None else stop) - 1)
+        line = lines[first]
         key = line.site, line.included_from
         ordinal[key] += 1
         site = '@'.join(filter(None, (f'{line.site}#{ordinal[key]}', line.included_from)))
         body = text[body_start:end] if end - body_start <= MAX_STATEMENT_CHARS else None
-        return kind, site, line, body, complete and end <= unclosed_offset
+        return kind, site, lines[first:last], body, complete and end <= unclosed_offset
 
     current = None
     for match in DATABASE_BLOCK.finditer(masked):
         if current:
-            yield fact(current[1], current.start(), current.end(), match.start(), not match[1])
-            occupied.append((current.start(), match.end() if not match[1] else match.start()))
+            stop = match.start() if match[1] else match.end()
+            yield fact(current[1], current.start(), current.end(), match.start(), stop=stop, complete=not match[1])
+            occupied.append((current.start(), stop))
             current = None
         if match[1]:
             current = match
     if current:
-        yield fact(current[1], current.start(), current.end(), len(text), False)
+        yield fact(current[1], current.start(), current.end(), len(text), complete=False)
         occupied.append((current.start(), len(text)))
 
     # DDL decks also occur as standalone evidence, without EXEC SQL delimiters.
@@ -3629,7 +3739,8 @@ def database_blocks(lines, *, standalone=False, on_unclosed=None):
             first = re.search(r'\S', masked[start:end])
             if first:
                 offset = start + first.start()
-                yield fact('SQL', offset, offset, end)
+                stop = end + 1 if end < len(masked) else offset + len(sql_mask(text[offset:end], comments_only=True).rstrip())
+                yield fact('SQL', offset, offset, end, stop=stop)
             start = end + 1
     else:
         starts = list(DATABASE_DDL.finditer(masked))
@@ -3655,11 +3766,22 @@ def ims_objects(lines):
                 yield (kind, value[1]), line.site, match[1] in ('DBD', 'PSBGEN', 'SEGM')
 
 
+SQL_DATA_ACCESS = re.compile(r'^(?:SELECT|WITH|INSERT|UPDATE|DELETE|MERGE|TRUNCATE)\b'
+                             r'|^DECLARE\b.*?\bCURSOR\b.*?\bFOR\s+(?:SELECT|WITH)\b', re.S)
+DLI_SEGMENT_ACCESS = re.compile(r'^\s*(?:GU|GN|GNP|GHU|GHN|GHNP|ISRT|REPL|DLET)\b')
+
+
+def sql_data_access(body):
+    """Distinguish queries and writes from definitions and metadata operations."""
+    return SQL_DATA_ACCESS.match(sql_mask(body).lstrip()) is not None
+
+
 @dataclass
 class DatabaseFacts:
     definitions: dict = field(default_factory=lambda: defaultdict(set))
     unattributed_definitions: dict = field(default_factory=lambda: defaultdict(set))
-    uses: dict = field(default_factory=lambda: {side: defaultdict(set) for side in ('INSIDE', 'OUTSIDE', UNATTRIBUTED)})
+    uses: dict = field(default_factory=lambda: {side: defaultdict(lambda: defaultdict(set))
+                                                for side in ('INSIDE', 'OUTSIDE', UNATTRIBUTED)})
     sql: dict = field(default_factory=lambda: defaultdict(dict))
     open_sites: dict = field(default_factory=lambda: defaultdict(set))
     scopes: Counter = field(default_factory=Counter)
@@ -3684,50 +3806,105 @@ class DatabaseFacts:
             (other, name) in self.definitions for other in ('view', 'synonym', 'alias'))
 
 
+def database_side(source, model):
+    return UNATTRIBUTED if model.universe.unresolved_attribution(source) else source.side
+
+
+def database_member(source, model):
+    """Select database source adapters, not prose, records, or flattened JCL DD payloads."""
+    path = PurePosixPath(source.private_member)
+    suffix = path.suffix.lower()
+    if (source.text is None or source.path in model.universe.unreadable
+            or path.stem.casefold() == 'readme' or suffix in ('.md', '.rst', '.adoc')
+            or source.role not in ('program', 'copybook', 'control member', 'unattributed')):
+        return None
+    adapter, lines = search_source(source, model.lines[source.path])
+    if adapter.role == 'program' and not declared_program_id(lines):
+        return None
+    standalone = suffix in SQL_MEMBER_SUFFIXES
+    if not standalone and adapter.role not in ('program', 'copybook', 'control member'):
+        return None
+    operations = adapter.role == 'program' or standalone or suffix in IMS_MEMBER_SUFFIXES
+    return adapter.role, lines, standalone, operations
+
+
+def database_use_chain(records):
+    """Keep each physical statement fragment with the COPY invocations that inserted it."""
+    first = last = records[0]
+    sites = []
+    for line in records[1:]:
+        if (line.path, line.included_from) != (last.path, last.included_from) or line.number < last.number:
+            sites.extend((first.through(last), *first.copy_sites))
+            first = line
+        last = line
+    sites.extend((first.through(last), *first.copy_sites))
+    return tuple(dict.fromkeys(sites))
+
+
+def scan_database_member(model, facts, source, lines, *, standalone=False, operations=True, on_limit=None):
+    side = database_side(source, model)
+    uses = facts.uses[side]
+    definitions = facts.unattributed_definitions if side == UNATTRIBUTED else facts.definitions
+    lines = [line for line in lines if not line.debug]
+
+    def limited(reason, line):
+        limit = AnalysisLimit('sql-statement', reason, line)
+        if on_limit is None:
+            model.limit_analysis(source, limit)
+        else:
+            on_limit(limit)
+
+    def unclosed(line):
+        limited('unterminated SQL block comment', line)
+
+    for kind, site, records, body, complete in database_blocks(lines, standalone=standalone, on_unclosed=unclosed):
+        line = records[0]
+        if not operations and kind == 'DLI':
+            continue
+        if body is None:
+            limited('normalized SQL or DL/I statement length', line)
+            continue
+        complete = complete and not any(record.copy_hole for record in records)
+        if kind == 'DLI':
+            if not complete:
+                continue
+            masked = sql_mask(body)
+            for match in re.finditer(r'\b(SEGMENT|PSB|DBD)\s*\(', masked):
+                if match[1] == 'SEGMENT' and not DLI_SEGMENT_ACCESS.match(masked):
+                    continue
+                selector = re.match(rf'\s*({LITERAL}|{NAME})\s*\)', body[match.end():])
+                if selector and has_name(argument := selector[1].strip('\'"')):
+                    uses[match[1].lower(), argument][source.path].add(database_use_chain(records))
+            continue
+        objects, definitions_, known = sql_statement(body)
+        if indirect := DATABASE_INDIRECTION.match(sql_mask(body).lstrip()):
+            facts.open_sites[indirect[1].split()[-1].lower()].add(line.site)
+        if complete:
+            for key in definitions_:
+                definitions[key].add((source.path, line.site))
+        if operations and complete and known and objects and sql_data_access(body):
+            chain = database_use_chain(records)
+            for key in objects:
+                uses[key][source.path].add(chain)
+        if operations and kind == 'SQL':
+            facts.sql[source.path][site] = objects, known and complete
+            if not (known and complete):
+                facts.open_sites['dynamic or incomplete SQL'].add(line.site)
+    for key, site, definition in ims_objects(lines):
+        # A segment definition or a PSB sensitivity declaration does not access segment data.
+        if definition:
+            definitions[key].add((source.path, site))
+
+
 def database_facts(model):
     facts = DatabaseFacts()
     for source in model.universe.sources:
         if source.text is None:
             continue
-        side = UNATTRIBUTED if model.universe.unresolved_attribution(source) else source.side
-        facts.scopes[side] += 1
-        _, lines = search_source(source, model.lines[source.path], context=side == UNATTRIBUTED)
-        suffix = PurePosixPath(source.private_member).suffix.lower()
-        uses = facts.uses[side]
-        definitions = facts.unattributed_definitions if side == UNATTRIBUTED else facts.definitions
-
-        def unclosed(line):
-            model.limit_analysis(source, AnalysisLimit('sql-statement', 'unterminated SQL block comment', line))
-
-        for kind, site, line, body, complete in database_blocks(
-            lines, standalone=suffix in SQL_MEMBER_SUFFIXES, on_unclosed=unclosed
-        ):
-            if body is None:
-                model.limit_analysis(source, AnalysisLimit('sql-statement', 'normalized SQL or DL/I statement length', line))
-                continue
-            if not complete and kind == 'DLI':
-                continue
-            if kind == 'DLI':
-                for match in re.finditer(r'\b(SEGMENT|PSB|DBD)\s*\(', sql_mask(body)):
-                    selector = re.match(rf'\s*({LITERAL}|{NAME})\s*\)', body[match.end():])
-                    if selector and has_name(argument := selector[1].strip('\'"')):
-                        uses[match[1].lower(), argument].add((source.path, line.site))
-                continue
-            objects, definitions_, known = sql_statement(body)
-            if indirect := DATABASE_INDIRECTION.match(sql_mask(body).lstrip()):
-                facts.open_sites[indirect[1].split()[-1].lower()].add(line.site)
-            if complete:
-                for key in definitions_:
-                    definitions[key].add((source.path, line.site))
-            if complete and known:
-                for key in objects:
-                    uses[key].add((source.path, line.site))
-            if kind == 'SQL':
-                facts.sql[source.path][site] = objects, known and complete
-                if not (known and complete):
-                    facts.open_sites['dynamic or incomplete SQL'].add(line.site)
-        for key, site, definition in ims_objects(lines):
-            (definitions if definition else uses)[key].add((source.path, site))
+        facts.scopes[database_side(source, model)] += 1
+        if member := database_member(source, model):
+            _, lines, standalone, operations = member
+            scan_database_member(model, facts, source, lines, standalone=standalone, operations=operations)
     return facts
 
 
@@ -3784,6 +3961,7 @@ class BmsUse:
 class Model:
     def __init__(self, universe):
         self.universe = universe
+        universe.admit_unit_members()
         self.sources = {s.path: s for s in universe.sources}
         variant_archives = {source.path for source in universe.sources if source.role == 'variant archive'}
         stores = [source for source in universe.sources if is_variant_only_store_module(source, variant_archives)]
@@ -3835,6 +4013,7 @@ class Model:
         self.read_archive_libraries()
         self.read_definitions()
         self.database = database_facts(self)
+        self.database_copy_facts = {}
 
     def variant_store_endpoint(self, endpoint):
         return endpoint.startswith('OUTSIDE:') and endpoint.removeprefix('OUTSIDE:') in self.variant_store_paths
@@ -4274,7 +4453,7 @@ class Model:
             if context and binding == 'static' and actual == 'literal':
                 self.exec_context[origin, identity, kind].add(context)
 
-    def copies(self, unit, *, scoped=False, require_library=False):
+    def copies(self, unit, *, scoped=False, require_library=False, on_limit=None):
         source = unit.source
         if 'copy-expansion' in self.analysis_gaps.get(source.path, {}):
             return False
@@ -4374,7 +4553,10 @@ class Model:
             unit.copies.clear()
             unit.support.clear()
             unit.gaps.intersection_update(original_gaps)
-            self.limit_analysis(source, limit)
+            if on_limit is None:
+                self.limit_analysis(source, limit)
+            else:
+                on_limit(limit)
             return False
         unit.procedure_copy_sites.update(site for line in unit.expanded if line.copy_hole
                                          for site in (line.through(line), *line.copy_sites))
@@ -4818,7 +5000,7 @@ class Model:
         return None
 
     @staticmethod
-    def reaching_transfers(analysis, incoming, deck_defaults, *, deck_minimum=None):
+    def reaching_transfers(analysis, incoming, deck_defaults, *, deck_minimum=None, native_paths=None, native_display=()):
         flow, defaults, tables, display, areas, watch, events, writes = analysis
         unknown = frozenset(), frozenset(), True
         field_ = 'CDEMO-FROM-PROGRAM'
@@ -4841,10 +5023,15 @@ class Model:
         def deck_identity(value):
             return value[0] if isinstance(value, tuple) else None
 
+        def write_operand(value):
+            return value if isinstance(value, NativeDeckRecord) else deck_identity(value)
+
         def receive(fact, name):
             width, right, evidence = display.get(name, (0, False, ()))
 
             def store(value):
+                if isinstance(value, NativeDeckRecord):
+                    return value if name in native_display and not right and width >= value.minimum_width else None
                 if isinstance(value, tuple):  # An opaque generated-deck identity, not program-name bytes.
                     if deck_minimum and value[0] in deck_minimum and (right or width < deck_minimum[value[0]]):
                         return None
@@ -4904,7 +5091,10 @@ class Model:
                     result = combine(result, value)
                 return result
             if token in deck_defaults and args[1:2] == ('(',) and ':' not in args:
-                return state.get(token, unknown)
+                fact = state.get(token, unknown)
+                if native_paths is not None:
+                    return convert(fact, lambda value: None if isinstance(value, NativeDeckRecord) else value)
+                return fact
             return unknown
 
         def group_source(state, args, offset):
@@ -4918,8 +5108,8 @@ class Model:
             return unknown
 
         seed = {name: defaults.get(name, unknown) for name in watch}
-        seed.update({name: (frozenset((value,) for value in values), evidence, open_value)
-                     for name, (values, evidence, open_value) in deck_defaults.items()})
+        seed.update({name: (frozenset(value if isinstance(value, NativeDeckRecord) else (value,) for value in values),
+                            evidence, open_value) for name, (values, evidence, open_value) in deck_defaults.items()})
         seed['DFHCOMMAREA'] = incoming
         linkage_offset = areas.get('DFHCOMMAREA')
         if linkage_offset is not None:
@@ -4941,7 +5131,7 @@ class Model:
             event = events.get(pc)
             if event:
                 verb, operand_, area, _, _, options = event
-                fact = convert(read(state, operand_), deck_identity if verb == 'WRITE' else target_name)
+                fact = convert(read(state, operand_), write_operand if verb == 'WRITE' else target_name)
                 carried = unknown
                 if verb == 'WRITEQ TD':
                     carried = convert(state.get(area, unknown), deck_identity)
@@ -4987,14 +5177,19 @@ class Model:
                     updated['DFHCOMMAREA'] = area_bytes(updated[field_], linkage_offset)
                 state = updated
             following = list(flow.successor_steps(pc, frames, enabled))
+            summarized = False
             if not following and pc in flow.calls:
                 _, end, continuation = flow.calls[pc]
                 if (end, continuation) in frames:
                     # A recursive summary can return, but its writes are not proved.
                     state = {name: (frozenset(), location(flow.tokens[pc].line), True) for name in state}
                     following.append((continuation, frames, enabled))
+                    summarized = True
             if event and event[0] == 'XCTL' and {'RESP', 'RESP2', 'NOHANDLE'} & event[-1].keys():
                 following.append((flow.skip[pc], frames, enabled))
+            if native_paths is not None:
+                operand = fact if event and event[0] == 'WRITE' else unknown
+                native_paths[context] = following, operand, summarized
             for successor in following:
                 transitions.take()
                 if not 0 <= successor[0] < len(flow.tokens):
@@ -5012,20 +5207,29 @@ class Model:
         return facts
 
     @staticmethod
-    def deck_seeds(decks, lines, *, include_single_record=False):
+    def deck_seeds(decks, lines, *, include_single_record=False, native_records=False):
         seeds = defaultdict(set)
         citations = defaultdict(set)
         entries = defaultdict(set)
+        positions = defaultdict(set)
         for _, identity, _, records in decks:
             declaration = records[0].deck
             proof = records[0].through(records[-1])
+            if native_records and len(records) > 1:
+                # Group identities remain leads; only positioned records can prove the native stream.
+                for position, record in enumerate(records):
+                    if not record.symbolic_fields:
+                        key = declaration.path, record.number, record.deck_record_column
+                        positions[key].add((NativeDeckRecord(identity, position, len(record.text.rstrip(' '))),
+                                            record.site))
             for group, number in declaration.groups:
                 seeds[group, number].add(identity)
                 citations[group, number].add(proof)
             if include_single_record and len(records) == 1:
                 entries[declaration.number, declaration.column].add((identity, proof))
-        if not seeds and not entries:
+        if not seeds and not entries and not positions:
             return {}
+        private_display = cics_storage(logical(lines).split('PROCEDURE DIVISION', 1)[0])[0] if positions else {}
         result = {}
         counts = Counter()
 
@@ -5046,6 +5250,12 @@ class Model:
                 if data:
                     result[item.name] = (frozenset(data), frozenset(proof | {item.start.site}), len(data) != 1)
                 preceding[item.name] = data, proof
+                if (item.name in private_display and item.value_site and not item.start.debug
+                        and not item.value_site.debug):
+                    key = item.start.path, item.value_site.number, item.column
+                    if positional := positions.get(key):
+                        values, evidence = zip(*positional)
+                        result[item.name] = (frozenset(values), frozenset((*evidence, item.start.site)), len(values) != 1)
                 # A group can contain unrelated children. Only record-sized array
                 # items in an explicit REDEFINES inherit the backing deck.
                 if overlay and data:
@@ -5221,27 +5431,37 @@ class Model:
                 try:
                     profile = BatchProgram(source, lines)
                     writes = tuple(profile.native_writes(lines))
-                    facts = {}
+                    facts, sequences = {}, set()
                     if writes and entries:
-                        seeds = self.deck_seeds(entries, lines, include_single_record=True)
+                        seeds = self.deck_seeds(entries, lines, include_single_record=True, native_records=True)
                         minimums = {identity: len(records[0].text.rstrip()) for _, identity, _, records in entries}
-                        events = {pc: ('WRITE', value, '', site, end, {}) for pc, _, value, site, end in writes}
+                        lengths = {identity: len(records) for _, identity, _, records in entries if len(records) > 1}
+                        events = {pc: ('WRITE', value, '', site, end, {}) for pc, _, value, site, end, _ in writes}
                         graph = self.transfer_flow(lines, flow=profile.flow, write_events=events, deck_fields=seeds)
+                        positioned = any(isinstance(value, NativeDeckRecord)
+                                         for values, _, _ in seeds.values() for value in values)
+                        native_paths = {} if positioned else None
+                        display = cics_storage(logical(lines).split('PROCEDURE DIVISION', 1)[0],
+                                               include_file=True)[0] if positioned else ()
                         facts = self.reaching_transfers(graph, (frozenset(), frozenset(), True), seeds,
-                                                        deck_minimum=minimums)
+                                                        deck_minimum=minimums, native_paths=native_paths,
+                                                        native_display=display)
+                        if native_paths and not profile.flow.unresolved:
+                            sequences = profile.native_deck_sequences(writes, native_paths, lengths, display)
                     reachable = profile.flow.reachable()
                 except AnalysisLimit as limit:
                     self.limit_analysis(source, limit)
                     continue
-                profiles[source.path] = profile, writes, facts, reachable
-            profile, writes, facts, reachable = profiles[source.path]
+                profiles[source.path] = profile, writes, facts, reachable, sequences
+            profile, writes, facts, reachable, sequences = profiles[source.path]
             decks = {identity: (name, records) for _, identity, name, records in entries}
-            for pc, dd, _, site, end in writes:
+            for pc, dd, _, site, end, _ in writes:
                 reader, dd_sites = self.native_reader_dd(invocation, dd)
                 if reader is False or contextual and not reader:
                     continue
                 values, proof, open_ = facts[pc][0] if pc in facts else (set(), set(), True)
-                possible = sorted(values & decks.keys())
+                possible = sorted({value.target if isinstance(value, NativeDeckRecord) else value
+                                   for value in values} & decks.keys())
                 if not possible and not (reader or not dd and reader_dds):
                     continue
                 evidence = set(proof) | {line.site for line in (invocation.card.site, *invocation.callers,
@@ -5254,10 +5474,16 @@ class Model:
                 width = profile.native_record_width(profile.flow.words[pc+1]) if possible else 0
                 for identity in possible:
                     name, records = decks[identity]
-                    fits = width >= len(records[0].text.rstrip())
+                    if len(records) == 1:
+                        fits = width >= len(records[0].text.rstrip())
+                        proved = fits
+                    else:
+                        fits = any(isinstance(value, NativeDeckRecord) and value.target == identity
+                                   and width >= value.minimum_width for value in values)
+                        proved = (dd, identity) in sequences
                     if not contextual or fits:
                         locations = tuple(sorted(evidence | {records[0].through(records[-1])}))
-                        yield NativeSubmission(context, source, identity, name, site, end, bound and fits, locations)
+                        yield NativeSubmission(context, source, identity, name, site, end, bound and proved, locations)
                 if not contextual and (not possible or open_):
                     yield NativeSubmission(context, source, '', '', site, end, False, tuple(sorted(evidence)))
             for pc, (name, _) in profile.calls.items():
@@ -5447,8 +5673,24 @@ class Model:
         self.job_root_evidence(context_sites)
 
     def is_confirmed_schedule(self, source, unit):
-        if source.role == 'data' or self.universe.unresolved_attribution(source):
+        if source.side == UNATTRIBUTED or not scheduler_member(source):
             return False
+        parts = source.path.split('!')
+        if len(parts) == 1:
+            if source.scope not in ('base', 'checkout'):
+                return False
+        else:
+            outer = PurePosixPath(parts[0])
+            if len(outer.parts) > 1:
+                _, _, scope = self.universe.attribute_loose(outer.parent.as_posix(), directory=True)
+                if scope not in ('base', 'checkout'):
+                    return False
+            if any(self.sources['!'.join(parts[:i])].role == 'variant archive' for i in range(1, len(parts))):
+                return False
+        if source.role == 'unattributed':
+            # A standalone scheduler member can bind only to an unambiguous base job.
+            return [target for target in self.index['job', unit.name]
+                    if target.scope in ('base', 'checkout', source.scope)] == [unit.source]
         targets, competing = self.lookup(source, 'job', unit.name)
         return not competing and targets == [unit.source]
 
@@ -5490,17 +5732,20 @@ class Model:
             if source.role in ('lead', 'governance', 'data'):
                 continue  # Documents and records are not scheduler definitions or commands.
             unresolved = self.universe.unresolved_attribution(source)
-            _, lines = search_source(source, lines, context=unresolved)
-            for name, line, header, _ in scheduler_definitions(lines):
-                if unit := by_name.get(name):
-                    unit.root_sites.add(line.site)
-                    if header:
-                        unit.root_sites.add(header.site)
-                    if self.is_confirmed_schedule(source, unit):
-                        unit.roots.add('confirmed-scheduler')
-                    else:
-                        unit.gaps.add(pregap('scheduler-job', source=unit.source, name=unit.name))
-            for line in lines:
+            _, searchable = search_source(source, lines, context=unresolved)
+            if not scheduler_document(source):
+                typed = scheduler_member(source)
+                statements = scheduler_statement_lines(source, lines) if typed else searchable
+                for name, line, header, _ in scheduler_definitions(statements):
+                    if unit := by_name.get(name):
+                        unit.root_sites.add(line.through(line))
+                        if header:
+                            unit.root_sites.add(header.through(header))
+                        if typed and self.is_confirmed_schedule(source, unit):
+                            unit.roots.add('confirmed-scheduler')
+                        else:
+                            unit.gaps.add(pregap('scheduler-job', source=unit.source, name=unit.name))
+            for line in searchable:
                 if name := submit_member(job_command(line)):
                     if unresolved:
                         if unit := by_name.get(name):
@@ -5957,7 +6202,8 @@ class Model:
 
     def database_bindings(self, source, unit, lines):
         statements, objects = {}, set()
-        for kind, site, line, body, complete in database_blocks(lines):
+        for kind, site, records, body, complete in database_blocks(lines):
+            line = records[0]
             if body is None:
                 self.limit_analysis(source, AnalysisLimit('sql-statement', 'normalized SQL or DL/I statement length', line))
                 continue
@@ -5967,8 +6213,10 @@ class Model:
             objects.update(names_)
             known = known and complete
             statements[site] = names_, known
-            for key in names_:
-                self.database.uses[source.side][key].add((source.path, line.site))
+            if known and names_ and sql_data_access(body) and not any(record.copy_hole for record in records):
+                chain = database_use_chain(records)
+                for key in names_:
+                    self.database.uses[source.side][key][source.path].add(chain)
             if not known:
                 self.database.open_sites['dynamic or incomplete SQL'].add(line.site)
             if unit:
@@ -6459,9 +6707,12 @@ def single_cics_option(options, *keys):
     return args[0][0] if len(args) == 1 and len(args[0]) == 1 else ''
 
 
-def cics_storage(data):
-    """Return simple private display fields, literal defaults and write footprints."""
+def cics_storage(data, *, include_file=False):
+    """Return simple unaliased display fields, literal defaults and write footprints."""
     entries = list(CICS_DATA_ENTRY.finditer(strip_quoted(data)))
+    locations = {'WORKING-STORAGE', 'LOCAL-STORAGE'}
+    if include_file:
+        locations.add('FILE')
     location = ''
     subject = ''
     stack = []
@@ -6499,7 +6750,7 @@ def cics_storage(data):
             stack.pop()
         if overlay := re.search(rf'\bREDEFINES\s+({NAME})(?![\w-])', clauses):
             overlays.add(overlay[1])
-        unsafe = (location not in ('WORKING-STORAGE', 'LOCAL-STORAGE') or bool(
+        unsafe = (location not in locations or bool(
             re.search(r'\b(?:REDEFINES|OCCURS|EXTERNAL|GLOBAL|BASED)\b', clauses)) or
             bool(stack and stack[-1][2]))
         if unsafe:
@@ -6509,7 +6760,8 @@ def cics_storage(data):
         affected[name].add(name)
         if level != 77:
             stack.append((level, name, unsafe))
-        if match := CICS_PIC.fullmatch(body):
+        file_end = clauses.find('.') if include_file and location == 'FILE' else -1
+        if match := CICS_PIC.fullmatch(body[:file_end + 1] if file_end >= 0 else body):
             picture, count, token = match.groups()
             width = int(count) if count else len(picture)
             if width and (not count or picture == 'X'):
@@ -7919,9 +8171,9 @@ class BatchProgram:
     def native_writes(self, lines):
         """Yield each possibly reachable native WRITE and its binding, if known.
 
-        Each result is (token_index, dd_name, source_operands, first_line, last_line).
-        The DD name is empty unless the WRITE resolves through one FD and one
-        static SELECT assignment. The source operands are a tuple of tokens.
+        Each result is (token_index, dd_name, source_operands, first_line, last_line, stream_width).
+        The DD name is empty unless the WRITE resolves through one FD and one static SELECT.
+        A positive stream width also requires plain fixed-record output on an unaliased DD.
         """
         text = logical(lines)
         procedure = PROCEDURE.search(strip_quoted(text))
@@ -7936,16 +8188,24 @@ class BatchProgram:
             raw = operand_[1] if operand_ else ''
             dd = literal_name(raw) if raw.startswith(("'", '"')) else raw
             assignments[select[1]].append(dd if dd not in ('DYNAMIC', 'EXTERNAL') else '')
+        allocations = Counter(dd for choices in assignments.values() for dd in choices if dd)
+        shared_area = re.search(r'\bSAME\s+(?:RECORD\s+)?AREA\b', masked)
         records = defaultdict(list)
+        variable, declared_widths = set(), {}
         boundaries = list(re.finditer(rf'(?m)(?:^|(?<=\.))[ \t]*(?:(FD|SD)\s+({NAME})\b|{NAME}\s+SECTION\s*\.)',
                                       masked))
         for i, fd in enumerate(boundaries):
             if fd[1] != 'FD':
                 continue
             body = masked[fd.end():boundaries[i+1].start() if i+1 < len(boundaries) else len(masked)]
-            _, _, layouts = body.partition('.')
-            for record in re.finditer(rf'(?m)(?:^|(?<=\.))[ \t]*01\s+({NAME})\b', layouts):
-                records[record[1]].append(fd[2])
+            clauses, _, layouts = body.partition('.')
+            names_ = re.findall(rf'(?m)(?:^|(?<=\.))[ \t]*01\s+({NAME})\b', layouts)
+            if len(names_) != 1 or re.search(r'\b(?:VARYING|VARIABLE|DEPENDING)\b|\bCONTAINS\s+\d+\s+TO\b', clauses):
+                variable.add(fd[2])
+            if specified := re.search(r'\bRECORD\s+CONTAINS\s+(\d{1,8})\s+CHARACTERS\b', clauses):
+                declared_widths[fd[2]] = int(specified[1])
+            for name in names_:
+                records[name].append(fd[2])
 
         flow = self.flow
         embedded = -1
@@ -7971,7 +8231,91 @@ class BatchProgram:
                 value = (record,)
             else:
                 value = ()  # A qualified or otherwise unsupported record selection is open.
-            yield pc, dd, value, token.line, flow.tokens[end-1].line
+            plain = end == len(flow.words) or flow.words[end] not in ('BEFORE', 'AFTER', 'ADVANCING')
+            fixed = dd and allocations[dd] == 1 and files[0] not in variable and not shared_area
+            width = self.native_record_width(record) if plain and fixed else 0
+            if width and declared_widths.get(files[0], width) != width:
+                width = 0
+            yield pc, dd, value, token.line, flow.tokens[end-1].line, width
+
+    def native_deck_sequences(self, writes, paths, lengths, native_display):
+        """Prove complete ordered records on one output stream, using contextual WRITE operands."""
+        outputs = {}
+        for pc, dd, _, _, _, width in writes:
+            name = self.flow.words[pc+1]
+            layout = self.layout.get(name, ())
+            if len(layout) == 1 and layout[0][0] == name and name not in native_display:
+                width = 0  # An aliased or justified MOVE FROM is not a proved whole record.
+            outputs[pc] = dd, width
+        readers = {outputs[context[0]][0] for context, (_, operand, _) in paths.items()
+                   if any(isinstance(value, NativeDeckRecord) for value in operand[0])} - {''}
+        states = WorkBudget(MAX_COBOL_STATES, 'cobol-flow', 'COBOL reader sequence state limit')
+        transitions = WorkBudget(MAX_COBOL_TRANSITIONS, 'cobol-flow', 'COBOL reader sequence transition limit')
+
+        def complete(cursor):
+            return cursor is not None and cursor[1] == lengths[cursor[0]]
+
+        def prove(dd):
+            decks = set()
+            # No records can carry over a CLOSE, a reopen, or a different FD/DD.
+            pending = [(((0, (), ()), False, None), False)]
+            seen, ancestors = set(), set()
+            while pending:
+                state, leaving = pending.pop()
+                if leaving:
+                    ancestors.remove(state)
+                    continue
+                transitions.take()
+                context, opened, cursor = state
+                if state in seen:
+                    if state in ancestors and cursor is not None and not complete(cursor):
+                        return set()  # A partial stream can remain partial on this cycle.
+                    continue
+                states.take()
+                seen.add(state)
+                ancestors.add(state)
+                pending.append((state, True))
+                pc = context[0]
+                following, (values, _, open_value), summarized = paths[context]
+                debug = self.flow.tokens[pc].line.debug
+                if summarized or (opened and pc in self.calls):
+                    return set()  # The unmodeled body could write to the stream.
+                for use in self.uses.get(pc, ()):
+                    if use.dd != dd or use.action == 'write':
+                        continue
+                    if debug or use.action not in ('open:OUTPUT', 'open:EXTEND', 'close'):
+                        return set()
+                    if use.action == 'close':
+                        if cursor is not None and not complete(cursor):
+                            return set()
+                        if complete(cursor):
+                            decks.add(cursor[0])
+                        opened, cursor = False, None
+                    elif opened:
+                        return set()
+                    else:
+                        opened = True
+                if pc in outputs:
+                    target_dd, width = outputs[pc]
+                    if not target_dd:
+                        return set()
+                    if target_dd == dd:
+                        if not opened or debug or open_value or len(values) != 1:
+                            return set()
+                        record, = values
+                        if (not isinstance(record, NativeDeckRecord) or not width or width < record.minimum_width
+                                or (record.target, record.position) != (cursor or (record.target, 0))):
+                            return set()
+                        cursor = record.target, record.position + 1
+                if not following or any(successor not in paths for successor in following):
+                    if cursor is not None and not complete(cursor):
+                        return set()
+                    if complete(cursor):
+                        decks.add(cursor[0])
+                pending.extend(((successor, opened, cursor), False) for successor in following if successor in paths)
+            return decks
+
+        return {(dd, identity) for dd in sorted(readers) for identity in prove(dd)}
 
     def argument_map(self, callee, actuals):
         if len(callee.formals) != len(actuals):
@@ -8251,15 +8595,21 @@ def map_gaps(rows, index):
 
 
 def report_analysis_gaps(model, index=None):
+    """Report public diagnostics and flag unmapped measured analysis limits."""
+    def report(key, message):
+        if index is None:
+            warn(message)
+            return False
+        identity = index.get(key)
+        warn(f'{message}: {identity or "no registered GAP ID"}')
+        return identity is None
+
     for key, locator in sorted(model.universe.attribution_gaps.items()):
-        identity = key if index is None else index.get(key, 'no registered GAP ID')
-        warn(f'{VARIANT_ATTRIBUTION_LIMIT}: {locator}: {identity}')
+        report(key, f'{VARIANT_ATTRIBUTION_LIMIT}: {locator}')
     scopes = (*model.analysis_gaps.values(), *model.generated_analysis_gaps.values())
     missing = False
     for key, site, reason in sorted(detail for limits in scopes for detail in limits.values()):
-        identity = key if index is None else index.get(key)
-        missing |= identity is None
-        warn(f'Analysis limit at {site} ({reason}): {identity or "no registered GAP ID"}')
+        missing |= report(key, f'Analysis limit at {site} ({reason})')
     return missing
 
 
@@ -8432,7 +8782,7 @@ def cobol_search_statements(lines):
         yield pending
 
 
-def control_search_statements(lines, *, remove_comments=False):
+def control_search_statements(lines, *, remove_comments=False, complete_only=False):
     """Keep IDCAMS and BMS explicit continuations inside their own statements."""
     pending = []
     block = False
@@ -8448,7 +8798,7 @@ def control_search_statements(lines, *, remove_comments=False):
         if not continued:
             yield pending
             pending = []
-    if pending:
+    if pending and not complete_only:
         yield pending
 
 
@@ -8475,7 +8825,8 @@ def search_source(source, lines, *, context=False):
     if suffix in SQL_MEMBER_SUFFIXES:
         adapter = replace(source, role='unattributed')
         return adapter, lines if source.role == adapter.role else list(code_lines(adapter))
-    if source.role != 'unattributed':
+    if source.role != 'unattributed' or source.side == 'INSIDE' and roster_candidate(source.private_member):
+        # Rejected unit candidates remain searchable as text, not through a member adapter.
         return source, lines
     role = archive_role(source.private_member)
     if suffix in IMS_MEMBER_SUFFIXES:
@@ -8560,10 +8911,9 @@ def scheduler_product_sites(model):
     jobs = {unit.name: unit for unit in model.units if unit.kind == 'job' and not unit.host}
     sites = set()
     for source in model.universe.inside():
-        if source.role not in ('control member', 'job', 'proc', 'unattributed'):
+        if not scheduler_member(source):
             continue
-        definitions = scheduler_definitions(model.lines.get(source.path, ()),
-                                            plain_comments=source.role == 'unattributed')
+        definitions = scheduler_definitions(scheduler_statement_lines(source, model.lines.get(source.path, ())))
         for name, line, _, product_site in definitions:
             if product_site and (unit := jobs.get(name)) and model.is_confirmed_schedule(source, unit):
                 sites.update((line.through(line), product_site.through(product_site)))
@@ -8878,30 +9228,97 @@ def workflow_address(row):
     return f'{row["wf_id"]}/{row["step_order"]}'
 
 
-def has_schedule_citation(row, resolve):
-    return any(locator_span(site)[0] != 'README.md' for site in register_citations(row, resolve))
+SCHEDULE_SUCCESSOR = re.compile(
+    rf'^(?:{SCHEDULER_ROOT_PREFIX})?(?:SCHEDULE\s+)?(?:SUCCESSOR|DEPENDENCY)\s+(?:JOB\s+)?'
+    rf'(?P<origin>{NAME})(?:\s*->\s*|\s+(?:TO\s+)?)(?:JOB\s+)?(?P<target>{NAME})$')
+SCHEDULE_ORDER = re.compile(rf'\s+(?P<order>AFTER|BEFORE)\s+(?:JOB\s+)?(?P<peer>{NAME})$')
 
 
-def recorded_schedule_successors(row, model):
-    """Yield successor addresses and scheduler citations from a confirmed batch row.
+def scheduler_document(source):
+    member = PurePosixPath(source.private_member)
+    return member.stem.casefold() == 'readme' or member.suffix.lower() in ('.md', '.rst', '.adoc')
+
+
+def scheduler_member(source):
+    return not scheduler_document(source) and (
+        source.role in ('control member', 'job', 'proc')
+        or source.role == 'unattributed' and PurePosixPath(source.private_member).suffix.lower() == '.sch')
+
+
+def scheduler_statement_lines(source, lines):
+    if source.role in ('job', 'proc'):
+        for card in jcl_cards(lines):
+            if card.op == 'COMMAND' and not card.limited:
+                yield replace(card.site, text=card.args.strip(" '\""), end_number=(card.last or card.site).number)
+        return
+    records = (replace(line, text=line.text.lstrip()) for line in lines)
+    for parts in control_search_statements(records, remove_comments=True, complete_only=True):
+        if sum(len(line.text) + 1 for line in parts) - 1 <= MAX_STATEMENT_CHARS:
+            yield replace(parts[0], text=' '.join(line.text.strip() for line in parts),
+                          end_number=parts[-1].end_number or parts[-1].number)
+
+
+def schedule_statements(model, source):
+    """Index typed definitions and directed dependencies by job name and source span."""
+    statements = tuple(scheduler_statement_lines(source, model.lines.get(source.path, ())))
+    indexed = defaultdict(list)
+    for name, line, _, _ in scheduler_definitions(statements):
+        indexed[(name,)].append(line)
+    for line in statements:
+        text = job_command(line)
+        if match := SCHEDULE_SUCCESSOR.fullmatch(text):
+            indexed[match['origin'], match['target']].append(line)
+        elif (definition := SCHEDULED_JOB.match(text) or PRODUCT_JOB.match(text)) and (
+                order := SCHEDULE_ORDER.fullmatch(text, definition.end())):
+            first, second = definition['job'], order['peer']
+            indexed[(second, first) if order['order'] == 'AFTER' else (first, second)].append(line)
+    return indexed
+
+
+def schedule_proof(model):
+    """Match a readable locator to typed statements that bind to these base jobs."""
+    @lru_cache(maxsize=None)
+    def statements_at(path):
+        return schedule_statements(model, model.sources[path])
+
+    @lru_cache(maxsize=None)
+    def binds(path, unit_id):
+        return model.is_confirmed_schedule(model.sources[path], model.by_id[unit_id])
+
+    def cited_statements(site, *jobs):
+        path, start, end = locator_span(site)
+        if any(not binds(path, job.id) for job in jobs):
+            return
+        for line in statements_at(path).get(tuple(job.name for job in jobs), ()):
+            if start <= line.number and (line.end_number or line.number) <= end:
+                yield line.through(line)
+
+    return cited_statements
+
+
+def has_schedule_citation(row, job, resolve, cited_statements):
+    return any(proof for site in register_citations(row, resolve) for proof in cited_statements(site, job))
+
+
+def recorded_schedule_successors(row, by_step, jobs, resolve, cited_statements):
+    """Yield marked dependencies whose cited statement names both jobs in order.
 
     In evidence, record `scheduler-successor WF-NNN/<step_order> at path:line`
-    once per dependency shown by a scheduler artifact. List that same address in
-    successor. The locator can be a range or cite an archive member. The marker
-    also records same-day links: day_offset determines whether a link adds a gate.
-    Ordinary EXEC or run-list citations do not attest to a scheduler dependency.
+    and list that same address in successor. The marker also records same-day
+    links: day_offset determines whether a proved link adds a gate.
     """
-    if row['label'] != 'CONFIRMED':
+    origin = jobs.get(row['unit'])
+    if origin is None or row['label'] != 'CONFIRMED':
         return
     successors = set(fields(row['successor']))
     for item in fields(row['evidence']):
         marker = re.fullmatch(rf'scheduler-successor (WF-[0-9]{{3,}}/{STEP_ID}) at (.+)', item.strip())
-        if not marker or marker[1] not in successors:
+        if not marker or marker[1] not in successors or marker[1] not in by_step:
             continue
-        if site := model.universe.evidence_locator(marker[2]):
-            source = model.sources[locator_span(site)[0]]
-            if source.role in ('program', 'job', 'proc', 'control member', 'unattributed'):
-                yield marker[1], site
+        target = jobs.get(by_step[marker[1]]['unit'])
+        if target and (site := resolve(marker[2])):
+            for proof in cited_statements(site, origin, target):
+                yield marker[1], proof
 
 
 def workflow_counts(rows, *, scheduled_jobs=(), scheduled_links=(), edges=(), call_keys=None, unit_keys=None,
@@ -9157,8 +9574,13 @@ def rate(model, registers, *, coverage='standalone'):
         return reached
 
     transaction_roots = root_units('confirmed-transaction')
-    scheduled_roots = root_units('confirmed-scheduler')
     job_ids = {id_ for id_, kind in unit_kinds.items() if kind == 'job'}
+    job_members = {id_: model.by_id[id_] for id_ in job_ids if not model.by_id[id_].host}
+    claimed_scheduled = root_units('confirmed-scheduler') & job_ids
+    cited_schedule = schedule_proof(model)
+    scheduled_roots = {row['unit_id'] for row in matched if row['unit_id'] in claimed_scheduled
+                       and (job := job_members.get(row['unit_id']))
+                       and has_schedule_citation(row, job, resolve, cited_schedule)}
     scenarios = {
         'confirmed': close(transaction_roots | scheduled_roots, ('call', 'exec-pgm', 'exec-proc')),
         'documented': close(transaction_roots | scheduled_roots | root_units('documented-daily', 'documented-setup')),
@@ -9738,14 +10160,13 @@ def rate(model, registers, *, coverage='standalone'):
            source_sites=layer_sites, limitations=inside_gaps)
 
     workflow_rows = [row for row in works if row['wf_kind'] in ('documented-batch', 'submitted-batch', 'single-job')]
-    scheduled_jobs = {row['unit_id'] for row in matched if row['unit_id'] in scheduled_roots & job_ids
-                      and has_schedule_citation(row, resolve)}
+    by_step = {workflow_address(row): row for row in workflow_rows}
     scheduled_links = defaultdict(set)
     for row in workflow_rows:
-        for successor, site in recorded_schedule_successors(row, model):
+        for successor, site in recorded_schedule_successors(row, by_step, job_members, resolve, cited_schedule):
             scheduled_links[workflow_address(row), successor].add(site)
     workflow_calls, workflow_units, proved_links = set(), set(), set()
-    work, unrepresented_jobs = workflow_counts(workflow_rows, scheduled_jobs=scheduled_jobs, scheduled_links=scheduled_links,
+    work, unrepresented_jobs = workflow_counts(workflow_rows, scheduled_jobs=scheduled_roots, scheduled_links=scheduled_links,
                                                edges=edges, call_keys=workflow_calls, unit_keys=workflow_units,
                                                proved_links=proved_links)
     raw = {}
@@ -9778,13 +10199,13 @@ def rate(model, registers, *, coverage='standalone'):
         work_reasons.append('No confirmed scheduled workflow could be established')
     if unrepresented_jobs:
         work_reasons.append('No unambiguous expanded occurrence for scheduled jobs: ' + ', '.join(sorted(unrepresented_jobs)))
-    if untraced_jobs := (scheduled_roots & job_ids) - scheduled_jobs:
+    if untraced_jobs := claimed_scheduled - scheduled_roots:
         work_reasons.append('No valid scheduler citation for registered roots: ' + ', '.join(sorted(untraced_jobs)))
     if scheduled and scheduled[-1]:
         work_reasons.append('At least one scheduled wait, successor, or day link is unknown')
     if dim_gaps(6):
         work_reasons.append('Registered schedule or calendar limitations remain')
-    workflow_units.update(scheduled_jobs)
+    workflow_units.update(scheduled_roots)
     work_basis = [*workflow_rows, *(row for row in units if row['unit_id'] in workflow_units),
                   *(row for row in edges if (row['from_unit'], row['to_unit'], row['kind']) in workflow_calls)]
     result(6, low, 4 if work_reasons or 'gaps.csv' not in registers else low, raw, '',
@@ -9880,8 +10301,7 @@ def rate(model, registers, *, coverage='standalone'):
     db_rows = [row for row in integrations if row['type'] == 'shared-database-object']
     shared_db, shared_db_sites = set(), set()
     unresolved_db_rows = []
-    # Database uses are attributed to source members, not generated jobs sharing the host path.
-    db_owners = {row['unit_id']: row['path'] for row in matched if model.ids.get(row['path']) == row['unit_id']}
+    db_owners = database_owner_paths(matched, model)
     for row in db_rows:
         identity = shared_database_key(row)
         covered = set()
@@ -9894,17 +10314,26 @@ def rate(model, registers, *, coverage='standalone'):
             shared_db.add(identity)
         if not covered or any(peer != '-' and index not in covered
                               for index, peer in enumerate(register_list(row['outside_peers']))):
+            warn(f'integrations.csv: {row["int_id"]}: aligned citations do not establish the same '
+                 'database object use on both sides for every listed peer')
             unresolved_db_rows.append(row)
     db_units = [row for row in matched if row['db_refs']]
     open_db_units = [row for row in db_units if any(binding == 'symbolic' or state not in ('resolved', 'present', 'platform')
                      or site and not all(resolve(part) for part in citation_chain(site, '@'))
                      for _, state, binding, site in parse_refs(row['db_refs']))]
-    db_coverage_open = bool(open_db_units or unresolved_db_rows)
+    db_open_sites = defaultdict(set)
+    for facts in (model.database, *(facts for facts in model.database_copy_facts.values() if facts is not model.database)):
+        for reason, sites in facts.open_sites.items():
+            db_open_sites[reason].update(sites)
+    db_coverage_open = bool(open_db_units or unresolved_db_rows or db_open_sites)
     db_causes = []
+    if db_open_sites:
+        db_causes.append('Database statements leave indirection or coverage unresolved: ' + ', '.join(sorted(db_open_sites)))
     if open_db_units:
         db_causes.append('Registered symbolic or unproved database references: ' + ', '.join(row['unit_id'] for row in open_db_units))
     if unresolved_db_rows:
-        db_causes.append('Unresolved database object coverage: ' + ', '.join(row['int_id'] for row in unresolved_db_rows))
+        db_causes.append('Matching database use not established at aligned owner and peer citations: '
+                         + ', '.join(row['int_id'] for row in unresolved_db_rows))
     low = band(len(shared_db), SHARED_BANDS)
     search_counts, search_evidence = recorded_database_searches(gaps)
     if not shared_db and not db_units and not db_rows and not all(value == 0 for value in search_counts.values()):
@@ -9915,6 +10344,8 @@ def rate(model, registers, *, coverage='standalone'):
         db_raw[f'{key}_query'] = QUERIES[key]
     if db_coverage_open:
         db_raw['shared_database_objects_floor'] = len(shared_db)
+    if db_rows:
+        search_evidence.insert(0, DATABASE_QUERY)
     result(9, low, 4 if (partial or not found or 'gaps.csv' not in registers or source_missing
                          or not identities_complete or any(not row['line_end'] for row in matched)
                          or db_causes or dim_gaps(9)) else low,
@@ -9923,7 +10354,7 @@ def rate(model, registers, *, coverage='standalone'):
            joined(('integrations.csv database identities and aligned use citations; units.csv db_refs; gaps.csv D9 limits',
                    *search_evidence)),
            label_basis='Traced uses on both sides enter the shared-object measure; recorded gaps can hide other uses',
-           source_sites=shared_db_sites, basis=[*db_rows, *db_units, *live_missing_edges],
+           source_sites=shared_db_sites.union(*db_open_sites.values()), basis=[*db_rows, *db_units, *live_missing_edges],
            limitations=[*inside_gaps, *integration_reference_gaps(gaps, unresolved_db_rows)], causes=db_causes)
 
     dataset_rows = [row for row in integrations if row['type'] == 'shared-dataset']
@@ -10077,7 +10508,7 @@ def has_inside_database(model, units, integrations, artifact_rows):
         if any(state != 'platform' and (not site or all(resolve(part) for part in citation_chain(site, '@')))
                for _, state, _, site in parse_refs(row['db_refs'])):
             return True
-    if any(inside for row in integrations if row['type'] == 'shared-database-object' and shared_database_key(row)
+    if any(inside for row in integrations if row['type'] == 'shared-database-object'
            for _, inside, _ in registered_database_uses(row, owners, model)):
         return True
     return any(row['state'] == 'resolved' and row['label'] in ('CONFIRMED', 'INFERRED')
@@ -10110,56 +10541,107 @@ def integration_reference_gaps(gaps, rows):
     return [gap for gap in gaps if gap['gap_id'] in references]
 
 
-def database_peer_source(source):
-    """Check source eligibility only; integrations.csv records the peer's use."""
-    if source.text is None:
-        return False
-    if source.role in UNITS:
-        return True
-    suffix = PurePosixPath(source.private_member).suffix.lower()
-    return (source.role in ('unattributed', 'control member', 'copybook')
-            and (suffix in SQL_MEMBER_SUFFIXES | IMS_MEMBER_SUFFIXES
-                 or source.role == 'unattributed' and EXTENSIONS.get(suffix) in UNITS))
-
-
 def shared_object_peers(row, model):
-    """Yield the use positions and eligible sources for present OUTSIDE peers."""
+    """Yield the use positions and sources for present OUTSIDE peers."""
     if row['other_side_missing'] != 'no':
         return
-    database_object = row['type'] == 'shared-database-object'
     for index, peer in enumerate(register_list(row['outside_peers'])):
         side, _, path = peer.partition(':')
         source = model.sources.get(path)
         if (endpoint_kind(peer) == 'OUTSIDE' and source is not None and source.side == side
-                and path not in model.universe.unreadable
-                and (not database_object or database_peer_source(source))):
+                and path not in model.universe.unreadable):
             yield index, source
 
 
+def database_proof_facts(source, model):
+    """Expand each cited COBOL program at most once using its own source scope."""
+    cached = model.database_copy_facts
+    if source.path not in cached:
+        facts = model.database
+        if ((member := database_member(source, model)) and member[0] == 'program'
+                and next(copy_directives(member[1]), None) is not None):
+            facts = DatabaseFacts()
+            lines = [line for line in member[1] if not line.debug]
+            program = Unit(source, source.name, 'program', 1, len(source.lines), lines)
+
+            def limited(limit):
+                # This bounds proof of a use, not the shared-object roster or other score inputs.
+                facts.open_sites[str(limit)].add(limit.site.site if limit.site else f'{source.path}:1')
+
+            if model.copies(program, scoped=True, on_limit=limited):
+                scan_database_member(model, facts, source, program.expanded, on_limit=limited)
+        cached[source.path] = facts
+    return cached[source.path]
+
+
+def database_use_sites(key, source, spans, model):
+    """Return matching operation sites only if every fragment and COPY invocation is cited."""
+    if not spans.get(source.path):
+        return set()
+    facts = database_proof_facts(source, model)
+    # A source-shaped OUTSIDE peer can be in the context bucket without changing its attribution.
+    uses = facts.uses[database_side(source, model)].get(key, {}).get(source.path, ())
+    if not uses:
+        return set()
+    if key[0] == 'table':
+        for scanned in (facts, model.database):
+            for definitions in (scanned.definitions, scanned.unattributed_definitions):
+                for kind in ('view', 'synonym', 'alias'):
+                    for path, _ in definitions.get((kind, key[1]), ()):
+                        definition = model.sources[path]
+                        if (definition.scope, definition.side) == (source.scope, source.side):
+                            return set()  # Same-scope indirection does not prove use of a table.
+
+    def cited(site):
+        path, first, last = locator_span(site)
+        return any(start <= last and first <= end for start, end in spans.get(path, ()))
+
+    return {site for chain in uses if all(map(cited, chain)) for site in chain}
+
+
+def database_owner_paths(units, model):
+    """Use reconciled source members, not generated jobs sharing their host's path."""
+    owners = {}
+    for row in units:
+        unit = model.by_id.get(row['unit_id'])
+        if (unit and not unit.host and (row['path'], row['unit_type'], number(row, 'line_start'))
+                == (unit.source.path, unit.kind, unit.start)):
+            owners[unit.id] = unit.source.path
+    return owners
+
+
 def registered_database_uses(row, owner_paths, model):
-    """One slot asserts an owning-unit use and, if traced, an OUTSIDE use of the same object."""
-    if row['label'] not in ('CONFIRMED', 'INFERRED') or not row['endpoint'] or not row['object_kind']:
+    """Trace the owning and OUTSIDE use within each aligned integration slot."""
+    if row['label'] not in ('CONFIRMED', 'INFERRED') or not (key := shared_database_key(row)):
         return
     owners, slots, mechanisms, peers = (register_list(row[column]) for column in (
         'owning_unit', 'evidence', 'mechanism', 'outside_peers'))
     if not (len(owners) == len(slots) == len(mechanisms) == len(peers)):
         return
-    peer_paths = {index: source.path for index, source in shared_object_peers(row, model)}
+    peer_sources = dict(shared_object_peers(row, model))
     resolve = model.universe.evidence_locator
     for index, (owner, slot, mechanism) in enumerate(zip(owners, slots, mechanisms, strict=True)):
         if owner not in owner_paths or not mechanism.strip() or mechanism.strip() == '-':
             continue
-        sites = defaultdict(set)
+        spans = defaultdict(set)
         for citation in slot.split(' | '):
             if site := resolve(citation.strip().removeprefix('[').removesuffix(']')):
-                sites[locator_span(site)[0]].add(site)
-        if inside := sites.get(owner_paths[owner]):
-            yield index, inside, sites.get(peer_paths.get(index), set())
+                path, first, last = locator_span(site)
+                spans[path].add((first, last))
+        owner_source = model.sources[owner_paths[owner]]
+        if inside := database_use_sites(key, owner_source, spans, model):
+            peer = peer_sources.get(index)
+            outside = database_use_sites(key, peer, spans, model) if peer else set()
+            yield index, inside, outside
 
 
-def shared_object_visible(row, model):
+def shared_object_visible(row, model, database_owners):
     owner = row['owner'].strip().casefold()
-    return owner not in ('', '-', 'unknown', 'unresolved', 'n/a') and any(shared_object_peers(row, model))
+    if owner in ('', '-', 'unknown', 'unresolved', 'n/a'):
+        return False
+    if row['type'] == 'shared-database-object':
+        return any(outside for _, _, outside in registered_database_uses(row, database_owners, model))
+    return any(shared_object_peers(row, model))
 
 
 LABEL_STRENGTH = ('CONFIRMED', 'INFERRED', 'ASSUMED', 'REQUIRES-SME')
@@ -10404,7 +10886,8 @@ def readiness(registers, model):
         elif ('units.csv' not in visibility_inputs
               and score_field_issues(registers, 'integrations.csv', shared_joins, row, missing_roster='units.csv')):
             visibility_inputs.append('units.csv')
-    visibility = [shared_object_visible(row, model) for row in basis[5]['integrations.csv']]
+    database_owners = database_owner_paths(units, model)
+    visibility = [shared_object_visible(row, model, database_owners) for row in basis[5]['integrations.csv']]
 
     unreadable, missing_units, has_source = reference_coverage(model, units, gaps)
     roster_gaps = {ident for row in units if row['path'] in unreadable or row['unit_id'] in missing_units
@@ -11008,16 +11491,30 @@ def prepare_outputs(args, selected):
     universe = Universe.load(args.evidence)
     incomplete = False
     if args.mode == 'metrics':
+        if universe.lost_roster_entries:
+            locations = ', '.join(map(str, sorted(universe.lost_roster_entries)))
+            raise AssessmentError(f'Metrics roster cannot be verified: unavailable --evidence list lines {locations}')
         gap_map = None
         if args.pass_number == 2:
             gaps = universe.restore_unreadable(read_register('gaps.csv'))
             gap_map = annotations(gaps)
+            # A newly opaque member could eliminate a UNIT ID or hide generated jobs.
+            unmapped = [source.path for source in universe.unreadable_sources
+                        if source.path in universe.roster_evidence_paths
+                        and pregap('unreadable', source=source, name=source.member_name) not in gap_map]
+            if unmapped:
+                for path in unmapped:
+                    warn(f'{path}: listed roster evidence unavailable without a registered unreadable gap')
+                raise AssessmentError('Metrics roster cannot be verified against the frozen inventory')
         model = Model(universe)
         outputs = collect_metrics(model)
         incomplete = report_analysis_gaps(model, gap_map)
         if gap_map is not None:
             gap_ids = {row['gap_id'] for row in gaps}
-            incomplete |= annotate_dead_classes(model, outputs['units.csv'], gap_ids)
+            if annotate_dead_classes(model, outputs['units.csv'], gap_ids):
+                del outputs['units.csv']
+                selected = tuple(name for name in selected if name != 'units.csv')
+                incomplete = True
         try:
             report_cics_gaps(model, gap_map)
         except AssessmentError as exc:

@@ -82,9 +82,8 @@ VIEW_COLUMNS = {
     2: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS
         + ('tier', 'component', 'active_lines', 'lines_counted_in', 'path', 'unit_type') + COMMON_COLUMNS},
     3: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'active_lines', 'fan_in', 'evg', 'tier') + COMMON_COLUMNS},
-    4: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('vg', 'evg', 'cognitive', 'max_nesting',
-        'friction_sum', 'fan_in', 'fan_out', 'active_lines') + COMMON_COLUMNS},
-    5: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'max_nesting') + COMMON_COLUMNS},
+    4: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('vg', 'active_lines') + COMMON_COLUMNS},
+    5: {'units.csv': UNIT_KEY_COLUMNS + COMMON_COLUMNS},
     6: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('tier',) + COMMON_COLUMNS},
     7: {'workflows.csv': tuple(field for field in REGISTERS['workflows.csv'] if field not in {
         'screen', 'tran_current', 'tran_next', 'state_passed', 'depth'})},
@@ -92,7 +91,10 @@ VIEW_COLUMNS = {
     9: {'integrations.csv': tuple(field for field in REGISTERS['integrations.csv'] if field not in {
         'object_kind', 'other_side_missing', 'fragile_handoff', 'owner'})},
 }
-VIEW_OPTIONAL_COLUMNS = {5: {'units.csv': ('tier',)}}
+VIEW_OPTIONAL_COLUMNS = {
+    4: {'units.csv': ('evg', 'cognitive', 'max_nesting', 'friction_sum', 'fan_in', 'fan_out')},
+    5: {'units.csv': ('vg', 'max_nesting', 'tier')},
+}
 
 GAP_ID = re.compile(r'GAP-[0-9]{4,}')
 UNIT_ID = re.compile(r'UNIT-[0-9]{4,}')
@@ -1259,7 +1261,7 @@ svg .bar { fill:#a8ccd9; stroke:#234d65; }
 .dead-share-swatch { flex:none; width:2rem; height:1rem; border:1px solid #555; }
 .heat-0 { background:#f0f6f8; } .heat-1 { background:#d6e9ee; } .heat-2 { background:#b9d9e3; }
 .heat-3 { background:#95c3d1; } .heat-4 { background:#6baabd; }
-.heatmap-chart th:first-child { width:25%; }
+.heatmap-chart th:first-child { width:25%; min-inline-size:9rem; }
 .heatmap-status { display:block; font-weight:400; }
 .heat-swatch { display:inline-block; border:1px solid currentColor; border-radius:.2em; padding:0 .25em;
   font-weight:700; white-space:nowrap; }
@@ -1280,13 +1282,19 @@ summary { cursor:pointer; font-weight:700; color:var(--accent); width:fit-conten
 :is(a[href^="#"], summary):active { text-decoration:underline dashed .16em; text-underline-offset:.18em; }
 :focus-visible { outline:2px solid #205e78; outline-offset:3px; }
 :is(a[href^="#"], summary, .profile-field, .chart-scroll):focus-visible { outline-offset:-3px; }
-.table-wrap { max-width:100%; margin:.6rem 0; }
+.table-wrap { max-inline-size:100%; overflow-x:auto; margin:.6rem 0; }
 table { border-collapse:collapse; table-layout:fixed; width:100%; font-size:.86rem;
   font-variant-numeric:tabular-nums; }
 th, td { border:1px solid var(--rule); text-align:left; padding:.35rem; vertical-align:top;
   overflow-wrap:anywhere; white-space:pre-line; }
 th { background:var(--wash); }
 caption { text-align:left; font-weight:700; padding:0 0 .35rem; }
+/* Column labels set a readable minimum; long provenance can wrap inside the table. */
+.table-wrap > table { table-layout:auto; }
+.table-wrap :is(th,td) { max-inline-size:16rem; }
+.table-wrap th[scope="col"] { min-inline-size:6rem; overflow-wrap:normal; }
+.heatmap-chart td { overflow-wrap:normal; }
+.table-wrap .profile-field { contain:inline-size; }
 #view-1 .profile-field { max-block-size:5rem; overflow:auto; background:var(--surface);
   border:1px solid var(--rule); padding:.2rem; overflow-wrap:normal; white-space:pre-wrap; }
 #view-1 .profile-field > span { display:block; white-space:pre; }
@@ -1447,6 +1455,15 @@ def profile_field(value, heading, key):
             f'aria-label="{text(f"{heading} — {key}")}">{content}</div>')
 
 
+def table_start(title, *, table_class=''):
+    label = text(title)
+    css = f' class="{text(table_class)}"' if table_class else ''
+    return ('<p class="explanation">Scroll sideways if columns are out of view. '
+            'When focused, use the Left and Right arrow keys.</p>'
+            f'<div class="table-wrap" role="region" aria-label="{label}" tabindex="0">'
+            f'<table{css}><caption>{label}</caption>')
+
+
 def table(title, headers, rows, *, scroll_columns=()):
     if not rows:
         return f'<p class="explanation">{text(title)}: no rows.</p>'
@@ -1463,8 +1480,8 @@ def table(title, headers, rows, *, scroll_columns=()):
             else:
                 cells.append(f'<td>{text(value)}</td>')
         body.append(f'<tr>{"".join(cells)}</tr>')
-    return (f'<div class="table-wrap"><table><caption>{text(title)}</caption>'
-            f'<thead><tr>{head}</tr></thead><tbody>\n' + '\n'.join(body) + '\n</tbody></table></div>')
+    return (table_start(title) + f'<thead><tr>{head}</tr></thead><tbody>\n'
+            + '\n'.join(body) + '\n</tbody></table></div>')
 
 
 def values(row, fields):
@@ -1617,7 +1634,8 @@ def render_section(index, title, inputs, data, unavailable, builder):
         if omitted:
             details += table('Omitted from this view', ('CSV row', 'Reason'), omitted)
     sources = ', '.join(inputs)
-    caption = f'{sources} · {plotted:,} CSV rows plotted · {len(omitted):,} not plotted'
+    row_label = 'row' if plotted == 1 else 'rows'
+    caption = f'{sources} · {plotted:,} CSV {row_label} plotted · {len(omitted):,} not plotted'
     if absent:
         caption += ' · source row count unavailable'
     report_notice = unused_header_notice(data, unavailable) if index == 1 else ''
@@ -1674,7 +1692,7 @@ def build_page(data, unavailable):
             '  updateCurrentView();\n'
             '})();\n'
             '</script>\n'
-            f'{FIT_SVG_LABELS}{SVG_CHART_SCROLL}</body></html>\n')
+            f'{FIT_SVG_LABELS}{SCROLL_REGIONS}</body></html>\n')
 
 
 READINESS = (
@@ -1725,17 +1743,21 @@ FIT_SVG_LABELS = '''<script>
 
 
 # Keep the hint and a native tab stop as a fallback when resize observation is unavailable.
-SVG_CHART_SCROLL = '''<script>
+SCROLL_REGIONS = '''<script>
 (() => {
   if (typeof ResizeObserver !== "function") return;
   const observer = new ResizeObserver(entries => {
-    for (const {target: chart} of entries) {
-      const overflows = chart.scrollWidth > chart.clientWidth;
-      chart.tabIndex = overflows ? 0 : -1;
-      chart.previousElementSibling.hidden = !overflows;
+    for (const {target: region} of entries) {
+      const field = region.classList.contains("profile-field");
+      const overflows = region.scrollWidth > region.clientWidth ||
+                        (field && region.scrollHeight > region.clientHeight);
+      region.tabIndex = overflows ? 0 : -1;
+      if (!field) region.previousElementSibling.hidden = !overflows;
     }
   });
-  for (const chart of document.querySelectorAll(".chart-scroll")) observer.observe(chart);
+  for (const region of document.querySelectorAll(".chart-scroll, .table-wrap, .profile-field")) {
+    observer.observe(region);
+  }
 })();
 </script>
 '''
@@ -2302,15 +2324,19 @@ def _heatmap_cell(value, cap, *, unavailable='Unknown'):
 
 
 def heatmap(units):
+    missing_columns = getattr(units, 'missing_columns', ())
+    fields = tuple(field for field in HEAT_FIELDS if field[1] not in missing_columns)
+    missing_fields = ', '.join(label for label, key, _ in HEAT_FIELDS if key in missing_columns)
     ranked, unranked, omitted = [], [], []
     for number, row in sorted(enumerate(units, 2), key=lambda item: unit_order(item[1])):
         source = f'units.csv row {getattr(row, "line", number)} · {unit_key(row)}'
-        measures = tuple(integer(row, key, low) for _, key, low in HEAT_FIELDS)
+        measures = tuple(integer(row, key, low) for _, key, low in fields)
         entry = (source, row, integer(row, 'active_lines'), measures)
         if all(value is None for value in measures):
             absent = 'invalid or unknown' if any(unavailable_value(row, key) == 'Invalid'
-                                                 for _, key, _ in HEAT_FIELDS) else 'unknown'
-            omitted.append((source, missing(row, f'All seven heatmap metrics {absent}; no contribution to Rest')))
+                                                 for _, key, _ in fields) else 'unknown'
+            metric_group = 'available' if missing_fields else 'seven'
+            omitted.append((source, missing(row, f'All {metric_group} heatmap metrics {absent}; no contribution to Rest')))
         elif measures[0] is None:
             unranked.append((entry, f'Rest · V(G) {unavailable_value(row, "vg").lower()}'))
         else:
@@ -2325,7 +2351,7 @@ def heatmap(units):
     top = [(entry, position) for position, entry in enumerate(ranked[:limit], 1)]
     rest = [(entry, f'Rest · outside top {limit}') for entry in ranked[limit:]] + unranked
     rest_size = len(rest)
-    headers = tuple(field for field, _, _ in HEAT_FIELDS)
+    headers = tuple(label for label, _, _ in fields)
     caps, aggregates = [], []
     for col in range(len(headers)):
         present = [measures[col] for (_, _, _, measures), _ in rest if measures[col] is not None]
@@ -2341,7 +2367,7 @@ def heatmap(units):
     body = []
     for (_, row, _, measures), position in top:
         cells = ''.join(_heatmap_cell(value, cap, unavailable=unavailable_value(row, key))
-                        for (_, key, _), value, cap in zip(HEAT_FIELDS, measures, caps))
+                        for (_, key, _), value, cap in zip(fields, measures, caps))
         body.append(f'<tr><th scope="row">{position}. {text(unit_key(row))}\n'
                     f'<span class="heatmap-status">{text(_heatmap_status(row))}</span></th>{cells}</tr>')
     if rest_size:
@@ -2358,17 +2384,17 @@ def heatmap(units):
              f'Rest sums known metrics for units outside the top {limit} or without a usable V(G). '
              'Shade and level (1/5 to 5/5) show intensity relative to the largest complete value in each column. '
              'An all-zero column uses level 1/5. Partial sums show the known subtotal and coverage among Rest rows.'
+             + (f' Unavailable columns (missing headers): {text(missing_fields)}.' if missing_fields else '')
              + (' Rows with no known metric are excluded from Rest and listed under Show data.' if omitted else '')
              + '</p>')
     if body:
-        chart += (_heatmap_key() + '<div class="table-wrap"><table class="heatmap-chart">'
-                  '<caption>V(G) ranking and metric heatmap</caption>'
-                  f'<thead><tr>{head}</tr></thead><tbody>\n' + '\n'.join(body) + '\n</tbody></table></div>')
+        chart += (_heatmap_key() + table_start('V(G) ranking and metric heatmap', table_class='heatmap-chart')
+                  + f'<thead><tr>{head}</tr></thead><tbody>\n' + '\n'.join(body) + '\n</tbody></table></div>')
     else:
         chart += '<p>No drawable units.</p>'
     details = [(source, position, lines if lines is not None else unavailable_value(row, 'active_lines'),
                 '\n'.join(f'{field}: {value if value is not None else unavailable_value(row, key)}'
-                          for (field, key, _), value in zip(HEAT_FIELDS, measures)),
+                          for (field, key, _), value in zip(fields, measures)),
                 _heatmap_status(row), provenance(row), evidence(row))
                for (source, row, lines, measures), position in top + rest]
     detail = table('Heatmap and Rest inputs from units.csv',
@@ -2429,14 +2455,21 @@ def histogram_key(vg_count, nesting_count):
 def distributions(units):
     vg_bins, nesting_bins = defaultdict(int), defaultdict(int)
     details, omitted = [], []
-    missing_tier_header = 'tier' in getattr(units, 'missing_columns', ())
+    missing_columns = getattr(units, 'missing_columns', ())
 
     def invalid(row, field):
         return field in getattr(row, 'issues', ()) or bool(row.get(field, '').strip())
 
     def omission(row, field, label):
+        if field in missing_columns:
+            return f'{label} unavailable (missing header)'
         reason = 'invalid' if invalid(row, field) else 'blank'
         return f'{label} {reason}'
+
+    def series(field, title, category, bins, prefix=None):
+        if field in missing_columns:
+            return f'<p>{text(title)}: unavailable (missing <code>{text(field)}</code> header).</p>'
+        return histogram(title, category, bins, prefix)
 
     for record, row in sorted(enumerate(units, 1), key=lambda entry: unit_order(entry[1])):
         source_record = getattr(row, 'line', record + 1) - 1
@@ -2445,7 +2478,7 @@ def distributions(units):
         vg_reason = omission(row, 'vg', 'V(G)') if vg is None else ''
         nesting_reason = omission(row, 'max_nesting', 'Maximum nesting') if nesting is None else ''
         tier = tier_code(row)
-        if missing_tier_header:
+        if 'tier' in missing_columns:
             recorded_tier = 'Tier unavailable (missing header)'
         elif tier == 'U':
             recorded_tier = 'Tier unrecognized' if invalid(row, 'tier') else 'Tier not recorded'
@@ -2474,13 +2507,14 @@ def distributions(units):
              'Each known V(G) falls into a fixed numeric tier band, regardless of recorded tier. '
              'Maximum nesting is counted independently. Missing or invalid values are omitted from their histogram.</p>'
              + histogram_key(vg_count, nesting_count)
-             + '<div class="pair"><div>' + histogram('V(G) by numeric band', 'V(G) band', [
+             + '<div class="pair"><div>' + series('vg', 'V(G) by numeric band', 'V(G) band', [
                  (f'{code} · {label}', vg_bins[code], code)
                  for code, (_, label) in VG_HISTOGRAM_BANDS.items()], 'hist-tier')
-             + '</div><div>' + histogram('Maximum nesting by level', 'Maximum nesting level', [
+             + '</div><div>' + series('max_nesting', 'Maximum nesting by level', 'Maximum nesting level', [
                  (level, count, None) for level, count in sorted(nesting_bins.items())]) + '</div></div>')
-    detail = (f'<p class="explanation">V(G): {vg_count:,} plotted, {len(units) - vg_count:,} omitted. '
-              f'Maximum nesting: {nesting_count:,} plotted, {len(units) - nesting_count:,} omitted.</p>'
+    source_count = len(units) + len(getattr(units, 'omissions', ()))
+    detail = (f'<p class="explanation">V(G): {vg_count:,} plotted, {source_count - vg_count:,} omitted. '
+              f'Maximum nesting: {nesting_count:,} plotted, {source_count - nesting_count:,} omitted.</p>'
               + table('Histogram bin membership from units.csv',
                       ('CSV record / unit', 'V(G)', 'V(G) band', 'Recorded tier', 'Nesting level/bin', 'Method',
                        'Evidence'), details))
@@ -2666,15 +2700,16 @@ def crossing_panel(groups):
         status = 'Possible' if possible else 'Established'
         css = arc_style(True, possible)
         unit = 'edge row' if len(group) == 1 else 'edge rows'
-        panel.append(f'<table class="crossing-routes"><caption>{status} crossings · {len(group):,} {unit}</caption>'
-                     '<thead><tr><th scope="col">From</th><th scope="col">Direction / kind</th>'
+        title = f'{status} crossings · {len(group):,} {unit}'
+        panel.append(table_start(title, table_class='crossing-routes')
+                     + '<thead><tr><th scope="col">From</th><th scope="col">Direction / kind</th>'
                      '<th scope="col">To</th></tr></thead><tbody>')
         for start, end, kind in group:
             panel.append(f'<tr><td>{text(publication_text(start))}</td><td><svg class="crossing-route" '
                          f'aria-hidden="true" viewBox="0 0 120 16"><path class="{css}" d="M4 8H111"/>'
                          '<polygon fill="#314856" points="108,3 116,8 108,13"/></svg>'
                          f'{text(kind)}</td><td>{text(publication_text(end))}</td></tr>')
-        panel.append('</tbody></table>')
+        panel.append('</tbody></table></div>')
     return '\n'.join(panel)
 
 
