@@ -123,6 +123,7 @@ class RegisterRow(dict):
         super().__init__(values)
         self.line = line
         self.issues = set()
+        self.discarded = {}
 
 
 def missing_header(columns):
@@ -292,9 +293,24 @@ def check_provenance(register, row):
     check_enum(register, row, 'label', {'CONFIRMED', 'INFERRED', 'ASSUMED', 'REQUIRES-SME'})
 
 
-def clear_invalid_fields(row):
-    for column in row.issues:
+def discard_fields(row, columns, state):
+    for column in columns:
+        # Keep the display state, not the rejected text. A diagnosed blank is still unknown.
+        if row[column].strip():
+            row.discarded[column] = state
         row[column] = ''
+
+
+def clear_invalid_fields(row):
+    discard_fields(row, row.issues, 'Invalid')
+
+
+def suppress_fields(row, columns):
+    for column in columns:
+        if column not in row.issues:
+            # A recorded unknown makes no claim that depends on the companion fields.
+            state = 'Unknown' if row[column].casefold() == 'unknown' else 'Unavailable'
+            discard_fields(row, (column,), state)
 
 
 def unique_rows(register, rows_by_key, columns, reason):
@@ -376,6 +392,7 @@ def check_readiness(register, row):
             register.flag(row, columns, 'readiness value and counts disagree')
     if any(column in register.missing_columns or column in row.issues for column in READINESS_COLUMNS):
         aggregate = ('headline', 'band', 'headline_status')
+        suppress_fields(row, aggregate)
         register.flag(row, (column for column in aggregate if column not in row.issues),
                       'cannot verify aggregate readiness with invalid or missing category fields')
     else:
@@ -394,8 +411,7 @@ def check_readiness(register, row):
     for field in READINESS_FIELDS:
         columns = (field, field + '_resolved', field + '_applicable')
         if row.issues.intersection(columns):
-            for column in columns:
-                row[column] = ''
+            suppress_fields(row, columns)
 
 
 def admit_score(register):
@@ -423,8 +439,7 @@ def admit_score(register):
             if row['status'] == 'FINAL' and low != high:
                 register.flag(row, ('status',), 'an open score range cannot be final')
         if row.issues.intersection(('score_low', 'score_high')):
-            for field in ('score_low', 'score_high', 'width'):
-                row[field] = ''
+            suppress_fields(row, ('score_low', 'score_high', 'width'))
         check_readiness(register, row)
         clear_invalid_fields(row)
 
@@ -959,7 +974,8 @@ def amount(row, field, places, percent=False):
     if percent and value.casefold() in {'n/a', 'unknown'}:
         return 'N/A' if value.casefold() == 'n/a' else 'Unknown'
     number = decimal_value(value.removesuffix('%') if percent else value)
-    return f'{number:.{places}f}' + ('%' if percent else '') if number is not None else 'Unknown'
+    return (f'{number:.{places}f}' + ('%' if percent else '') if number is not None
+            else unavailable_value(row, field))
 
 
 def split_field(row, field):
@@ -1150,7 +1166,7 @@ SVG_PATTERNS = {
 }
 DEAD_GREY = '#d0d0d0'
 TIER_HELP = ('L: Low (plain) · M: Medium (horizontal) · H: High (diagonal) · V: Very high (grid) · '
-             '?: unknown tier. No suffix: active · /D: dead (grey, dashed outline) · '
+             '?: unknown or invalid tier. No suffix: active · /D: dead (grey, dashed outline) · '
              '/P: possibly live (dash-dot outline) · /U: unclassified (dotted outline) · /?: status unavailable')
 
 
@@ -1163,6 +1179,15 @@ def known(value, *, applicable=True):
     if value and value.strip():
         return value
     return 'Unknown' if applicable else 'Not applicable'
+
+
+def unavailable_value(row, field):
+    return getattr(row, 'discarded', {}).get(field, 'Unknown')
+
+
+def field_value(row, field):
+    value = row.get(field, '')
+    return value if value.strip() else unavailable_value(row, field)
 
 
 def profile_field(value, heading, key):
@@ -1198,7 +1223,7 @@ def table(title, headers, rows, *, scroll_columns=()):
 
 
 def values(row, fields):
-    return '\n'.join(f'{label}: {known(row.get(key, ""))}' for label, key in fields)
+    return '\n'.join(f'{label}: {field_value(row, key)}' for label, key in fields)
 
 
 def provenance(row):
@@ -1208,7 +1233,10 @@ def provenance(row):
 
 
 def evidence(row):
-    return '\n'.join(filter(None, (row.get('evidence'), row.get('gap_id'))))
+    gap = row.get('gap_id')
+    if not gap and unavailable_value(row, 'gap_id') == 'Invalid':
+        gap = 'Gap: Invalid'
+    return '\n'.join(filter(None, (row.get('evidence'), gap)))
 
 
 def missing(row, reason):
@@ -1344,7 +1372,9 @@ def render_section(index, title, inputs, data, unavailable, builder):
 
 
 def build_page(data, unavailable):
-    score = next(iter(data.get('score.csv', ())), {})
+    score = next(iter(data.get('score.csv', ())), None)
+    snapshot = field_value(score, 'snapshot_id') if score is not None else 'Unavailable'
+    run_date = field_value(score, 'run_date') if score is not None else 'Unavailable'
     nav = ''.join(f'<a href="#view-{i}">{i}. {text(title)}</a>'
                   for i, (title, _, _) in enumerate(VIEWS, 1))
     sections = '\n'.join(render_section(i, title, inputs, data, unavailable, builder)
@@ -1357,8 +1387,7 @@ def build_page(data, unavailable):
             '<body><a class="skip-link" href="#main-content">Skip to main content</a>'
             '<header><p class="kicker">Application assessment · Model v2.2</p>'
             '<h1>CardDemo modernization complexity</h1>\n'
-            f'<p>Snapshot: <code>{text(score.get("snapshot_id") or "Unavailable")}</code> '
-            f'· Assessment date: {text(score.get("run_date") or "Unavailable")}</p>\n'
+            f'<p>Snapshot: <code>{text(snapshot)}</code> · Assessment date: {text(run_date)}</p>\n'
             '<p class="explanation">The base application, as measured from static evidence. '
             'A link, binding or chain is not proof of execution.</p>\n'
             f'<nav aria-label="Report views">{nav}</nav></header>\n'
@@ -1440,6 +1469,11 @@ FIT_SVG_LABELS = '''<script>
 '''
 
 
+def readiness_count(row, field):
+    number = integer(row, field)
+    return number if number is not None else unavailable_value(row, field)
+
+
 def profile_score(scores):
     if not scores:
         note = '<p class="notice">No score row available from score.csv.</p>'
@@ -1448,33 +1482,32 @@ def profile_score(scores):
     score_fields = ('score_low', 'score_high', 'width')
     low, high, width = (amount(score, field, 2) for field in score_fields)
     assessed = amount(score, 'evidence_assessed', 1, True)
-    status = score.get('status')
-    status = status if status in {'FINAL', 'PROVISIONAL'} else 'Unknown status'
-    score_plotted = status != 'Unknown status' or any(
-        value not in {'Unknown', 'N/A'} for value in (low, high, width, assessed))
-    if score_plotted:
-        header = (f'<p class="score"><strong>{low}–{high}</strong> · {status} · Width {width} '
+    status = field_value(score, 'status')
+    if status not in {'FINAL', 'PROVISIONAL'}:
+        status += ' status'
+    # Count admitted data only; display labels are not evidence.
+    score_plotted = any(score.get(field) for field in SCORE_MEASURES)
+    show_score = score_plotted or any(field in getattr(score, 'discarded', {}) for field in SCORE_MEASURES)
+    if show_score:
+        css = 'score' if score_plotted else 'notice'
+        header = (f'<p class="{css}"><strong>{low}–{high}</strong> · {text(status)} · Width {width} '
                   f'· Evidence assessed {assessed}<br>')
     else:
         header = '<p class="notice">'
     headline = amount(score, 'headline', 1, True)
-    band = known(score.get('band'))
-    readiness_status = known(score.get('headline_status'))
+    band = field_value(score, 'band')
+    readiness_status = field_value(score, 'headline_status')
     header += f'Readiness: {headline} · {text(band)} · {text(readiness_status)}</p>'
-    readiness = [(label, amount(score, field, 1, True),
-                  count if (count := integer(score, field + '_resolved')) is not None else '',
-                  base if (base := integer(score, field + '_applicable')) is not None else '')
-                 for label, field in READINESS]
-    row_plotted = (score_plotted or headline not in {'Unknown', 'N/A'}
+    readiness = [(label, amount(score, field, 1, True), readiness_count(score, field + '_resolved'),
+                  readiness_count(score, field + '_applicable')) for label, field in READINESS]
+    row_plotted = (score_plotted or percent_decimal(score.get('headline', '')) is not None
                    or band in {'Low', 'Medium', 'High'} or readiness_status in {'FINAL', 'PROVISIONAL'}
-                   or any(value != 'Unknown' or resolved != '' or applicable != ''
-                          for _, value, resolved, applicable in readiness))
+                   or any(score.get(field, '').casefold() not in {'', 'unknown'} for field in READINESS_COLUMNS))
     detail, omitted = '', []
     if row_plotted:
-        score_summary = (f'{low}–{high} ({status})\nWidth {width}\nAssessed {assessed}'
-                         if score_plotted else 'Not available')
+        score_summary = f'{low}–{high} ({status})\nWidth {width}\nAssessed {assessed}'
         detail = table('The score.csv row', ('Snapshot / date', 'Score and width', 'Readiness headline', 'Evidence'),
-                       [(f'{known(score.get("snapshot_id"))}\n{known(score.get("run_date"))}', score_summary,
+                       [(f'{field_value(score, "snapshot_id")}\n{field_value(score, "run_date")}', score_summary,
                          f'{headline}\n{band}\n{readiness_status}', provenance(score) + '\n' + evidence(score))],
                        scroll_columns=('Evidence',))
     else:
@@ -1507,11 +1540,17 @@ def profile_dimensions(dimensions):
         row = rows[0]
         lo, hi = (integer(row, key, 0, 4) for key in ('rating_low', 'rating_high'))
         weight = integer(row, 'weight', 1, 100)
-        name = known(row.get('name'))
+        name = field_value(row, 'name')
         chart.append(svg_text(44, y + 5, name, fit=444))  # Rating lane begins at x=500.
-        if lo is None or hi is None or weight is None or lo > hi or not row.get('name'):
-            chart.append(svg_text(500, y + 5, 'Rating or weight unknown'))
-            omitted.append((f'Dimension {number}: {name}', missing(row, 'Invalid or blank rating or weight')))
+        reasons = [f'{label} {unavailable_value(row, field).lower()}' for label, field, value in (
+            ('Low rating', 'rating_low', lo), ('High rating', 'rating_high', hi), ('Weight', 'weight', weight),
+            ('Name', 'name', row.get('name') or None)) if value is None]
+        if lo is not None and hi is not None and lo > hi:
+            reasons.append('Rating bounds invalid')
+        if reasons:
+            reason = '; '.join(reasons)
+            chart.append(svg_text(500, y + 5, reason))
+            omitted.append((f'Dimension {number}: {name}', missing(row, reason)))
             continue
         start, end = 500 + 82 * lo, 500 + 82 * hi
         chart.append(f'<line class="axis" x1="500" x2="828" y1="{y}" y2="{y}"/>')
@@ -1638,10 +1677,6 @@ def treemap_line_owner(row, unit_index):
     return f'; counted in {unit_key(owner)}'
 
 
-def unavailable_value(row, field):
-    return 'Invalid' if field in getattr(row, 'issues', ()) else 'Unknown'
-
-
 def treemap(units):
     groups, omitted, unit_index = defaultdict(dict), [], defaultdict(list)
     for row in units:
@@ -1728,7 +1763,8 @@ def treemap(units):
 
 
 TIER_PATTERNS = (('L', 'Low', 'plain'), ('M', 'Medium', 'horizontal'),
-                 ('H', 'High', 'diagonal'), ('V', 'Very high', 'grid'), ('U', 'Unknown tier', 'single diagonal'))
+                 ('H', 'High', 'diagonal'), ('V', 'Very high', 'grid'),
+                 ('U', 'Unknown or invalid tier', 'single diagonal'))
 
 
 def tier_detail(row):
@@ -1913,7 +1949,7 @@ def scatter(units):
     chart = ('<p class="explanation">Marker size reflects fan-in. Dashed lines mark V(G) 10 and 20. '
              'Hotspots rank by essential complexity, then V(G), own lines and unit ID.'
              + (f' {short} of ten hotspot slots have no rankable row.' if short else '') + '</p>')
-    unplotted = [(place, unit_key(row), missing(row, 'Fan-in unknown or invalid'))
+    unplotted = [(place, unit_key(row), missing(row, f'Fan-in {unavailable_value(row, "fan_in").lower()}'))
                  for place, (row, _, _, fan, _) in enumerate(hotspots, 1) if fan is None]
     if unplotted:
         chart += table('Ranked hotspots not plotted', ('Rank', 'Unit', 'Reason'), unplotted)
@@ -1951,7 +1987,8 @@ def _heatmap_status(row):
     classification = unit_classification(row)
     if classification == 'Active':
         return 'Activity: Active (documented) · Classification: Not applicable'
-    activity = 'Inactive (documented)' if row.get('active') == 'no' else 'Unknown'
+    activity = {'yes': 'Active (documented)', 'no': 'Inactive (documented)'}.get(
+        row.get('active'), unavailable_value(row, 'active'))
     if classification == 'Status unavailable':
         return f'Activity: {activity} · {classification}'
     return f'Activity: {activity} · Classification: {classification}'
@@ -2087,12 +2124,12 @@ def histogram_key(vg_count, nesting_count, *, unknown):
 def distributions(units):
     # These range labels are reference marks, not a rule for assigning a unit's tier.
     tier_labels = {'L': 'L · 1–10', 'M': 'M · 11–20', 'H': 'H · 21–50', 'V': 'V · >50',
-                   'U': '? · unknown tier'}
+                   'U': '? · unknown/invalid'}
     tier_bins, nesting_bins = defaultdict(int), defaultdict(int)
     details, omitted = [], []
 
     def invalid(row, field):
-        return field in getattr(row, 'issues', ()) or bool(row.get(field, '').strip())
+        return unavailable_value(row, field) == 'Invalid' or bool(row.get(field, '').strip())
 
     def omission(row, field, label):
         reason = 'invalid' if invalid(row, field) else 'blank'
