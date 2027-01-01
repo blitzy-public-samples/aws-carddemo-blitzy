@@ -1534,7 +1534,8 @@ def is_known_binary(path, role):
 
 def roster_candidate(path):
     side, role, _ = attribute(path)
-    return side == 'INSIDE' and role in UNITS and not (is_compiled_module(path) or is_known_binary(path, role))
+    return (side == 'INSIDE' and role in UNITS and not document_path(path)
+            and not (is_compiled_module(path) or is_known_binary(path, role)))
 
 
 def archive_role(member):
@@ -2108,6 +2109,8 @@ class Universe:
                          if roster_candidate(raw) for parent in PurePosixPath(raw).parents if len(parent.parts) > 2}
 
         def affects_roster(raw):
+            if document_path(raw):
+                return False
             side, role, _ = attribute(raw)
             return (roster_candidate(raw) or raw == 'app/csd/CARDDEMO.CSD'
                     or side == 'INSIDE' and role == 'control member'
@@ -2165,7 +2168,9 @@ class Universe:
             if source.role not in UNITS:
                 continue
             identity = source.role, source.member_name
-            if unit_member_format(source):
+            if scheduler_document(source):
+                source.role, source.language = 'unattributed', ''
+            elif unit_member_format(source):
                 admitted.add(identity)
             elif source.text is None and source.path in self.listed_roster_paths:
                 opaque[identity].append(source)
@@ -2176,7 +2181,7 @@ class Universe:
 
         references = set()
         for source in self.inside():
-            if source.text is None:
+            if source.text is None or scheduler_document(source):
                 continue
             if source.role in UNITS:
                 lines = list(code_lines(source))
@@ -2193,7 +2198,9 @@ class Universe:
                     elif kind == 'TRANSACTION' and (target := program_operand(body)[0]):
                         references.add(('program', target))
             elif source.role == 'control member':
-                references.update(('job', name) for name, _, _, _ in scheduler_definitions(code_lines(source)))
+                records = scheduler_statement_lines(source)
+                if records.complete:
+                    references.update(('job', name) for name, _, _, _ in scheduler_definitions(records.statements))
 
         for identity, sources in opaque.items():
             if len(sources) == 1 and identity in references and identity not in admitted:
@@ -2240,7 +2247,7 @@ class Universe:
         for source in self.inside():
             if source.role not in VARIANT_MARKERS or '!' in source.path or self.loose_collection(source.path):
                 continue
-            if source.role in UNITS and not unit_member_format(source):
+            if scheduler_document(source) or source.role in UNITS and not unit_member_format(source):
                 continue
             base_names[source.role].add(source.member_name)
             if source.text is None or source.role not in ('program', 'proc', 'copybook'):
@@ -2266,9 +2273,9 @@ class Universe:
             members, references = set(), set()
             witness = fallback = ''
             for source in group:
-                path = PurePosixPath(source.private_member)
-                if path.stem.casefold() == 'readme' or path.suffix.lower() in ('.md', '.rst', '.adoc'):
+                if scheduler_document(source):
                     continue
+                path = PurePosixPath(source.private_member)
                 inferred = archive_role(source.private_member)
                 role = source.role if inferred == 'unattributed' else inferred
                 if role not in VARIANT_MARKERS:
@@ -3234,11 +3241,31 @@ SCHEDULER_ROOT_PREFIX = rf'(?P<product>{SCHEDULER_PRODUCT_NAME}|CTM[A-Z]+)\s+'
 SCHEDULED_JOB = re.compile(rf'^(?:{SCHEDULER_ROOT_PREFIX})?(?:SCHEDULE\s+JOB|DEFINE\s+SCHEDULED\s+JOB)'
                            rf'\s*[:= ]+(?P<job>{NAME})(?=$|[,\s])')
 PRODUCT_JOB = re.compile(rf'^{SCHEDULER_ROOT_PREFIX}(?:DEFINE\s+)?JOB\s*[:= ]+(?P<job>{NAME})(?=$|[,\s])')
-AUTOSYS_JOB = re.compile(rf'^INSERT_JOB\s*:\s*(?P<job>{NAME})\s+JOB_TYPE\s*:')
-SCHEDULER_HEADER = re.compile(rf'^(?:{SCHEDULER_ROOT_PREFIX})?SCHEDULE\s+{NAME}\s*(?::|$)')
+AUTOSYS_JOB = re.compile(rf'^INSERT_JOB\s*:\s*(?P<job>{NAME})\s+JOB_TYPE\s*:\s*[A-Z][A-Z0-9_]*(?=$|[,\s])')
+AUTOSYS_ATTRIBUTE = re.compile(r'(?:%s)\s*:\s*\S.*' % '|'.join(
+    'ALARM_IF_FAIL ALARM_IF_TERMINATED APPLICATION AUTO_DELETE AUTO_HOLD AVG_RUNTIME BOX_FAILURE BOX_NAME BOX_SUCCESS '
+    'BOX_TERMINATOR CHK_FILES COMMAND CONDITION COPY_JCL DATE_CONDITIONS DAYS_OF_WEEK DESCRIPTION ENVVARS '
+    'EXCLUDE_CALENDAR FAIL_CODES GROUP HEARTBEAT_INTERVAL INTERACTIVE JCL_LIBRARY JCL_MEMBER JOB_CLASS JOB_LOAD '
+    'JOB_TERMINATOR MACHINE MAX_EXIT_SUCCESS MAX_RUN_ALARM MIN_RUN_ALARM MUST_COMPLETE_TIMES MUST_START_TIMES N_RETRYS '
+    'NOTIFICATION_EMAILADDRESS NOTIFICATION_ID NOTIFICATION_MSG OWNER PERMISSION PRIORITY PROFILE RESOURCES '
+    'RUN_CALENDAR RUN_WINDOW SEND_NOTIFICATION SERVICE_DESK SHELL START_MINS START_TIMES STD_ERR_FILE STD_IN_FILE '
+    'STD_OUT_FILE SUCCESS_CODES TERM_RUN_TIME TIMEZONE ULIMIT WATCH_FILE WATCH_FILE_MIN_SIZE WATCH_FILE_TYPE '
+    'WATCH_INTERVAL'.split()))
+SCHEDULER_HEADER = re.compile(rf'^(?:{SCHEDULER_ROOT_PREFIX})?SCHEDULE\s+{NAME}\s*:?')
 SCHEDULED_MEMBER = re.compile(rf'^(?:JOB\s*[:= ]+|[A-Z0-9@$#_-]+#)(?P<job>{NAME})(?=$|[,\s])')
 SCHEDULER_PRODUCT_OPERAND = re.compile(
     rf'[,\s]+(?:PRODUCT|SCHEDULER)\s*[:=]\s*(?:{SCHEDULER_PRODUCT_NAME})(?=$|[,\s])')
+SCHEDULE_SUCCESSOR = re.compile(
+    rf'^(?:{SCHEDULER_ROOT_PREFIX})?(?:SCHEDULE\s+)?(?:SUCCESSOR|DEPENDENCY)\s+(?:JOB\s+)?'
+    rf'(?P<origin>{NAME})(?:\s*->\s*|\s+(?:TO\s+)?)(?:JOB\s+)?(?P<target>{NAME})$')
+SCHEDULE_ORDER = re.compile(rf'\s+(?P<order>AFTER|BEFORE)\s+(?:JOB\s+)?(?P<peer>{NAME})$')
+SCHEDULE_OPTIONS = re.compile(
+    rf'(?:[,\s]+[A-Z][A-Z0-9_-]*\s*[:=]\s*(?:{LITERAL}|[A-Z0-9_@$#*./:+%&()-]+))*(?:{SCHEDULE_ORDER.pattern})?')
+SCHEDULE_END = frozenset(('END', 'ENDSCHEDULE', 'END-SCHEDULE'))
+# Clauses between a schedule header and its jobs. A clause that ends like a sentence is not a typed record.
+SCHEDULE_CLAUSE = re.compile(
+    rf':|DESCRIPTION\s+{LITERAL}|(?:ON|EXCEPT|FREEDAYS|AT|UNTIL|ONUNTIL|DEADLINE|EVERY|CARRYFORWARD|MATCHING|FOLLOWS|NEEDS|'
+    r'OPENS|PRIORITY|PROMPT|LIMIT|KEYSCHED|KEYJOB|CONFIRMED|DRAFT|TIMEZONE|TZ|VALIDFROM|VARTABLE)(?:\s.*(?<![.!?]))?')
 
 
 def job_command(line):
@@ -3257,33 +3284,38 @@ def submit_member(command):
     return (match[1] or match[2]) if match else ''
 
 
-def scheduler_definitions(lines, *, plain_comments=False):
+def scheduler_job(text, in_schedule):
+    match = SCHEDULED_JOB.match(text) or PRODUCT_JOB.match(text) or AUTOSYS_JOB.match(text)
+    if not match and in_schedule:
+        match = SCHEDULED_MEMBER.match(text)
+    if match and SCHEDULE_OPTIONS.fullmatch(text, match.end()):
+        return match
+    return None
+
+
+def scheduler_definitions(lines):
     """Yield (job_name, definition_line, schedule_header, product_proof_line).
 
     The last two fields may be None. Product proof can be on the definition
     itself or on the schedule header.
     """
     header = product_header = None
-    block = False
     for line in lines:
         text = job_command(line)
-        if plain_comments:
-            text, block = control_text(text, block)
-            text = text.strip()
-        if match := SCHEDULER_HEADER.match(text):
+        if match := SCHEDULER_HEADER.fullmatch(text):
             header = line
             product_header = line if re.fullmatch(SCHEDULER_PRODUCT_NAME, match['product'] or '') else None
-        elif text in ('END', 'ENDSCHEDULE', 'END-SCHEDULE'):
+        elif text in SCHEDULE_END:
             header = product_header = None
-        if match := SCHEDULED_JOB.match(text) or PRODUCT_JOB.match(text):
-            explicit = (re.fullmatch(SCHEDULER_PRODUCT_NAME, match['product'] or '')
-                        or SCHEDULER_PRODUCT_OPERAND.match(text, match.end()))
-            yield match['job'], line, header, line if explicit else None
-        elif match := AUTOSYS_JOB.match(text):
-            yield match['job'], line, header, None
-        elif header and (match := SCHEDULED_MEMBER.match(text)):
+        elif match := scheduler_job(text, header is not None):
             explicit = SCHEDULER_PRODUCT_OPERAND.match(text, match.end())
-            yield match['job'], line, header, line if explicit else product_header
+            if match.re is SCHEDULED_MEMBER:
+                proof = line if explicit else product_header
+            elif match.re is AUTOSYS_JOB:
+                proof = None
+            else:
+                proof = line if explicit or re.fullmatch(SCHEDULER_PRODUCT_NAME, match['product'] or '') else None
+            yield match['job'], line, header, proof
 
 
 def has_name(value):
@@ -3968,6 +4000,7 @@ class Model:
         self.variant_store_paths = frozenset(source.path for source in stores)
         self.variant_store_names = frozenset(source.member_name for source in stores)
         self.lines = {s.path: list(code_lines(s)) for s in universe.sources if s.text is not None}
+        self._schedule_records = {}
         self.index = defaultdict(list)
         self.program_ids = {}
         self.ids = {}
@@ -4000,6 +4033,8 @@ class Model:
             if source.side == UNATTRIBUTED or source.path in self.variant_store_paths:
                 continue
             if source.role in LANGUAGES:
+                if source.role in UNITS and scheduler_document(source):
+                    continue  # Documentary examples are not alternative member definitions.
                 names_ = {source.member_name}
                 if source.role == 'program':
                     if name := declared_program_id(self.lines.get(source.path, ())):
@@ -4453,7 +4488,7 @@ class Model:
             if context and binding == 'static' and actual == 'literal':
                 self.exec_context[origin, identity, kind].add(context)
 
-    def copies(self, unit, *, scoped=False, require_library=False, on_limit=None):
+    def copies(self, unit, *, scoped=False, require_library=False, on_limit=None, exclude_documents=False):
         source = unit.source
         if 'copy-expansion' in self.analysis_gaps.get(source.path, {}):
             return False
@@ -4489,7 +4524,8 @@ class Model:
             for (_, i, start, _), (_, j, _, end), name, rules in copy_directives(lines):
                 in_procedure = procedural or (i, start) >= procedure_start
                 if scoped:
-                    options = [s for s in self.index['copybook', name] if s.scope == source.scope]
+                    options = [s for s in self.index['copybook', name] if s.scope == source.scope
+                               and (not exclude_documents or not scheduler_document(s))]
                     competing = len(options) > 1
                     if require_library and options and not competing:
                         proved, _ = self.library_selection(source, 'copybook', name, '')
@@ -5514,7 +5550,7 @@ class Model:
         jobs, programs, decks, targets = [], {}, {}, defaultdict(list)
         for path, lines in self.lines.items():
             source = self.sources[path]
-            if not self.universe.unresolved_attribution(source):
+            if not self.universe.unresolved_attribution(source) or scheduler_document(source):
                 continue
             adapter, lines = search_source(source, lines, context=True)
             if adapter.role in ('job', 'proc'):
@@ -5608,7 +5644,8 @@ class Model:
 
         jobs = [(unit.source, unit.id, unit.lines) for unit in self.units if unit.kind == 'job']
         jobs.extend((source, source.key, self.lines[source.path]) for source in self.universe.sources
-                    if source.side == 'OUTSIDE' and source.role == 'job' and source.path in self.lines)
+                    if source.side == 'OUTSIDE' and source.role == 'job' and source.path in self.lines
+                    and not scheduler_document(source))
         jobs.extend((source, identity, records) for decks in self.decks.values()
                     for source, identity, _, records in decks if source.side == 'OUTSIDE')
         for source, origin, lines in jobs:
@@ -5616,7 +5653,8 @@ class Model:
         # A proc never invoked by a modeled job may still be invocable on its
         # own. Its defaults must not contaminate a proc invocation that supplied overrides.
         for source in self.universe.sources:
-            if source.role == 'proc' and source.path in self.lines and source.path not in invoked:
+            if (source.role == 'proc' and source.path in self.lines and source.path not in invoked
+                    and not scheduler_document(source)):
                 expand(source, self.ids.get(source.path, source.key), self.lines[source.path])
         for source, lines in context_jobs:
             expand(source, source.key, lines, contextual=True)
@@ -5672,8 +5710,17 @@ class Model:
                                                if path not in incomplete_procedures})
         self.job_root_evidence(context_sites)
 
+    def schedule_records(self, source):
+        if source.path not in self._schedule_records:
+            lines = self.lines.get(source.path, ())
+            adapter, lines = (search_source(source, lines, context=True)
+                              if source.role == 'unattributed' and lines and lines[0].text.startswith('//')
+                              else (source, lines))
+            self._schedule_records[source.path] = scheduler_statement_lines(adapter, lines)
+        return self._schedule_records[source.path]
+
     def is_confirmed_schedule(self, source, unit):
-        if source.side == UNATTRIBUTED or not scheduler_member(source):
+        if source.side == UNATTRIBUTED or not self.schedule_records(source).complete:
             return False
         parts = source.path.split('!')
         if len(parts) == 1:
@@ -5687,12 +5734,15 @@ class Model:
                     return False
             if any(self.sources['!'.join(parts[:i])].role == 'variant archive' for i in range(1, len(parts))):
                 return False
-        if source.role == 'unattributed':
-            # A standalone scheduler member can bind only to an unambiguous base job.
-            return [target for target in self.index['job', unit.name]
-                    if target.scope in ('base', 'checkout', source.scope)] == [unit.source]
-        targets, competing = self.lookup(source, 'job', unit.name)
-        return not competing and targets == [unit.source]
+        if source.scope == 'base':
+            targets, competing = self.lookup(source, 'job', unit.name)
+            return not competing and targets == [unit.source]
+        # A checkout definition does not use the jobs in unrelated variant builds.
+        # An unresolved local member can still make the binding ambiguous.
+        identity = 'job', unit.name
+        return (identity not in self.universe.attribution_members
+                and [target for target in self.index[identity]
+                     if target.scope in ('base', 'checkout', source.scope)] == [unit.source])
 
     def job_root_evidence(self, context_sites):
         file_members = [unit for unit in self.units if unit.kind == 'job' and not unit.host]
@@ -5729,22 +5779,19 @@ class Model:
 
         for path, lines in self.lines.items():
             source = self.sources[path]
-            if source.role in ('lead', 'governance', 'data'):
+            if source.role == 'data' or scheduler_document(source):
                 continue  # Documents and records are not scheduler definitions or commands.
             unresolved = self.universe.unresolved_attribution(source)
             _, searchable = search_source(source, lines, context=unresolved)
-            if not scheduler_document(source):
-                typed = scheduler_member(source)
-                statements = scheduler_statement_lines(source, lines) if typed else searchable
-                for name, line, header, _ in scheduler_definitions(statements):
-                    if unit := by_name.get(name):
-                        unit.root_sites.add(line.through(line))
-                        if header:
-                            unit.root_sites.add(header.through(header))
-                        if typed and self.is_confirmed_schedule(source, unit):
-                            unit.roots.add('confirmed-scheduler')
-                        else:
-                            unit.gaps.add(pregap('scheduler-job', source=unit.source, name=unit.name))
+            for name, line, header, _ in scheduler_definitions(self.schedule_records(source).statements):
+                if unit := by_name.get(name):
+                    unit.root_sites.add(line.through(line))
+                    if header:
+                        unit.root_sites.add(header.through(header))
+                    if self.is_confirmed_schedule(source, unit):
+                        unit.roots.add('confirmed-scheduler')
+                    else:
+                        unit.gaps.add(pregap('scheduler-job', source=unit.source, name=unit.name))
             for line in searchable:
                 if name := submit_member(job_command(line)):
                     if unresolved:
@@ -8871,7 +8918,7 @@ def technology_statements(source, lines):
 
 def technology_scope(source):
     if source.side == 'INSIDE':
-        if source.role in LANGUAGES:
+        if source.role in LANGUAGES and not scheduler_document(source):
             return 'source'
         if source.path == 'app/catlg/LISTCAT.txt':
             return 'catalogue'
@@ -8886,9 +8933,14 @@ def technology(model, *, limits_only=False):
         if source.text is None:
             continue
         scope = technology_scope(source)
-        adapter, lines = search_source(source, model.lines[source.path],
-                                       context=model.universe.unresolved_attribution(source))
-        for statement in technology_statements(adapter, lines):
+        if scope == 'outside' and scheduler_document(source):
+            # Member adapters can discard parts of prose, such as COBOL sequence columns.
+            statements = ([Line(source.path, n, text)] for n, text in enumerate(source.lines, 1) if text.strip())
+        else:
+            adapter, lines = search_source(source, model.lines[source.path],
+                                           context=model.universe.unresolved_attribution(source))
+            statements = technology_statements(adapter, lines)
+        for statement in statements:
             if source.role != 'data' and sum(len(line.text) + 1 for line in statement) - 1 > MAX_STATEMENT_CHARS:
                 model.limit_analysis(source, AnalysisLimit('technology-statement', 'normalized technology-query statement length',
                                                           statement[0]))
@@ -8911,10 +8963,7 @@ def scheduler_product_sites(model):
     jobs = {unit.name: unit for unit in model.units if unit.kind == 'job' and not unit.host}
     sites = set()
     for source in model.universe.inside():
-        if not scheduler_member(source):
-            continue
-        definitions = scheduler_definitions(scheduler_statement_lines(source, model.lines.get(source.path, ())))
-        for name, line, _, product_site in definitions:
+        for name, line, _, product_site in scheduler_definitions(model.schedule_records(source).statements):
             if product_site and (unit := jobs.get(name)) and model.is_confirmed_schedule(source, unit):
                 sites.update((line.through(line), product_site.through(product_site)))
     return sites
@@ -9025,7 +9074,8 @@ def contains_dimension(gap, dimension):
 
 
 def representation(model, hits, *, citations=None):
-    inside = {source.path: source for source in model.universe.inside() if source.text is not None}
+    inside = {source.path: source for source in model.universe.inside()
+              if source.text is not None and not scheduler_document(source)}
     declarations, pages, page_sites = {}, defaultdict(set), set()
     programs, layouts, copy_users = set(), set(), defaultdict(set)
     indexed, alternate = defaultdict(set), defaultdict(set)
@@ -9142,7 +9192,7 @@ def representation(model, hits, *, citations=None):
             programs.add(path)
             byte_offsets |= bool(REFMOD.search(clean))
             program = Unit(source, source.name, 'program', 1, len(source.lines), lines)
-            model.copies(program, scoped=True)
+            model.copies(program, scoped=True, exclude_documents=True)
             for book in program.support:
                 copy_users[book].add(path)
             expanded = program.expanded
@@ -9228,39 +9278,149 @@ def workflow_address(row):
     return f'{row["wf_id"]}/{row["step_order"]}'
 
 
-SCHEDULE_SUCCESSOR = re.compile(
-    rf'^(?:{SCHEDULER_ROOT_PREFIX})?(?:SCHEDULE\s+)?(?:SUCCESSOR|DEPENDENCY)\s+(?:JOB\s+)?'
-    rf'(?P<origin>{NAME})(?:\s*->\s*|\s+(?:TO\s+)?)(?:JOB\s+)?(?P<target>{NAME})$')
-SCHEDULE_ORDER = re.compile(rf'\s+(?P<order>AFTER|BEFORE)\s+(?:JOB\s+)?(?P<peer>{NAME})$')
+DOCUMENT_SUFFIXES = frozenset(('.md', '.markdown', '.rst', '.adoc', '.asciidoc', '.htm', '.html', '.xhtml', '.rtf'))
+DOCUMENT_NAMES = frozenset(('readme', 'changelog', 'contributing', 'license', 'notice'))
+PLAIN_TEXT_SUFFIXES = frozenset(('', '.txt', '.text'))
+DOCUMENT_MARKUP = re.compile(r'<(?:!doctype\s+html\b|!--|/?[a-z][\w:-]*(?=[ \t\r\n/>]))', re.I)
+DOCUMENT_SENTENCE = re.compile(r"(?:[A-Za-z][\w'-]*[,;]?[ \t]+)+[\w'-]+[.!?]")
+DOCUMENT_LABEL = re.compile(r"[A-Za-z][A-Za-z0-9'-]*(?:[ \t]+[A-Za-z][A-Za-z0-9'-]*)*")
+DOCUMENT_BULLET = re.compile(r'(?:[-+•]|[0-9]+[.)])[ \t]+[A-Za-z]')
+# Columns 1-6 of a COBOL record hold at most a sequence number or a change tag. Prose at the margin does not fit.
+COBOL_SEQUENCE = re.compile(r'\s*[^a-z:\s]*\s*')
+COBOL_ENTRY = re.compile(rf'\s*(?:\d{{1,2}}\s+[^\s.]|{NAME}\s+DIVISION\b)')
+COBOL_OPENING = CONTROL | SCOPE_END | {'COPY', 'FD', 'REPLACE', 'SD', 'SELECT'}
 
 
-def scheduler_document(source):
-    member = PurePosixPath(source.private_member)
-    return member.stem.casefold() == 'readme' or member.suffix.lower() in ('.md', '.rst', '.adoc')
+def document_path(member):
+    member = PurePosixPath(member)
+    suffix = member.suffix.lower()
+    return suffix in DOCUMENT_SUFFIXES or suffix in PLAIN_TEXT_SUFFIXES and member.stem.casefold() in DOCUMENT_NAMES
 
 
-def scheduler_member(source):
-    return not scheduler_document(source) and (
-        source.role in ('control member', 'job', 'proc')
-        or source.role == 'unattributed' and PurePosixPath(source.private_member).suffix.lower() == '.sch')
+def cobol_member(source):
+    """Recognize fixed-format COBOL by the statement that opens the member."""
+    if declared_program_id(cobol_lines(source)):
+        return True
+    first = next(cobol_lines(source), None) if source.role == 'copybook' else None
+    if first is None:
+        return False
+    text = first.text.upper()
+    return bool(COBOL_ENTRY.match(text) or PARAGRAPH.match(text) or text.split()[0].rstrip('.') in COBOL_OPENING)
 
 
-def scheduler_statement_lines(source, lines):
-    if source.role in ('job', 'proc'):
-        for card in jcl_cards(lines):
-            if card.op == 'COMMAND' and not card.limited:
-                yield replace(card.site, text=card.args.strip(" '\""), end_number=(card.last or card.site).number)
-        return
-    records = (replace(line, text=line.text.lstrip()) for line in lines)
-    for parts in control_search_statements(records, remove_comments=True, complete_only=True):
-        if sum(len(line.text) + 1 for line in parts) - 1 <= MAX_STATEMENT_CHARS:
-            yield replace(parts[0], text=' '.join(line.text.strip() for line in parts),
-                          end_number=parts[-1].end_number or parts[-1].number)
+def scheduler_document(source: Source) -> bool:
+    """Recognize documentary formats and plain-text prose without changing attribution."""
+    if source.role in ('lead', 'governance') or document_path(source.private_member):
+        return True
+    if source.role == 'catalogue' or not source.text:
+        return False
+    first = source.text.lstrip()
+    if DOCUMENT_MARKUP.match(first):
+        return True
+    if PurePosixPath(source.private_member).suffix.lower() not in PLAIN_TEXT_SUFFIXES:
+        return False
+
+    records = (Line(source.path, n, text) for n, text in enumerate(source.lines, 1))
+    if source.role in ('job', 'proc') and first.startswith('//'):
+        # Instream data is not prose outside a JCL deck.
+        records = (line for kind, line, _ in jcl_records(records) if kind == 'other')
+    block = False
+    cobol = typed = None
+    for record in records:
+        # Match at the start of the uncommented record, not at each indentation offset.
+        text, block = control_text(record.text.lstrip(), block)
+        text = text.strip()
+        if not text:
+            continue
+        label, colon, rest = text.partition(':')
+        labelled = colon and not rest[:1].strip() and DOCUMENT_LABEL.fullmatch(label.rstrip())
+        if not (DOCUMENT_BULLET.match(text) or labelled
+                or text.endswith(('.', '!', '?')) and DOCUMENT_SENTENCE.fullmatch(text)
+                and any('a' <= char <= 'z' for char in text)):
+            continue
+        # Lower-case COBOL statements and lines that start with an operator can read like notes.
+        if cobol is None:
+            cobol = cobol_member(source)
+        if cobol and COBOL_SEQUENCE.fullmatch(record.text[:6]):
+            continue
+        # A scheduler option or continuation can read like a prose label. Use the
+        # same typed spans as admission, including the physical lines they cover.
+        if typed is None:
+            typed = iter(control_scheduler_records(source).statements)
+            statement = next(typed, None)
+        while statement is not None and (statement.end_number or statement.number) < record.number:
+            statement = next(typed, None)
+        if statement is None or record.number < statement.number:
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class SchedulerRecords:
+    statements: tuple[Line, ...] = ()
+    complete: bool = False
+
+
+def scheduler_statement_lines(source, lines=()):
+    """Keep typed declarations as candidates when the rest of the deck cannot be verified."""
+    if source.text is None or source.role in ('catalogue', 'data') or scheduler_document(source):
+        return SchedulerRecords()
+    if source.role in ('job', 'proc') and unit_member_format(source):
+        commands = tuple(replace(card.site, text=card.args.strip(" '\""), end_number=(card.last or card.site).number)
+                         for card in jcl_cards(lines) if card.op == 'COMMAND' and not card.limited)
+        complete = bool(commands) and not any(kind == 'other' and not line.text.lstrip().startswith(('//', '/*'))
+                                             for kind, line, _ in jcl_records(lines))
+        return SchedulerRecords(commands, complete)
+    return control_scheduler_records(source)
+
+
+def control_scheduler_records(source):
+    # Inspect physical records so adapters cannot hide untyped text or an incomplete continuation.
+    statements, parts = [], []
+    header = autosys = block = False
+    complete = True
+    size = 0
+    for number, record in enumerate(source.lines, 1):
+        text, block = control_text(record.lstrip(), block)
+        text = text.rstrip()
+        if not text:
+            continue
+        continued = text.endswith('-')
+        if not size:
+            start = number
+        part = text[:-1].rstrip() if continued else text
+        size += len(part) + 1
+        if size - 1 <= MAX_STATEMENT_CHARS:
+            parts.append(part)
+        if continued:
+            continue
+        if size - 1 > MAX_STATEMENT_CHARS:
+            complete = False
+        else:
+            statement = Line(source.path, start, ' '.join(parts), end_number=number)
+            code = job_command(statement)
+            if SCHEDULER_HEADER.fullmatch(code):
+                header, autosys = True, False
+                statements.append(statement)
+            elif code in SCHEDULE_END and statements:
+                header = autosys = False
+                statements.append(statement)
+            elif match := scheduler_job(code, header):
+                autosys = match.re is AUTOSYS_JOB
+                statements.append(statement)
+            elif (SCHEDULE_SUCCESSOR.fullmatch(code) or autosys and AUTOSYS_ATTRIBUTE.fullmatch(code)
+                  or header and SCHEDULE_CLAUSE.fullmatch(code)):
+                statements.append(statement)
+            else:
+                complete = False
+        parts.clear()
+        size = 0
+    return SchedulerRecords(tuple(statements), bool(statements) and complete and not size and not block)
 
 
 def schedule_statements(model, source):
     """Index typed definitions and directed dependencies by job name and source span."""
-    statements = tuple(scheduler_statement_lines(source, model.lines.get(source.path, ())))
+    statements = model.schedule_records(source).statements
     indexed = defaultdict(list)
     for name, line, _, _ in scheduler_definitions(statements):
         indexed[(name,)].append(line)
@@ -10122,7 +10282,7 @@ def rate(model, registers, *, coverage='standalone'):
     vendor_name = re.compile(r'CEE[A-Z0-9]+')
     program_declaration = re.compile(rf'PROGRAM-ID\s*\.\s*({LITERAL}|{NAME})(?=\s|\.|$)')
     for source in model.universe.sources:
-        if source.text is None:
+        if source.text is None or scheduler_document(source):
             continue
         adapter, lines = search_source(source, model.lines[source.path])
         if adapter.role not in ('program', 'copybook'):
