@@ -84,7 +84,7 @@ VIEW_COLUMNS = {
     3: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'active_lines', 'fan_in', 'evg', 'tier') + COMMON_COLUMNS},
     4: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('vg', 'evg', 'cognitive', 'max_nesting',
         'friction_sum', 'fan_in', 'fan_out', 'active_lines') + COMMON_COLUMNS},
-    5: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'tier', 'max_nesting') + COMMON_COLUMNS},
+    5: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'max_nesting') + COMMON_COLUMNS},
     6: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('tier',) + COMMON_COLUMNS},
     7: {'workflows.csv': tuple(field for field in REGISTERS['workflows.csv'] if field not in {
         'screen', 'tran_current', 'tran_next', 'state_passed', 'depth'})},
@@ -92,6 +92,7 @@ VIEW_COLUMNS = {
     9: {'integrations.csv': tuple(field for field in REGISTERS['integrations.csv'] if field not in {
         'object_kind', 'other_side_missing', 'fragile_handoff', 'owner'})},
 }
+VIEW_OPTIONAL_COLUMNS = {5: {'units.csv': ('tier',)}}
 
 GAP_ID = re.compile(r'GAP-[0-9]{4,}')
 UNIT_ID = re.compile(r'UNIT-[0-9]{4,}')
@@ -945,6 +946,9 @@ def report_target(directory):
             return
         if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
             raise ValueError('not a regular, singly linked target')
+        # A privileged open can succeed even if all write bits are clear.
+        if not entry.st_mode & 0o222:
+            raise ValueError('target has no write permission bits')
         # Require actual write access without changing the existing file.
         fd = open_report_file(directory, 'report.html', os.O_WRONLY)
         try:
@@ -1094,6 +1098,8 @@ def write_report(directory, page, original, target):
             if original is None:
                 link_report(directory, stage, fd, staged)
             else:
+                if not staged.st_mode & 0o222:
+                    raise ValueError('staged report has no write permission bits')
                 # The replacement must be writable even if it did not inherit an ACL.
                 writable = open_report_file(stage, 'next', os.O_WRONLY)
                 try:
@@ -1557,40 +1563,42 @@ def mark_unit(row):
 
 
 def unused_header_notice(data, unavailable):
-    required = defaultdict(set)
+    used = defaultdict(set)
     for index, (_, inputs, _) in enumerate(VIEWS, 1):
         for name in inputs:
-            required[name].update(VIEW_COLUMNS.get(index, {}).get(name, REGISTERS[name]))
+            used[name].update(VIEW_COLUMNS.get(index, {}).get(name, REGISTERS[name]))
+            used[name].update(VIEW_OPTIONAL_COLUMNS.get(index, {}).get(name, ()))
     notes = []
     for name, rows in data.items():
         missing_columns = tuple(column for column in getattr(rows, 'missing_columns', ())
-                                if column not in required[name])
+                                if column not in used[name])
         if missing_columns:
             notes.append(f'{name}: {missing_header(missing_columns)}')
     for name, reason in unavailable.items():
-        if not required[name] and 'missing header(s):' in reason:
+        if not used[name] and 'missing header(s):' in reason:
             notes.append(f'{name}: {reason}')
     return f'<p class="notice">Unavailable input: {text("; ".join(notes))}.</p>\n' if notes else ''
 
 
 def render_section(index, title, inputs, data, unavailable, builder):
-    absent, diagnostics, admission_omissions = {}, [], []
+    absent, notices, diagnostics, admission_omissions = set(), [], [], []
     for name in inputs:
         if name not in data:
-            absent[name] = unavailable.get(name, 'not requested')
+            absent.add(name)
+            notices.append(f'{name}: {unavailable.get(name, "not requested")}')
             continue
         required = VIEW_COLUMNS.get(index, {}).get(name, REGISTERS[name])
+        used = required + VIEW_OPTIONAL_COLUMNS.get(index, {}).get(name, ())
         rows = data[name]
-        missing_columns = tuple(col for col in getattr(rows, 'missing_columns', ()) if col in required)
+        missing_columns = tuple(col for col in getattr(rows, 'missing_columns', ()) if col in used)
         if missing_columns:
-            absent[name] = missing_header(missing_columns)
+            notices.append(f'{name}: {missing_header(missing_columns)}')
+        if any(col in required for col in missing_columns):
+            absent.add(name)
         else:
-            diagnostics.extend(issue for issue in getattr(rows, 'diagnostics', ()) if issue[1] in required)
+            diagnostics.extend(issue for issue in getattr(rows, 'diagnostics', ()) if issue[1] in used)
             admission_omissions.extend(getattr(rows, 'omissions', ()))
-    notice = ''
-    if absent:
-        note = '; '.join(f'{name}: {reason}' for name, reason in absent.items())
-        notice = f'<p class="notice">Unavailable input: {text(note)}.</p>'
+    notice = f'<p class="notice">Unavailable input: {text("; ".join(notices))}.</p>' if notices else ''
     if absent and (index != 1 or len(absent) == len(inputs)):
         chart, plotted, omitted, details = notice, 0, [], notice
     else:
@@ -2398,10 +2406,17 @@ def histogram(title, category, bins, prefix=None):
                           defs=pattern_defs(prefix) if prefix else '', scroll=False))
 
 
-def histogram_key(vg_count, nesting_count, *, unknown):
+VG_HISTOGRAM_BANDS = {'L': (10, '1–10'), 'M': (20, '11–20'), 'H': (50, '21–50'), 'V': (None, '>50')}
+
+
+def histogram_key(vg_count, nesting_count):
     if not (vg_count or nesting_count):
         return ''
-    items = tier_swatches('hist-tier', unknown=unknown) if vg_count else ''
+    items = ''.join(
+        '<li><svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true">'
+        f'<rect x="1" y="1" width="24" height="14" fill="url(#hist-tier-{code})" stroke="#234d65"/></svg>'
+        f'<span>{code} · {name} (V(G) {text(VG_HISTOGRAM_BANDS[code][1])}; {pattern})</span></li>'
+        for code, name, pattern in TIER_PATTERNS if vg_count and code in VG_HISTOGRAM_BANDS)
     if nesting_count:
         items += ('<li><svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true">'
                   '<rect class="bar" x="1" y="1" width="24" height="14"/></svg>'
@@ -2412,14 +2427,12 @@ def histogram_key(vg_count, nesting_count, *, unknown):
 
 
 def distributions(units):
-    # These range labels are reference marks, not a rule for assigning a unit's tier.
-    tier_labels = {'L': 'L · 1–10', 'M': 'M · 11–20', 'H': 'H · 21–50', 'V': 'V · >50',
-                   'U': '? · unknown/invalid'}
-    tier_bins, nesting_bins = defaultdict(int), defaultdict(int)
+    vg_bins, nesting_bins = defaultdict(int), defaultdict(int)
     details, omitted = [], []
+    missing_tier_header = 'tier' in getattr(units, 'missing_columns', ())
 
     def invalid(row, field):
-        return unavailable_value(row, field) == 'Invalid' or bool(row.get(field, '').strip())
+        return field in getattr(row, 'issues', ()) or bool(row.get(field, '').strip())
 
     def omission(row, field, label):
         reason = 'invalid' if invalid(row, field) else 'blank'
@@ -2431,39 +2444,46 @@ def distributions(units):
         vg, nesting = integer(row, 'vg', 1), integer(row, 'max_nesting')
         vg_reason = omission(row, 'vg', 'V(G)') if vg is None else ''
         nesting_reason = omission(row, 'max_nesting', 'Maximum nesting') if nesting is None else ''
+        tier = tier_code(row)
+        if missing_tier_header:
+            recorded_tier = 'Tier unavailable (missing header)'
+        elif tier == 'U':
+            recorded_tier = 'Tier unrecognized' if invalid(row, 'tier') else 'Tier not recorded'
+        else:
+            recorded_tier = f'{row["tier"]} · {tier}'
         if vg is None and nesting is None:
-            omitted.append((key, f'{vg_reason}; {nesting_reason}\n{provenance(row)}\n{evidence(row)}'.rstrip()))
+            reason = f'{vg_reason}; {nesting_reason}\nRecorded tier: {recorded_tier}'
+            omitted.append((key, f'{reason}\n{provenance(row)}\n{evidence(row)}'.rstrip()))
             continue
 
-        tier = tier_code(row)
+        band_label = 'Not plotted'
         if vg is not None:
-            tier_bins[tier] += 1
+            band = next(code for code, (upper, _) in VG_HISTOGRAM_BANDS.items() if upper is None or vg <= upper)
+            vg_bins[band] += 1
+            band_label = f'{band} · {VG_HISTOGRAM_BANDS[band][1]}'
+            if tier != 'U' and tier != band:
+                recorded_tier += ' — disagrees with V(G) band'
         if nesting is not None:
             nesting_bins[nesting] += 1
-        if tier == 'U':
-            tier_detail = 'Tier unrecognized' if invalid(row, 'tier') else 'Tier not recorded'
-            if vg is not None:
-                tier_detail += ' · ? bin'
-        else:
-            tier_detail = f'{row["tier"]} · {tier}'
-        details.append((key, vg if vg is not None else f'Not plotted: {vg_reason}', tier_detail,
+        details.append((key, vg if vg is not None else f'Not plotted: {vg_reason}', band_label, recorded_tier,
                         nesting if nesting is not None else f'Not plotted: {nesting_reason}',
                         provenance(row), evidence(row)))
 
-    vg_count, nesting_count = sum(tier_bins.values()), sum(nesting_bins.values())
+    vg_count, nesting_count = sum(vg_bins.values()), sum(nesting_bins.values())
     chart = ('<p class="explanation">Bars show unit counts on a separate scale for each histogram. '
-             'V(G) bars count rows with known V(G) by their recorded tier. '
-             'The fixed tier ranges are shown for reference; ? counts known V(G) values without a recognized tier.</p>'
-             + histogram_key(vg_count, nesting_count, unknown=bool(tier_bins['U']))
-             + '<div class="pair"><div>' + histogram('V(G) by recorded tier', 'V(G) tier', [
-                 (label, tier_bins[code], code) for code, label in tier_labels.items()
-                 if code != 'U' or tier_bins[code]], 'hist-tier')
+             'Each known V(G) falls into a fixed numeric tier band, regardless of recorded tier. '
+             'Maximum nesting is counted independently. Missing or invalid values are omitted from their histogram.</p>'
+             + histogram_key(vg_count, nesting_count)
+             + '<div class="pair"><div>' + histogram('V(G) by numeric band', 'V(G) band', [
+                 (f'{code} · {label}', vg_bins[code], code)
+                 for code, (_, label) in VG_HISTOGRAM_BANDS.items()], 'hist-tier')
              + '</div><div>' + histogram('Maximum nesting by level', 'Maximum nesting level', [
                  (level, count, None) for level, count in sorted(nesting_bins.items())]) + '</div></div>')
     detail = (f'<p class="explanation">V(G): {vg_count:,} plotted, {len(units) - vg_count:,} omitted. '
               f'Maximum nesting: {nesting_count:,} plotted, {len(units) - nesting_count:,} omitted.</p>'
               + table('Histogram bin membership from units.csv',
-                      ('CSV record / unit', 'V(G)', 'Recorded tier', 'Nesting level/bin', 'Method', 'Evidence'), details))
+                      ('CSV record / unit', 'V(G)', 'V(G) band', 'Recorded tier', 'Nesting level/bin', 'Method',
+                       'Evidence'), details))
     return chart, len(details), omitted, detail
 
 
