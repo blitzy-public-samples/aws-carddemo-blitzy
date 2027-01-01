@@ -7,7 +7,7 @@ for an intentionally empty list; omitting ``--read`` is invalid. Only named
 registers are opened; unavailable inputs leave their views visibly incomplete.
 
 For a guarded build, run ``build`` directly as defined in part 12 of
-``assessment.md``. The helper locks ``$OUT/tools`` itself across the ownership
+``assessment.md``. The helper locks ``docs`` across the ownership
 check, build and recording; do not acquire that lock around the helper, which
 would then wait forever. To do more under the same lock, pass
 ``with_output_lock`` one function that calls ``build_locked``. Do not lock

@@ -10533,7 +10533,7 @@ def load_score_inputs(requested, model=None, *, universe=None):
 
 
 def run(args):
-    """Publish authorized registers; callers serialize ownership and receipts on OUT/tools."""
+    """Publish authorized registers; callers serialize ownership and receipts on docs."""
     require_safe_filesystem()
     require_safe_publication()
     selected = args.write

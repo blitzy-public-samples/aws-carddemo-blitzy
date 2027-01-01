@@ -45,7 +45,7 @@ No owner-fixed facts were supplied.
 
 Five facts explain the score and its width:
 
-1. **Branching already sets a high floor (D2, [GAP-0162](gaps.csv)).** Source establishes enough decisions in confirmed-root programs to put the control-flow floor in band 3; the script does not prove compiler-level control flow [app/cbl/COACTUPC.cbl:862-864], [app/cbl/COACTUPC.cbl:979-981].
+1. **Branching already sets a high floor (D2, [GAP-0162](gaps.csv)).** The [confirmed-root roll-up](#3-control-flow), based on provable branch decisions (`vg_floor`), puts the control-flow floor in band 3. The script cannot verify all control paths, so the upper rating remains 4.
 2. **Record representation reaches the top band (D3).** Virtual Storage Access Method (VSAM) indexed files and five representation flags are visible (`script` / **INFERRED**), including layouts that share the same storage (`REDEFINES`) and offsets into records [app/jcl/ACCTFILE.jcl:36-49], [app/jcl/TRANREPT.jcl:41-42].
 3. **Online work carries state across screens (D4).** Customer Information Control System (CICS) programs return to a transaction with a communication area (`COMMAREA`, a block of data passed to the next interaction) and can take different paths from a menu [app/cbl/COMEN01C.cbl:107-110], [app/cbl/COMEN01C.cbl:153].
 4. **Manual ordering is visible, scheduled workload is not (D6).** The run lists and queue write do not establish a scheduler or processing calendar (GAP-0160, GAP-0161) [README.md:86-98], [README.md:167-183], [app/cbl/CORPT00C.cbl:515-535].
@@ -106,7 +106,9 @@ The following estimates use each scenario's active lines as denominator ([D2](di
 | Documented | 57.7% | 93.5% |
 | Every runnable job | 54.6% | 92.1% |
 
-The D2 rating floor uses **separate** inputs: A is 0 as a mathematical floor (not measured absence), and B is at least 69.6% from 11109 confirmed-root lines in units with `vg_floor > 10` over all 15953 unit lines. Their mean is at least 34.8%, band 3. `vg_floor` omits unreachable paragraphs and unproved decisions. No adequate compiler graph closes the high (GAP-0162).
+The D2 rating floor uses **separate** inputs. A has a mathematical floor of 0 because the ev(G) approximation proves no unit irreducible, not because unstructured flow is absent. For B, start with confirmed roots (`root_evidence` in [units.csv](units.csv)) and add units reached through literal `CALL`, `EXEC PGM=` and `EXEC PROC=` links in [call-edges.csv](call-edges.csv). Sum `active_lines` for units in that set with `vg_floor > 10`, then divide by the lines of all INSIDE units: 11,109/15,953, or 69.6%. The mean of the two bounds is 34.8%, band 3. An unreadable INSIDE unit would leave the denominator unbounded and the lower rating at 0.
+
+For COBOL, `vg_floor` starts at 1 and adds one for each reachable `IF`, looping `PERFORM` or non-default `EVALUATE` branch body with a variable-dependent test. Adjacent `WHEN` clauses that share a body count as one decision [app/cbl/COACTUPC.cbl:979-981]. The floor excludes unreachable code, constant-only conditions, separate increments for `AND` and `OR`, and handler phrases and registrations. The CICS `HANDLE ABEND` label registration [app/cbl/COACTUPC.cbl:862-864] adds one to estimated V(G) only. No parser covers the COBOL units, so the upper rating stays at 4 ([GAP-0162](gaps.csv)).
 
 ## 4. Dimension ratings
 
@@ -119,7 +121,7 @@ In D3, `redefines` counts layouts that share storage and `occurs` counts repeate
 | D | Dimension | Weight | Rating | Raw metrics | Method / label | Evidence | Why open |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Active non-blank, non-comment lines in ACTIVE units, all languages | 5 | [1,1] | inside_files=148; outside_files=19; unattributed_files=0; unreadable_inside=0; all_unit_lines=15953; documented_with_support_lines=26838; documented_unit_band=1; documented_with_support_band=2; confirmed_units=18; confirmed_lines=11223; documented_units=45; documented_lines=14727; every_job_units=59; every_job_lines=15538; variant_added_member_1=samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG1.JCL | script / INFERRED | Sum of `active_lines` in [units.csv](units.csv) by activation closure; distinct supporting members counted once by fixed-format readers. Roots: enabled CSD mappings [app/csd/CARDDEMO.CSD:306-488], manual run lists [README.md:86-98], [README.md:167-183] and generated job text [app/cbl/CORPT00C.cbl:83-125]. Replay `metrics 2` and `score` with the evidence inventory and completed registers in [part 12](#12-size-basis). | Exact band |
-| 2 | Control flow | 10 | [3,4] | a_floor=0.0; b_floor=69.6; b_floor_numerator=11109; b_floor_denominator=15953; confirmed_a=62.4; confirmed_b=99.0; documented_a=57.7; documented_b=93.5; every_job_a=54.6; every_job_b=92.1 | script / INFERRED | `vg`, `vg_floor`, `evg` and `active_lines` in [units.csv](units.csv); confirmed roots with all INSIDE unit lines as upper denominator. Count handler and branch decisions, for example [app/cbl/COACTUPC.cbl:862-864], [app/cbl/COACTUPC.cbl:964-981], using the rules in [part 3](#3-control-flow) and the `metrics 2` and `score` replay in [part 12](#12-size-basis). | No adequate compiler control-flow graph; essential complexity is an estimate; GAP-0162 |
+| 2 | Control flow | 10 | [3,4] | a_floor=0.0; b_floor=69.6; b_floor_numerator=11109; b_floor_denominator=15953; confirmed_a=62.4; confirmed_b=99.0; documented_a=57.7; documented_b=93.5; every_job_a=54.6; every_job_b=92.1 | script / INFERRED | In [units.csv](units.csv), floor B uses `active_lines` of units active from confirmed roots with `vg_floor > 10`, over all INSIDE unit lines. The scenario estimates use `evg`, `vg` and each scenario's `active_lines`. [Part 3](#3-control-flow) separates eligible floor decisions from estimate-only handler registrations; replay `metrics 2` and `score` in [part 12](#12-size-basis). | No parser covers the COBOL units, so the upper rating stays at 4; essential complexity is an estimate; GAP-0162 |
 | 3 | Data | 10 | [4,4] | stores_1=vsam; store_count=1; flags_1=packed_binary; flags_2=redefines; flags_3=undefined_or_mixed_code_page; flags_4=unkeyed_tables; flags_5=byte_offsets; flag_count=5; tables=0; packed_fields=545; redefines=554; occurs=29; unkeyed_tables=29; filler_fields=1605; fields=7331; filler_share=21.9; indexed_keys_1=FD-ACCT-ID; indexed_keys_2=FD-CARD-NUM; indexed_keys_3=FD-CUST-ID; indexed_keys_4=FD-DISCGRP-KEY; indexed_keys_5=FD-TRAN-CAT-KEY; indexed_keys_6=FD-TRAN-TYPE; indexed_keys_7=FD-TRANS-ID; indexed_keys_8=FD-TRNXS-ID; indexed_keys_9=FD-XREF-ACCT-ID; indexed_keys_10=FD-XREF-CARD-NUM; alternate_indexes=3 | script / INFERRED | INSIDE fixed-format declarations, EBCDIC paths and SORT operands;  regexes DEFINE\s+CLUSTER\|ORGANIZATION\s+IS\s+INDEXED / EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b | Exact band |
 | 4 | Execution model | 5 | [4,4] | online_units=18; batch_units=27; online_lines=11223; batch_lines=3504; online_unit_share=40.0; online_line_share=76.2; batch_unit_share=60.0; batch_line_share=23.8; stateful=yes; multi_path=yes; confirmed_online_handlers≥17 | script / INFERRED | Enabled base transaction entries [app/csd/CARDDEMO.CSD:306-488]; `RETURN` with `TRANSID` and `COMMAREA` [app/cbl/COMEN01C.cbl:107-110]; menu dispatch and alternative `XCTL` paths [app/cbl/COMEN01C.cbl:149-178], [app/cbl/COSGN00C.cbl:230-239]; daily job roots [README.md:167-183]. Unit and line shares use documented-active [units.csv](units.csv) rows. | Exact band; open items do not change it; GAP-0115, GAP-0151–GAP-0159, GAP-0416–GAP-0423 |
 | 5 | Proprietary and platform layers beyond the base language | 10 | [2,3] | CICS commands, BMS maps; vendor layer uncertain. All scoped query counts and expressions are in part 2. | script / INFERRED | Actual scoped queries and hits in part 2 | Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage; GAP-0163 |
@@ -371,15 +373,15 @@ quadrantChart
 | COUSR00C | 0.15766 | 0.16163 |
 | COTRN00C | 0.15707 | 0.16012 |
 
-**Within each component** ([units.csv](units.csv)): use documented-active rows (`active=yes`) with nonblank script measurements in `vg`. Divide the sum for the two highest-V(G) units by the component's total measured active V(G). If only two units are measured, use the largest alone because the pair would always account for 100%. Break ties by own lines descending, then UNIT ID ascending. With fewer than two measured active units, the comparison is N/A.
+**Within each component** ([units.csv](units.csv)): include every unit with a nonblank `vg`, whether documented-active or not. Divide the sum for the two highest-V(G) units by the component's total measured V(G). If only two units are measured, use the highest-V(G) unit alone because the pair would always account for 100%. Break ties by own lines (`active_lines`) descending, then UNIT ID ascending. With fewer than two measured units, the comparison is N/A.
 
-The even-split share is the number of leading units divided by the number of measured active units. Label the profile **Concentrated** if the leading share exceeds the even-split share by at least 10 percentage points, using unrounded shares; otherwise it is **Balanced** by this measure, not necessarily equal across units. This cutoff describes distribution and does not affect the rating.
+The even-split share is the number of leading units divided by the number of measured units. Label the profile **Concentrated** if the leading share exceeds the even-split share by at least 10 percentage points, using unrounded shares; otherwise it is **Balanced** by this measure, not necessarily equal across units. This comparison is unscored and does not show whether any unit runs.
 
-| Component | Active measured units | Leading units by V(G) | Leading share of V(G) | Even-split share | Distribution |
+| Component | Measured units | Leading units by V(G) | Leading share of V(G) | Even-split share | Distribution |
 | --- | --- | --- | --- | --- | --- |
 | BATCH-DAILY | 20 | CBTRN02C (UNIT-0009), CBACT04C (UNIT-0004) | 106/188 (56.4%) | 2/20 (10.0%) | Concentrated |
 | BATCH-SETUP | 3 | TRANFILE (UNIT-0054), DEFGDGB (UNIT-0039) | 2/3 (66.7%) | 2/3 (66.7%) | Balanced |
-| BATCH-UNLISTED | 0 | N/A | N/A | N/A | N/A — no documented-active units |
+| BATCH-UNLISTED | 15 | CBTRN01C (UNIT-0008), CBACT01C (UNIT-0001) | 52/104 (50.0%) | 2/15 (13.3%) | Concentrated |
 | ONLINE-ACCOUNT | 2 | COACTUPC (UNIT-0011) | 662/741 (89.3%) | 1/2 (50.0%) | Concentrated |
 | ONLINE-CARD | 3 | COCRDUPC (UNIT-0017), COCRDLIC (UNIT-0015) | 371/463 (80.1%) | 2/3 (66.7%) | Concentrated |
 | ONLINE-NAV | 3 | COMEN01C (UNIT-0018), COADM01C (UNIT-0013) | 54/67 (80.6%) | 2/3 (66.7%) | Concentrated |
@@ -586,7 +588,7 @@ flowchart LR
 
 The files expose job order, step guards and screen transitions, but not the calendar, cross-day dependencies or external waits of a deployed schedule.
 
-The two documented chains are manual sequences ([README.md:167-183], [README.md:86-98]); the submitted chain has a source-defined queue write, not verified JES execution ([GAP-0168](gaps.csv)). The isolated chains have no documented predecessor or successor. None of these establishes a confirmed scheduled chain ([D6](dimensions.csv); GAP-0160, GAP-0161). A procedure (`PROC`) is reusable JCL; each step below is a program execution after expanding procedures and applying data definition (`DD`) overrides. **INSIDE units** counts the distinct jobs, procedures and programs run, including a program that another one calls by a literal name. Known chain length counts job runs, including both `TRANBKP` occurrences, not distinct names. The procedure step locators, invoked units, input/output bindings and any successors are in [workflows.csv](workflows.csv). The batch totals here, including gate counts and diagram step counts, are `manual` / **INFERRED** for all three batch kinds. Unknown cross-day order and waits are not measured zeros.
+The two documented chains are manual sequences ([README.md:167-183], [README.md:86-98]); the submitted chain has a source-defined queue write, not verified JES execution ([GAP-0168](gaps.csv)). The isolated chains have no documented predecessor or successor. None of these establishes a confirmed scheduled chain ([D6](dimensions.csv); GAP-0160, GAP-0161). A procedure (`PROC`) is reusable JCL; each step below is a program execution after expanding procedures and applying data definition (`DD`) overrides. **INSIDE units** uses `manual` + `script`: start with the INSIDE job, procedure and program IDs recorded in [workflows.csv](workflows.csv) (`entry`, `unit`, `invokes` and `proc_path`). Follow literal `call` edges between INSIDE units in [call-edges.csv](call-edges.csv) until no new units are found, and count each unit once. Known chain length counts job runs, including both `TRANBKP` occurrences, not distinct names. The workflow register also gives procedure step locators, input/output bindings and any successors. Step counts (including diagram step counts), gate counts and other totals drawn only from workflow rows are `manual` for all three batch kinds. All these totals are **INFERRED** from static evidence, not observed runs. Unknown cross-day order and waits are not measured zeros.
 
 | WF | Basis | First job | Job order (repeats retained) | INSIDE units | Expanded steps | Known gates | Conditional steps | Known chain jobs | Restart sites found | Cross-day order | External waits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1247,63 +1249,134 @@ The assessed source is a clean standalone snapshot, and the recorded size totals
 
 [Workflows](workflows.csv): 122 expanded batch step rows across manual, submitted and isolated chains (`manual` / **INFERRED**); repeats count, online rows do not. [Dimensions](dimensions.csv) D3/D9 report no relational tables or IMS segments evidenced in base (`script` / **REQUIRES-SME** across the two rows), not a closed D9 band. D10 identifies 215 base dataset names (`script` / **INFERRED**): 73 from unit references and 142 additional definition/catalogue names. JCL and catalogue discrepancies and exceptional DD names are logged in [gaps.csv](gaps.csv). D6's actual scheduled step count is unknown.
 
-**Denominator commands.** To replay the measurements, run from the repository root with the assessed source and set `TMPDIR` to a writable scratch directory outside the checkout. Take the inventory before creating outputs. The replay uses the original source snapshot and score date, not the current documentation commit or clock. Symbolic links are listed but not followed; hash failures are logged for gap registration, not counted as zero.
+**Denominator commands.** Run from the repository root and set `TMPDIR` to writable scratch outside the checkout. A new run records the current `HEAD` and UTC date. Set `REPLAY_HISTORICAL=1` before running the block only to reuse the historical hash and date above. Replay stops before creating outputs unless the committed evidence is unchanged and the complete working inventory matches it, with no local Git status entries outside the output tree. Use `status.before` for tracked, untracked and ignored changes and `evidence.diff` for paths, hashes and link targets that differ from `HEAD`, even when Git status is clean. List local differences in this part of the new assessment; register missing paths and read failures from `unreadable.txt` as gaps. Links are not followed, and failed hashes are not counted as zero.
+
+At close, compare `inventory` and `state` with `outside.before` and `status.before`, and verify the hashes in `protected.sha256` if present. An incomplete baseline blocks its check even if the available entries agree. Record failures and blockers in Part 15, or in the closing message if Part 15 cannot be written.
 
 ```bash
 export PYTHONDONTWRITEBYTECODE=1
 ROOT="$(pwd -P)"; OUT=docs/complexity
 WORK="$(mktemp -d)" || exit 1
-SNAP=93ebec71ff7b59a68cedd7c501afe496a8eaa68d; RUN_DATE=2026-12-31
-: > "$WORK/blocked.txt"; : > "$WORK/made.txt"; : > "$WORK/protected.sha256"
+SNAP="$(git rev-parse --verify HEAD)" && RUN_DATE="$(date -u +%F)" || exit 1
+EVIDENCE_SCOPE=(. ':(top,exclude)docs/complexity')
+: > "$WORK/blocked.txt" && : > "$WORK/made.txt" && : > "$WORK/protected.sha256" || exit 1
 
-inventory() {
-  find . -path ./.git -prune -o -path "./$OUT" -prune -o -type l -printf 'link  %p -> %l\n' | sort
-  find . -path ./.git -prune -o -path "./$OUT" -prune -o -type f -print0 \
-    | sort -z | xargs -0 -r sha256sum
+evidence_digest() {
+  local sum
+  sum="$(sha256sum)" && [[ ${sum%% *} =~ ^[0-9a-f]{64}$ ]] || return 1
+  printf '%s' "${sum%% *}"
 }
-state() (
+inventory() (
   set -o pipefail
-  git status --porcelain --untracked-files=all --ignored \
-    | awk -v output=" $OUT/" 'index($0, output) == 0'
+  exec 3> "${1:-/dev/null}" || exit 1
+  find -P . -path ./.git -prune -o -path "./$OUT" -prune -o ! -type d -print0 |
+    { bad=0
+      while IFS= read -r -d '' p; do
+        if [ -L "$p" ] && target="$(readlink -n -- "$p" && printf '.')"; then
+          printf '%q link %q\n' "$p" "${target%.}"
+        elif [ ! -L "$p" ] && [ -f "$p" ] && sum="$(evidence_digest < "$p")"; then
+          printf '%q file %s\n' "$p" "$sum"
+          case "$p" in
+            *\\*|*[[:cntrl:]]*) printf 'unsupported manifest path %q\n' "$p" >&2; bad=1 ;;
+            *) printf '%s\n' "$p" >&3 || bad=1 ;;
+          esac
+        else
+          printf 'cannot inventory %q\n' "$p" >&2; bad=1
+        fi
+      done
+      exit "$bad"
+    } | LC_ALL=C sort
 )
-inventory > "$WORK/outside.before" 2> "$WORK/unreadable.txt"
-state > "$WORK/status.before"
-awk '!/^link / {print substr($0, 69)}' "$WORK/outside.before" > "$WORK/evidence.txt"
-SNAP_ID="$SNAP"; [ ! -s "$WORK/status.before" ] || SNAP_ID="$SNAP+local"
+commit_inventory() (
+  set -o pipefail
+  git --no-replace-objects ls-tree -r -z --full-tree "$1" |
+    { bad=0
+      while IFS= read -r -d '' entry; do
+        p="${entry#*$'\t'}"
+        case "$p" in .git|.git/*|"$OUT"|"$OUT"/*) continue ;; esac
+        read -r mode kind oid <<< "${entry%%$'\t'*}"
+        if [ "$mode" = 120000 ] && target="$(git --no-replace-objects cat-file blob "$oid" && printf '.')"; then
+          printf '%q link %q\n' "./$p" "${target%.}"
+        elif [ "$kind" = blob ] && [ "$mode" != 120000 ] &&
+             sum="$(git --no-replace-objects cat-file blob "$oid" | evidence_digest)"; then
+          printf '%q file %s\n' "./$p" "$sum"
+        else
+          printf 'cannot inventory committed path %q\n' "$p" >&2; bad=1
+        fi
+      done
+      exit "$bad"
+    } | LC_ALL=C sort
+)
+state() {
+  git status --porcelain=v1 --no-renames --untracked-files=all --ignored --ignore-submodules=none \
+    -- "${EVIDENCE_SCOPE[@]}"
+}
+complete=yes
+inventory "$WORK/evidence.txt" > "$WORK/outside.before" 2> "$WORK/unreadable.txt" || complete=no
+commit_inventory "$SNAP" > "$WORK/head.before" 2>> "$WORK/unreadable.txt" || complete=no
+state > "$WORK/status.before" 2>> "$WORK/unreadable.txt" || complete=no
+[ ! -s "$WORK/unreadable.txt" ] || complete=no
+[ "$complete" = yes ] || printf 'evidence inventory or status incomplete\n' >> "$WORK/blocked.txt"
+same=yes
+diff -u -- "$WORK/head.before" "$WORK/outside.before" > "$WORK/evidence.diff" || same=no
+[ ! -s "$WORK/status.before" ] || same=no
+
+case "${REPLAY_HISTORICAL:-0}" in
+  0) ;;
+  1)
+    historical=93ebec71ff7b59a68cedd7c501afe496a8eaa68d
+    if ! git --no-replace-objects diff-tree --quiet -r --ignore-submodules=none \
+         "$historical" "$SNAP" -- "${EVIDENCE_SCOPE[@]}"; then
+      printf 'Historical replay blocked: committed evidence differs or cannot be verified.\n' >&2
+      exit 1
+    fi
+    if [ "$complete" != yes ] || [ "$same" != yes ]; then
+      printf 'Historical replay blocked: local evidence differs or inventory is incomplete. See %s.\n' "$WORK" >&2
+      exit 1
+    fi
+    SNAP="$historical"; RUN_DATE=2026-12-31
+    ;;
+  *) printf 'Set REPLAY_HISTORICAL to 0 or 1.\n' >&2; exit 1 ;;
+esac
+SNAP_ID="$SNAP"; [ "$complete:$same" = yes:yes ] || SNAP_ID="$SNAP+local"
 
 safe_dir() {
   [ ! -L "$1" ] && [ -d "$1" ] && [ "$(cd -P -- "$1" 2>/dev/null && pwd -P)" = "$ROOT/$1" ]
 }
-lock_dir() { safe_dir docs && safe_dir "$OUT" && safe_dir "$OUT/tools"; }
-for d in docs "$OUT" "$OUT/tools"; do
-  if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -- "$d" 2>/dev/null || :; fi
-  if ! safe_dir "$d"; then
-    printf 'folder %s\n' "$d" >> "$WORK/blocked.txt"; break
-  fi
-done
-if safe_dir docs && safe_dir "$OUT"; then
-  find "$OUT" -type f -exec sha256sum {} + > "$WORK/protected.sha256"
-fi
-
-declare -A ready=()
-
 with_output_lock() {
   local status=0
-  if ! lock_dir; then
-    printf 'lock %s/tools\n' "$OUT" >> "$WORK/blocked.txt"; return 1
+  if ! safe_dir docs; then
+    printf 'lock docs\n' >> "$WORK/blocked.txt"; return 1
   fi
   {
-    if flock -x 9 && lock_dir && [ "$OUT/tools" -ef /dev/fd/9 ]; then
+    if flock -x 9 && safe_dir docs && [ docs -ef /dev/fd/9 ]; then
       "$@" || status=$?
     else
-      printf 'lock %s/tools\n' "$OUT" >> "$WORK/blocked.txt"
+      printf 'lock docs\n' >> "$WORK/blocked.txt"
       status=1
     fi
-  } 9< "$OUT/tools" || {
-    printf 'lock %s/tools\n' "$OUT" >> "$WORK/blocked.txt"; return 1
+  } 9< docs || {
+    printf 'lock docs\n' >> "$WORK/blocked.txt"; return 1
   }
   return "$status"
 }
+prepare_outputs() {
+  local d
+  for d in "$OUT" "$OUT/tools"; do
+    if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -- "$d" 2>/dev/null || :; fi
+    if ! safe_dir "$d"; then
+      printf 'folder %s\n' "$d" >> "$WORK/blocked.txt"; break
+    fi
+  done
+  if safe_dir "$OUT"; then
+    find "$OUT" -type f -exec sha256sum {} + > "$WORK/protected.sha256" ||
+      printf 'protected output inventory incomplete\n' >> "$WORK/blocked.txt"
+  fi
+}
+if [ ! -e docs ] && [ ! -L docs ]; then mkdir -- docs 2>/dev/null || :; fi
+with_output_lock prepare_outputs || :
+
+declare -A ready=()
 regular_file() {
   [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ]
 }
@@ -1322,11 +1395,14 @@ can_write() {
 }
 not_ready() { ready["$1"]=; }
 have() {
-  lock_dir && [ "${ready[$1]:-}" = yes ] && regular_file "$OUT/$1" && [ -r "$OUT/$1" ] && return 0
+  local p="$OUT/$1"
+  [ "${ready[$1]:-}" = yes ] && safe_dir "${p%/*}" && regular_file "$p" &&
+    [ -r "$p" ] && [ -s "$p" ] && return 0
   printf 'input %s\n' "$1" >> "$WORK/blocked.txt"; return 1
 }
 made() {
-  regular_file "$OUT/$1" && [ -s "$OUT/$1" ] || return 1
+  local p="$OUT/$1"
+  safe_dir "${p%/*}" && regular_file "$p" && [ -s "$p" ] || return 1
   if ! grep -qxF "$1" "$WORK/made.txt"; then
     printf '%s\n' "$1" >> "$WORK/made.txt" || return 1
   fi
@@ -1342,7 +1418,7 @@ pick() {
 }
 ```
 
-Run these functions in the same Bash shell, not in a subshell or pipeline: `made.txt` records write ownership and `ready` records which outputs completed their latest attempt. All writers in the checkout must use the same exclusive `$OUT/tools` lock. The procedure holds it from clearing readiness through checking ownership, writing and recording completion. Never lock `$OUT` in the caller; the tools can lock it themselves. If exclusive coordination with the other writers is unavailable, do not replace existing outputs.
+Run these functions in the same Bash shell, not in a subshell or pipeline: `made.txt` records write ownership and `ready` records completed outputs. A manual publication attempt clears its private readiness even if locking fails. All caller writers share the exclusive `docs` lock across ownership checks, writes and completion receipts. Never lock `$OUT` in the caller; the tools lock it themselves. Each path is checked at its own parent, so a blocked `tools` directory does not prevent recording or reading root-level outputs. If the `docs` lock cannot be taken, do not write outputs.
 
 Write each hand-recorded register, tool or narrative draft to a regular file in `$WORK` first, then install it with `record`. For example, `record gaps.csv "$WORK/gaps.csv"` installs the completed gap register; do not redirect to `$OUT/gaps.csv` on the command line. The first pass measures units and leaves unresolved keys for gap registration.
 
@@ -1352,13 +1428,27 @@ Write each hand-recorded register, tool or narrative draft to a regular file in 
 E="$WORK/evidence.txt"
 REG=(units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv)
 
+python_bin="$(type -P python3)" || python_bin=
+if [ -n "$python_bin" ] &&
+   python_version="$("$python_bin" -B -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2> "$WORK/python.err")" &&
+   [[ $python_version =~ ^3\.[0-9]+\.[0-9]+$ ]]; then
+  printf '%s\n' "$python_version" > "$WORK/python.version"
+else
+  python_bin=
+  printf '%s\n' 'tool Python 3 cannot run' 'build report.html: Python 3 unavailable' >> "$WORK/blocked.txt"
+fi
+
+record_allowed() {
+  case "$1" in
+    gaps.csv|dead-code.csv|workflows.csv|integrations.csv|backlog.csv|assessment.md|tools/compute_metrics.py|tools/build_report.py) return 0 ;;
+    units.csv|paragraphs.csv|call-edges.csv|dimensions.csv|score.csv) [ -z "$python_bin" ] ;;
+    *) return 1 ;;
+  esac
+}
 record_target() { stat -c '%d:%i:%f:%h:%s:%y:%z' -- "$1"; }
 record_locked() {
   local f="$1" source="$2" p prior="" stage status=1 cleanup=0
-  case "$f" in
-    gaps.csv|dead-code.csv|workflows.csv|integrations.csv|backlog.csv|assessment.md|tools/compute_metrics.py|tools/build_report.py) ;;
-    *) return 1 ;;
-  esac
+  record_allowed "$f" || return 1
   p="$OUT/$f"
   not_ready "$f"
   can_write "$f" || return 1
@@ -1376,11 +1466,18 @@ record_locked() {
       fi
     fi
     rm -f -- "$stage/output" && rmdir -- "$stage" || cleanup=1
-    if [ "$status" -eq 0 ] && made "$f" && [ "$cleanup" -eq 0 ]; then return 0; fi
+    if [ "$status" -eq 0 ] && made "$f"; then
+      [ "$cleanup" -ne 0 ] || return 0
+      not_ready "$f"
+    fi
   fi
   printf 'record %s\n' "$f" >> "$WORK/blocked.txt"; return 1
 }
-record() { [ "$#" -eq 2 ] && with_output_lock record_locked "$@"; }
+record() {
+  [ "$#" -eq 2 ] && record_allowed "$1" || return 1
+  not_ready "$1"
+  with_output_lock record_locked "$@"
+}
 
 generate_locked() {
   local f="$1" record status=0
@@ -1388,7 +1485,7 @@ generate_locked() {
   not_ready "$f"
   can_write "$f" && have tools/compute_metrics.py || return 1
   # The script names a file only after replacing it, and may then exit nonzero for another fault.
-  record="$(python3 -B "$OUT/tools/compute_metrics.py" "$@" --write "$f")" || status=1
+  record="$("$python_bin" -B "$OUT/tools/compute_metrics.py" "$@" --write "$f")" || status=1
   if [ "$record" != $'published\t'"$f" ] || ! made "$f"; then
     echo "generate $f" >> "$WORK/blocked.txt"; return 1
   fi
@@ -1397,6 +1494,7 @@ generate_locked() {
 }
 metrics_locked() {
   local f status=0
+  [ -n "$python_bin" ] || return 1
   if [ "$1" = 2 ]; then
     have gaps.csv || status=1
     have dead-code.csv || status=1
@@ -1411,6 +1509,7 @@ metrics() { with_output_lock metrics_locked "$@"; }
 
 score_locked() {
   local f read_list status=0
+  [ -n "$python_bin" ] || return 1
   read_list="$(pick have "${REG[@]}")"
   for f in dimensions.csv score.csv; do
     generate_locked "$f" score --evidence "$E" --read "$read_list" \
@@ -1424,10 +1523,10 @@ build_locked() {
   local read_list
   not_ready report.html
   report_inputs=
-  can_write report.html && have tools/build_report.py || return 1
+  [ -n "$python_bin" ] && can_write report.html && have tools/build_report.py || return 1
   read_list="$(pick have units.csv paragraphs.csv call-edges.csv gaps.csv dead-code.csv \
     workflows.csv integrations.csv backlog.csv dimensions.csv score.csv)"
-  if python3 -B "$OUT/tools/build_report.py" --read "$read_list" && made report.html; then
+  if "$python_bin" -B "$OUT/tools/build_report.py" --read "$read_list" && made report.html; then
     report_inputs="$read_list"
     return 0
   fi
@@ -1436,7 +1535,7 @@ build_locked() {
 build() { with_output_lock build_locked; }
 ```
 
-Install the two completed Python tools with `record`, then run `metrics 1`.
+Install the two completed Python tools with `record`, then run `metrics 1` when the interpreter probe succeeds. If Python cannot run, skip the scripted generation and follow Part 16. A script error with a working interpreter does not enable the manual fallback.
 
 Each stage attempts every output and returns nonzero if any was blocked, failed or came with a fault. The script prints `published` and the name of each file it has replaced, so a named file is complete and ready even when the run then exits nonzero. `blocked.txt` lists that case as `fault`, and the diagnostics say what to register. Use the completed siblings; a failed regeneration leaves the prior file owned for retry, but not ready to read. Record `gaps.csv`, then `dead-code.csv`, `workflows.csv`, `integrations.csv` and `backlog.csv` using the manual write procedure above. The second pass attaches gap IDs and dead-code classifications. If its inputs are blocked, report the first-pass keys and blank dead-code classifications in Part 15. Score mode reads the same evidence manifest and the completed registers to produce the scenario, support and attribution counts (D1), the table and representation counts (D3), and the definition-only dataset count (D10).
 
@@ -1447,7 +1546,7 @@ score
 
 Inspect `blocked.txt` and the score diagnostics before using the results. If a score input was missing or rejected, record its filename, reason and affected dimensions or readiness categories in `gaps.csv`, using the scoped key that the diagnostics name, for example `KEY:score-input:ASSESSMENT:docs/complexity:backlog.csv`, and an existing matching GAP ID or the next free GAP ID. Score links the gap only when `gap_key` holds exactly that key. The metric script never writes the gap register. If that register cannot be updated, disclose the missing input, its effects and the write blocker in Part 15, or in the closing message if Part 15 is also blocked. Never invent a GAP ID or publish the scoped key as one. Rerun `score` after recording the gap or its fallback, before using the dependent results in the narrative or building the report. The retry uses the same evidence, snapshot and date and takes a fresh allowlist from `have`. Use only outputs that completed the retry; a missing input limits only the results that need it, and unknown values stay unknown, not zero.
 
-**Protected release.** `build` generates a candidate, not a release clearance. For release, use `with_output_lock` around a single current-shell operation that calls `build_locked` and, if it succeeds, checks the exact CSVs in `report_inputs` and the resulting `report.html`. Release only the bytes checked under that lock: if distribution happens later, take a private byte-for-byte copy while the lock is held and distribute that copy, not a later version of the path. Release only those checked bytes, not files reopened after unlocking. Do not call `build` inside that operation: it would try to retake the lock. Do not share the candidate, its CSVs or replay output before the private comparison. A successful build or a `have` check does not establish redaction. The builder still reads only the admitted CSVs; the caller performs the separate redaction check in private scratch.
+**Protected release.** `build` generates a candidate, not a release clearance. Use `with_output_lock` to hold the caller's `docs` lock around one current-shell operation that calls `build_locked` and, if it succeeds, checks the exact CSVs in `report_inputs` and the resulting `report.html`. Release only the bytes checked under that lock: if distribution happens later, take a private byte-for-byte copy while the lock is held and distribute that copy, not files reopened after unlocking. Do not call `build` inside that operation: it would try to retake the same `docs` lock. Do not share the candidate, its CSVs or replay output before the private comparison. A successful build or a `have` check does not establish redaction. The builder still reads only the admitted CSVs; the caller performs the separate redaction check in private scratch.
 
 Take the protected fields, not the records or excerpts, from [README.md:157-158], [app/jcl/DUSRSECJ.jcl:35-44], the CICS change-audit fields (for example [app/csd/CARDDEMO.CSD:209]), the records under `app/data/ASCII/` and `app/data/EBCDIC/` and the data files in both archives, and [samples/m2/mf/CardDemo_runtime.zip!app_config.json:21] and [samples/m2/mf/CardDemo_runtime.zip!app_config.json:54]. Select the fields using their layouts and encodings. Compare credentials, secret identifiers, user IDs, personal names (first and last together), and policy, account, card and customer numbers. Field names, layouts and dataset names from the same places remain reportable; identical characters used as a structural query keyword or approved name are not a hit in the protected role.
 
@@ -1785,7 +1884,7 @@ The [gap ledger](gaps.csv) gives the exact evidence and band effect for each ID 
 | Signal type | Unresolved backlog IDs | Occurrence count in unresolved rows |
 | --- | --- | --- |
 | collation-or-bit-level-logic | BL-0028, BL-0038, BL-0041, BL-0045, BL-0049, BL-0052, BL-0055, BL-0059, BL-0063, BL-0066, BL-0069, BL-0073, BL-0076, BL-0078, BL-0081, BL-0085, BL-0088, BL-0092, BL-0096, BL-0099, BL-0102, BL-0107–BL-0108, BL-0112, BL-0116, BL-0120 | 365 |
-| date-and-calendar-logic | BL-0014, BL-0018, BL-0022, BL-0026, BL-0030, BL-0034, BL-0036, BL-0039, BL-0047, BL-0050, BL-0053, BL-0056, BL-0061, BL-0064, BL-0067, BL-0070–BL-0071, BL-0079, BL-0083, BL-0086, BL-0089, BL-0094, BL-0097, BL-0100, BL-0103–BL-0104, BL-0115, BL-0119 | 1089 |
+| date-and-calendar-logic | BL-0014, BL-0018, BL-0022, BL-0026, BL-0030, BL-0034, BL-0036, BL-0039, BL-0047, BL-0050, BL-0053, BL-0056, BL-0061, BL-0064, BL-0067, BL-0070–BL-0071, BL-0079, BL-0083, BL-0086, BL-0089, BL-0094, BL-0097, BL-0100, BL-0103–BL-0104, BL-0115, BL-0119 | 1098 |
 | hard-coded-constants | BL-0013, BL-0016, BL-0019, BL-0021, BL-0024, BL-0027, BL-0031–BL-0032, BL-0035, BL-0040, BL-0044, BL-0048, BL-0051, BL-0054, BL-0058, BL-0062, BL-0065, BL-0068, BL-0072, BL-0077, BL-0080, BL-0084, BL-0087, BL-0091, BL-0095, BL-0098, BL-0101, BL-0106, BL-0109, BL-0111, BL-0113, BL-0117, BL-0121 | 1723 |
 | rounded-or-fixed-point-arithmetic | BL-0029, BL-0037, BL-0043, BL-0046, BL-0057, BL-0090 | 16 |
 
@@ -1802,7 +1901,7 @@ These interpretations distinguish what the repository actually says from assumpt
 - **Flow and liveness.** Essential complexity is an estimate from region reduction; exits from performed ranges can be overcounted. Cognitive complexity follows SonarSource's nesting approach, with this assessment mapping `EVALUATE` and looping `PERFORM` to nesting constructs. Units reached only from dead code can be DEAD-LIKELY despite a static reference. DEAD-CONFIRMED requires evidence that rules out other relevant paths.
 - **Readiness.** The request left fractional results above 89% and below 90% unclassified. Using unrounded percentages, Low is below 60%, Medium is 60% up to but not including 90%, and High still requires at least 90% in every applicable category. An unknown category leaves the band unknown unless a known category already fixes it at Low. Platform services are excluded from reference readiness, and outside peer readiness is member-specific.
 - **Cluster boundary.** The cluster rule joins INSIDE and OUTSIDE members and lists members linked only by a possible edge beside the cluster. Part 11 reads both kinds of call link as crossings, while shared objects join all their identified users. Using same-side calls for both joins and neighbours instead would pull local callers or targets, including opaque runtime modules, into the clusters and could change their weakest readiness. It would not change D8, which counts crossings only.
-- **Register design and exclusions.** Extra join, basis and state fields preserve reproducibility. Only private data leaf declarations with the same no-name/no-enclosing-group-use result within one program are grouped in dead findings; every member range stays in `item_ranges`. The 60 rows therefore represent 122 items, not one item per row (`script` / **INFERRED**). The backlog groups distinct statement or declaration sites (including `COPY` evidence) per signal type, INSIDE unit and label: **3,214 occurrences, 100 rows, 96 signal pairs and 4 mixed-label pairs** (`manual` / **REQUIRES-SME** for the signal subset). Any unresolved label keeps the entire pair out of readiness category 4's numerator. The gap table groups IDs for navigation, not as a change of register grain. Shared objects are kept in `integrations.csv`, separate from endpoint types.
+- **Register design and exclusions.** Extra join, basis and state fields preserve reproducibility. Only private data leaf declarations with the same no-name/no-enclosing-group-use result within one program are grouped in dead findings; every member range stays in `item_ranges`. The 60 rows therefore represent 122 items, not one item per row (`script` / **INFERRED**). The backlog groups distinct statement or declaration sites (including `COPY` evidence) per signal type, INSIDE unit and label: **3,223 occurrences, 100 rows, 96 signal pairs and 4 mixed-label pairs** (`manual` / **REQUIRES-SME** for the signal subset). Any unresolved label keeps the entire pair out of readiness category 4's numerator. The gap table groups IDs for navigation, not as a change of register grain. Shared objects are kept in `integrations.csv`, separate from endpoint types.
 
   The unscored business-rule signals use four selection rules:
 
@@ -1813,7 +1912,7 @@ These interpretations distinguish what the repository actually says from assumpt
 
   Cursor positions and display-only text do not qualify. Each signal row in `backlog.csv` records the exact rule used to select its sites.
 
-- **Documentation tooling.** If Python cannot run, both documentation scripts (`compute_metrics.py` and `build_report.py`) still ship. So do `units.csv`, `paragraphs.csv` and `call-edges.csv`, with every required column and unit row. Values supported by direct reading use method `manual` and label `INFERRED` or `REQUIRES-SME`; metrics only a script can measure stay blank with a gap ID. `dimensions.csv` is rated by hand using the same bands: keep supported exact ratings and upper bounds, and widen only where the evidence is insufficient. `score.csv` is calculated by hand using the same formulas. Only `report.html` is blocked because only the builder can supply its plotted values; part 15 of that run lists it and the checks that depend on it.
+- **Documentation tooling.** If the Part 12 interpreter probe cannot run Python 3, both scripts (`compute_metrics.py` and `build_report.py`) still ship. Prepare `units.csv`, `paragraphs.csv` and `call-edges.csv` by reading the source, keeping every required column and unit row. Values supported by direct reading use method `manual` and label `INFERRED` or `REQUIRES-SME`; metrics only a script can measure stay blank with a gap ID. Rate `dimensions.csv` by hand using the same bands: keep supported exact ratings and upper bounds, and widen only where the evidence is insufficient. Calculate `score.csv` from the same formulas and use that run's snapshot ID and date. Publish those five additional CSVs from completed drafts in `$WORK` with the same guarded `record` command as the manual registers (for example, `record units.csv "$WORK/units.csv"`). Use only completed inputs accepted by `have`. With a working interpreter, those five CSVs are script-only. `report.html` has no manual publisher; record missing Python, the blocked report and the checks that need either in Part 15 of that run.
 
   A protected-path collision is different: leave the existing file untouched and block only work that depends on that output. Record the collision in `gaps.csv` and part 15 where writable, or in the closing message if neither can be written. Do not substitute output from an older run.
 
