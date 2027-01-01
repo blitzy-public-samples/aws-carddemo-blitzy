@@ -965,7 +965,7 @@ A unit named only by dead code is DEAD-LIKELY, not DEAD-CONFIRMED; `READACCT` na
 
 Most established cross-boundary coupling in the evidence comes from reused dataset names, not from direct calls to another application.
 
-The supplied **standalone** estate assumption is that no other application exists beyond this checkout. Everything in the checkout outside the base build is classified OUTSIDE, except the assessment outputs, which are not evidence. Missing source or ambiguous deployment within the checkout leaves individual references unresolved; it does not make estate coverage partial. [D8](dimensions.csv) and [call-edges.csv](call-edges.csv) show **1 established directed crossing** to **1 neighbour** (`CDV1` → GAP-0115), and **56 possible-only directed crossings** across **42 distinct possible peer endpoints**. Repeated kinds or sites on one ordered pair count once. There are 0 established and 0 additional possible cross-boundary cycles. A `TRAN:` identity includes its defining member, and an OUTSIDE module includes the archive path where applicable. A local library proven by variant configuration does not cross; ambiguous same-named definitions remain candidate edges toward their respective builds. Opaque compiled modules still limit D8 (for example, GAP-0035–GAP-0042).
+The supplied **standalone** estate assumption is that no other application exists beyond this checkout. Everything in the checkout outside the base build is classified OUTSIDE, except the assessment outputs, which are not evidence. Missing source or ambiguous deployment within the checkout leaves individual references unresolved; it does not make estate coverage partial. [D8](dimensions.csv) and [call-edges.csv](call-edges.csv) show **1 established directed crossing** to **1 neighbour** (`CDV1` → GAP-0115), and **56 possible-only directed crossings** across **42 distinct possible peer endpoints**. Repeated kinds or sites on one ordered pair count once. There are 0 established and 0 additional possible cross-boundary cycles. A `TRAN:` identity includes its defining member, and an OUTSIDE module includes the archive path where applicable. A local library proven by variant configuration does not cross; ambiguous same-named definitions remain candidate edges toward their respective builds. Opaque compiled modules still limit D8 (for example, GAP-0035–GAP-0042). The 36 call-edge rows that target one of 27 compiled Micro Focus programs give the target state as `missing`, because the name is known but the program has no readable source; none of these rows is a crossing.
 
 **Shared datasets** ([integrations.csv](integrations.csv), D10): 73 distinct literal names. The table uses archive prefixes **MF** and **UK** defined below; every name has at least one readable OUTSIDE peer, and every aligned use is retained in the register. A cluster, an alternate index, the access path to that index, and physical components remain distinct names. Relative generations such as `(+1)` do not create separate shared names. GAP-0191 and GAP-0192 flag unproved hand-offs: evidence does not establish append, ordered read/reset and schedule-only protection across builds together. The positive dataset-name count already reaches band 4. The base job and proc read the catalogued `DATEPARM`, and no readable source in the base or either archive writes it. Micro Focus members allocate it to a compiled program whose operation is unknown, so it is a gap and not a dead-dataset finding. The generated job overrides that input inline (INT-0033, GAP-0175). The UniKix member job comments out the same dataset reference and uses inline data instead, so that comment is not an operation or a live whole-name hit [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANREPT:79-81].
 
@@ -1217,17 +1217,17 @@ E="$WORK/evidence.txt"
 REG=(units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv)
 
 generate() {
-  local f="$1" path="$OUT/$1" before="" after
+  local f="$1" record status=0
   shift
   not_ready "$f"
   can_write "$f" && have tools/compute_metrics.py || return 1
-  # The producer atomically replaces the output, even when the bytes match.
-  if { [ ! -e "$path" ] || before="$(stat -c '%d:%i' -- "$path")"; } \
-     && python3 -B "$OUT/tools/compute_metrics.py" "$@" --write "$f" \
-     && [ -f "$path" ] && [ ! -L "$path" ] \
-     && after="$(stat -c '%d:%i' -- "$path")" && [ "$after" != "$before" ] \
-     && made "$f"; then return 0; fi
-  echo "generate $f" >> "$WORK/blocked.txt"; return 1
+  # The script names a file only after replacing it, and may then exit nonzero for another fault.
+  record="$(python3 -B "$OUT/tools/compute_metrics.py" "$@" --write "$f")" || status=1
+  if [ "$record" != $'published\t'"$f" ] || ! made "$f"; then
+    echo "generate $f" >> "$WORK/blocked.txt"; return 1
+  fi
+  [ "$status" -eq 0 ] || echo "fault $f" >> "$WORK/blocked.txt"
+  return "$status"
 }
 metrics() {
   local f status=0
@@ -1249,14 +1249,14 @@ score() {
 metrics 1
 ```
 
-Each stage attempts every output and returns nonzero if any was blocked or failed. Use the completed siblings; a failed regeneration leaves the prior file owned for retry, but not ready to read. Record `gaps.csv`, then `dead-code.csv`, `workflows.csv`, `integrations.csv` and `backlog.csv` using the manual write procedure above. The second pass attaches gap IDs and dead-code classifications. If its inputs are blocked, report the first-pass keys and blank dead-code classifications in Part 15. Score mode reads the same evidence manifest and the completed registers to produce the scenario, support and attribution counts (D1), the table and representation counts (D3), and the definition-only dataset count (D10).
+Each stage attempts every output and returns nonzero if any was blocked, failed or came with a fault. The script prints `published` and the name of each file it has replaced, so a named file is complete and ready even when the run then exits nonzero. `blocked.txt` lists that case as `fault`, and the diagnostics say what to register. Use the completed siblings; a failed regeneration leaves the prior file owned for retry, but not ready to read. Record `gaps.csv`, then `dead-code.csv`, `workflows.csv`, `integrations.csv` and `backlog.csv` using the manual write procedure above. The second pass attaches gap IDs and dead-code classifications. If its inputs are blocked, report the first-pass keys and blank dead-code classifications in Part 15. Score mode reads the same evidence manifest and the completed registers to produce the scenario, support and attribution counts (D1), the table and representation counts (D3), and the definition-only dataset count (D10).
 
 ```bash
 have gaps.csv && have dead-code.csv && metrics 2
 score
 ```
 
-Inspect `blocked.txt` and the score diagnostics before using the results. If a score input was missing or rejected, record its filename, reason and affected dimensions or readiness categories in `gaps.csv`, using a scoped key such as `KEY:score-input:backlog.csv` and an existing matching GAP ID or the next free GAP ID. The metric script never writes the gap register. If that register cannot be updated, disclose the missing input, its effects and the write blocker in Part 15, or in the closing message if Part 15 is also blocked. Never invent a GAP ID or publish the scoped key as one. Rerun `score` after recording the gap or its fallback, before using the dependent results in the narrative or building the report. The retry uses the same evidence, snapshot and date and takes a fresh allowlist from `have`. Use only outputs that completed the retry; a missing input limits only the results that need it, and unknown values stay unknown, not zero. Pass only CSVs accepted by `have` to the report builder.
+Inspect `blocked.txt` and the score diagnostics before using the results. If a score input was missing or rejected, record its filename, reason and affected dimensions or readiness categories in `gaps.csv`, using the scoped key that the diagnostics name, for example `KEY:score-input:ASSESSMENT:docs/complexity:backlog.csv`, and an existing matching GAP ID or the next free GAP ID. Score links the gap only when `gap_key` holds exactly that key. The metric script never writes the gap register. If that register cannot be updated, disclose the missing input, its effects and the write blocker in Part 15, or in the closing message if Part 15 is also blocked. Never invent a GAP ID or publish the scoped key as one. Rerun `score` after recording the gap or its fallback, before using the dependent results in the narrative or building the report. The retry uses the same evidence, snapshot and date and takes a fresh allowlist from `have`. Use only outputs that completed the retry; a missing input limits only the results that need it, and unknown values stay unknown, not zero. Pass only CSVs accepted by `have` to the report builder.
 
 The separate, read-only command below reconciles the denominators from the completed CSV fields without scanning additional source or writing any output files. Run it only once `have` accepts `units.csv`, `dead-code.csv`, `workflows.csv` and `dimensions.csv` from the applicable stages. An own-line total with blank rows is a lower bound: it sums only known values, including measured zeros. In `raw_metric`, each list item has its own numbered key; `%3B` and `%25` stand for a semicolon and a percent sign inside a value, and the reader restores them.
 

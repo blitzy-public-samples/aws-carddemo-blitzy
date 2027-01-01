@@ -1,27 +1,11 @@
 #!/usr/bin/env python3
 """Measure CardDemo source and rate it using complexity model v2.2.
 
-Run from the repository root after preparing the evidence inventory and the
-ownership helpers (`pick`, `can_write`, `have`, `made`) in the assessment plan:
-
-    E="$WORK/evidence.txt"
-    REG="units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv"
-    metrics() {
-        W="$(pick can_write units.csv paragraphs.csv call-edges.csv)"
-        [ -n "$W" ] && have tools/compute_metrics.py &&
-            python3 -B docs/complexity/tools/compute_metrics.py metrics --pass "$1" --evidence "$E" --write "$W" &&
-            made ${W//,/ }
-    }
-    score() {
-        W="$(pick can_write dimensions.csv score.csv)"
-        [ -n "$W" ] && have tools/compute_metrics.py &&
-            python3 -B docs/complexity/tools/compute_metrics.py score --evidence "$E" --read "$(pick have $REG)" --write "$W" --snapshot "$SNAP_ID" --run-date "$RUN_DATE" &&
-            made ${W//,/ }
-    }
-    metrics 1
-    # Record gaps.csv, dead-code.csv, workflows.csv, integrations.csv and backlog.csv.
-    have gaps.csv && have dead-code.csv && metrics 2
-    score
+Run from the repository root using the guarded procedure in assessment.md.
+Pass only authorized output basenames in --write. Standard output contains one
+line per completed atomic replacement in --write order: published<TAB>basename.
+Replay those records even on nonzero exit; never mark an unreported file as new.
+Diagnostics go to standard error.
 
 ZIP evidence is read in memory. No source, control deck, or vendor executable is run.
 
@@ -48,11 +32,13 @@ import csv
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
+from functools import cache
 from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath
 import os
 import re
+import shlex
 import stat
 from struct import Struct
 import sys
@@ -134,7 +120,7 @@ GAP_ID = re.compile(r'GAP-\d{4,}')
 JCL_INVOCATION_ROOTS = 'JCL invocation roots: '
 STATEFUL_RETURN = 'RETURN with TRANSID and COMMAREA'
 STATELESS_RETURN_SITE = 'RETURN without COMMAREA at '
-MENU_TABLE_TRANSFER = 'literal-backed menu table'
+MENU_TABLE_TRANSFER_SITE = 'literal-backed menu table at '
 
 
 class AssessmentError(Exception):
@@ -240,9 +226,41 @@ def names(value, allowed, *, empty=False):
 
 UNIT_ID = re.compile(r'UNIT-[0-9]{4,}')
 WORKFLOW_ID = re.compile(r'WF-[0-9]{3,}')
-STEP_ID = r'(?:[1-9][0-9]*|[A-Z]-[0-9]{2,})'
+STEP_ID = r'[1-9][0-9]*'
+STATE_ID = r'S-(?:0[1-9]|[1-9][0-9]+)'
+WORKFLOW_ROW_FIELDS = ('wf_id', 'wf_kind', 'step_order', 'state_key', 'entry', 'unit', 'invokes', 'proc_path')
+INTEGRATION_UNKNOWNS = ('direction', 'layout_or_dataset', 'outside_peers', 'peer_readiness', 'schedule', 'failure_handling')
+EDGE_SITE_FIELDS = ('sites', 'binding', 'resolution')
+SIGNAL_TYPES = ('rounded-or-fixed-point-arithmetic', 'date-and-calendar-logic',
+                'hard-coded-constants', 'collation-or-bit-level-logic')
 SITE_ID = re.compile(r'[^;\r\n]+:[1-9][0-9]*(?:-[1-9][0-9]*)?(?:#[1-9][0-9]*)?')
 DEAD_CLASSES = ('DEAD-CONFIRMED', 'DEAD-LIKELY', 'POSSIBLY-LIVE')
+DEAD_OPEN_STATES = ('dynamic-only', 'missing-definition')
+DEAD_UNREFERENCED_STATES = ('none', *DEAD_OPEN_STATES)
+DEAD_WHOLE_RULES = {
+    'unreferenced program': (('program',), DEAD_UNREFERENCED_STATES),
+    'unreferenced job': (('job',), DEAD_UNREFERENCED_STATES),
+    'unreferenced proc': (('proc',), DEAD_UNREFERENCED_STATES),
+    'unreferenced control deck': (('control member',), ('none',)),
+    'unreferenced job, proc or control deck': (('job', 'proc', 'control member'), DEAD_UNREFERENCED_STATES),
+    'unreferenced copybook': (('copybook',), ('none',)),
+    'unreferenced copybook or include': (('copybook',), ('none',)),
+    'unit reachable only from dead units': (UNITS, ('dead-only',)),
+    'unit or copybook reachable only from dead units': ((*UNITS, 'copybook'), ('dead-only',)),
+}
+DEAD_FINDING_RULES = {
+    **DEAD_WHOLE_RULES,
+    'unreachable paragraph or section': (('program', 'copybook'), ('none', 'dead-only', 'range-end-only')),
+    'branch on a literal constant': (('program', 'copybook'), ('none',)),
+    'unreferenced data item': (('program', 'copybook'), ('none', 'dead-only')),
+    'data item never referenced': (('program', 'copybook'), ('none', 'dead-only')),
+    'commented-out code block': (LANGUAGES, ('', 'none')),
+    'jcl step always skipped': (('job', 'proc'), ('none',)),
+    'dataset written and never read': (('dataset',), ('one-direction',)),
+    'dataset read and never written': (('dataset',), ('one-direction',)),
+    'dataset written and never read, or read and never written': (('dataset',), ('one-direction',)),
+}
+DEAD_REFERENCE_STATES = frozenset(state for _, states in DEAD_FINDING_RULES.values() for state in states)
 REGISTER_IDENTITIES = {
     'units.csv': {'unit_id'}, 'call-edges.csv': {'from_unit', 'to_unit', 'kind'},
     'gaps.csv': {'gap_id', 'gap_key'}, 'workflows.csv': {'wf_id', 'step_order'},
@@ -256,6 +274,8 @@ class RegisterIssue:
     columns: tuple[str, ...]
     message: str
     row: dict | None = None
+    summary: str = ''
+    missing_roster: str = ''
 
 
 def register_list(value):
@@ -275,9 +295,139 @@ def scoped_gap_key(value):
     return bool(re.fullmatch(r'KEY:[^:;\s]+:[^;\r\n]+', value))
 
 
-def valid_endpoint(value):
-    return bool(UNIT_ID.fullmatch(value) or GAP_ID.fullmatch(value)
-                or re.fullmatch(r'(?:PLATFORM|OUTSIDE|INSIDE):[^;\r\n]+|TRAN:[^;\r\n]+:[^:;\s]+', value))
+def gap_dimension_token(value):
+    return re.fullmatch(r'(?:D|dimension\s+)?(10|[1-9])', value.strip(), re.I)
+
+
+def readiness_token(value):
+    return re.fullmatch(r'(?:readiness[ :_-]*|r)([1-6])', value.strip(), re.I)
+
+
+def valid_gap_classification(value):
+    value = value.strip()
+    # Reserve the readiness prefix for category tokens, not prose fallbacks.
+    if re.match(r'readiness|r[ :_-]*(?:[0-9]|(?:zero|one|two|three|four|five|six|seven|eight|nine|ten)\b)',
+                value, re.I):
+        return bool(readiness_token(value))
+    # Other classifications include prose such as "cluster peer readiness" and "D10 count audit".
+    return gap_prose(value) and bool(re.fullmatch(r"[A-Za-z][\w /,():.'&-]*", value))
+
+
+def gap_prose(value):
+    return bool(re.search(r'[A-Za-z]', value)) and value.strip().casefold() not in ('unknown', 'n/a', 'none')
+
+
+GAP_LOCATOR = re.compile(r'([^:]+):([1-9][0-9]*)(?:-([1-9][0-9]*))?(?:#[1-9][0-9]*)?')
+GAP_PYTHON = r'python(?:3|\s+3)(?:\.[0-9]+)*'
+GAP_SEARCH_SCOPE = re.compile(
+    r'\b(?:evidence\.txt|evidence (?:set|inventory)|(?:readable )?(?:checkout|repository|inventory)'
+    r'|app|samples|diagrams|README\.md|(?:both )?archives?)\b', re.I)
+
+
+def gap_source_path(path):
+    container = path.partition('!')[0]
+    return (container not in ('.git', 'docs/complexity') and not container.startswith(('.git/', 'docs/complexity/'))
+            and all(safe_relative(part) for part in path.split('!')))
+
+
+def gap_search_command(clause):
+    command = clause.split(maxsplit=1)
+    if len(command) != 2 or command[0] not in ('rg', 'grep', 'find', 'git', 'test'):
+        return False
+    tool, arguments = command
+    try:
+        operands = [arg for arg in shlex.split(arguments) if not arg.startswith('-')]
+    except ValueError:
+        return False
+
+    def scoped(arg):
+        return arg == '.' or (gap_source_path(normalize_evidence_path(arg.rstrip('/')))
+                              and ('/' in arg or GAP_SEARCH_SCOPE.fullmatch(arg)))
+
+    if tool in ('rg', 'grep'):
+        return len(operands) >= 2 and bool(operands[0]) and scoped(operands[-1])
+    if tool == 'find':
+        return bool(operands and scoped(operands[0]) and re.search(r'\s-(?:name|iname|path|type)\s', clause))
+    if tool == 'git':
+        return len(operands) >= 2 and operands[0] == 'ls-files' and scoped(operands[-1])
+    return (len(operands) == 1 and re.fullmatch(r'-[efr]\s+.+', arguments) is not None
+            and operands[0].startswith('docs/complexity/') and PurePosixPath(operands[0]).name in INPUT_FIELDS
+            and safe_relative(operands[0]))
+
+
+def gap_query_evidence(clause, following_scope):
+    # A member lookup supplies archive and member scope even when no source lines exist.
+    archive = re.fullmatch(
+        rf'{GAP_PYTHON}\s+zipfile\s+(?:exact\s+)?member\s+(?:lookup|read)'
+        r'(?:\s+and\s+UTF-8\s+text\s+check)?\s*:?\s+(.+?\.zip![^:]+?)'
+        r'(?:\s*:\s*.+|\s+is\s+.+)?', clause, re.I)
+    if archive and gap_source_path(normalize_evidence_path(archive[1])):
+        return True
+    # The allowlist or have check is against the current assessment's named register,
+    # not evidence about an application source file.
+    score_command = (rf'(?:(?:{GAP_PYTHON}\s+)?(?:[\w./-]*/)?compute_metrics\.py\s+)?score\b'
+                     r'|(?:bash\s+)?(?:guarded\s+)?have\b|guarded\b')
+    if (re.match(score_command, clause, re.I)
+            and re.search(r'(?i)(?:--read\b|\bread[- ]set\b|\ballowlist\b|\bhave\s+)', clause)
+            and any(re.search(rf'(?<![\w.-]){re.escape(name)}(?![\w.-])', clause) for name in INPUT_FIELDS)):
+        return True
+    search = re.match(
+        rf'{GAP_PYTHON}\s+(?:(?P<enumeration>Path\.name\s+inventory|csv\.DictReader)'
+        r'|re\.(?:I|search|findall|fullmatch)|(?:case-insensitive\s+)?(?:exact[- ]name|whole[- ]name)'
+        r'(?:\s+(?:search|lookup))?)\s+', clause, re.I)
+    if search:
+        query = clause[search.end():]
+        scope = re.search(r'(?i)\b(?:(?:over|in|against|across|under|of)\s+|scope\s*[:=]\s*)', query)
+        if (scope and GAP_SEARCH_SCOPE.search(query, scope.end())
+                and (scope.start() or search['enumeration'])):
+            return True
+        if query and following_scope:
+            return True
+    return gap_search_command(clause)
+
+
+def valid_gap_evidence(value, evidence_line_count=None):
+    """Recognize provenance without executing commands from the ledger."""
+    following_scope = False
+    for part in reversed(register_list(value)):
+        clause = part.strip()
+        locator = clause[1:-1] if clause.startswith('[') and clause.endswith(']') else clause
+        if match := GAP_LOCATOR.fullmatch(locator):
+            path = normalize_evidence_path(match[1])
+            if gap_source_path(path):
+                try:
+                    first, last = int(match[2]), int(match[3] or match[2])
+                except ValueError:
+                    continue
+                if first <= last and (evidence_line_count is None or last <= evidence_line_count(path)):
+                    return True
+        if gap_query_evidence(clause, following_scope):
+            return True
+        if scope := re.match(r'(?i)(?:scope\s*[:=]|inventory\s+evidence\.txt\s*:)', clause):
+            following_scope |= bool(GAP_SEARCH_SCOPE.search(clause, scope.end()))
+    return False
+
+
+def endpoint_kind(value):
+    if UNIT_ID.fullmatch(value):
+        return 'UNIT'
+    if GAP_ID.fullmatch(value):
+        return 'GAP'
+    kind, _, location = value.partition(':')
+    if kind == 'PLATFORM' and re.fullmatch(NAME, location):
+        return kind
+    if kind == 'TRAN':
+        location, _, transaction = location.rpartition(':')
+        if not re.fullmatch(NAME, transaction):
+            return ''
+    if (kind in ('OUTSIDE', 'TRAN') and not any(c in location for c in ':;')
+            and all(safe_relative(part) for part in location.split('!'))):
+        return kind
+    return ''
+
+
+def valid_endpoint(value, allowed=('UNIT', 'GAP', 'PLATFORM', 'OUTSIDE', 'TRAN')):
+    return endpoint_kind(value) in allowed
 
 
 def valid_ref(column, ref):
@@ -293,7 +443,7 @@ def valid_ref(column, ref):
             and (column != 'db_refs' or name != SQL_STATEMENT or bool(at)))
 
 
-def validate_register_row(name, row, seen, missing):
+def validate_register_row(name, row, seen, missing, *, score=True, evidence_line_count=None):
     """Yield affected columns and safe diagnostics; blanks are checked by grain."""
     def check(column, predicate, description, *, optional=False):
         value = row[column]
@@ -318,6 +468,20 @@ def validate_register_row(name, row, seen, missing):
         if values and (len({len(items) for items in values}) != 1 or nonempty and not values[0]
                        or any('' in items for items in values)):
             yield columns, 'unaligned lists or missing list item'
+
+    def positional(column, arity, predicate, *, unknown=False):
+        slots = row[column].split(';') if arity or row[column] else []
+        if len(slots) != arity:
+            yield (column,), f'expected {arity} aligned slots, found {len(slots)}'
+            return
+        has_gap = any(GAP_ID.fullmatch(value) for value in register_list(row['gap_id']))
+        for position, value in enumerate(slots, 1):
+            if not value:
+                if not unknown or not has_gap:
+                    reason = 'unknown slot requires a GAP ID' if unknown else 'required slot is blank'
+                    yield (column,), f'item {position}: {reason}'
+            elif not predicate(value):
+                yield (column,), f'item {position}: invalid slot value'
 
     def identity(*columns, optional=False):
         key = tuple(row[column] for column in columns)
@@ -371,8 +535,10 @@ def validate_register_row(name, row, seen, missing):
                 yield (column,), 'duplicate reference'
     elif name == 'call-edges.csv':
         yield from identity('from_unit', 'to_unit', 'kind')
-        for column in ('from_unit', 'to_unit'):
-            yield from check(column, lambda value: valid_endpoint(value) or scoped_gap_key(value), 'invalid endpoint ID')
+        yield from check('from_unit', lambda value: valid_endpoint(value, ('UNIT', 'OUTSIDE', 'TRAN')),
+                         'invalid origin endpoint ID')
+        yield from check('to_unit', lambda value: valid_endpoint(value) or scoped_gap_key(value),
+                         'invalid target endpoint ID')
         yield from enum('kind', ('call', 'xctl', 'entry', 'exec-pgm', 'exec-proc', 'submit-jcl', 'return-transid'))
         yield from enum('target_state', ('present', 'missing', 'platform', 'unknown'))
         yield from enum('crosses_boundary', ('yes', 'no'))
@@ -380,34 +546,53 @@ def validate_register_row(name, row, seen, missing):
         yield from items('sites', SITE_ID.fullmatch)
         yield from items('binding', ('static', 'dynamic').__contains__)
         yield from items('resolution', ('literal', 'resolved', 'candidate').__contains__)
-        yield from align(('sites', 'binding', 'resolution'), nonempty=True)
+        yield from align(EDGE_SITE_FIELDS, nonempty=True)
+        for position, (binding, resolution) in enumerate(zip(register_list(row['binding']),
+                                                            register_list(row['resolution'])), 1):
+            if (binding, resolution) in (('dynamic', 'literal'), ('static', 'resolved')):
+                yield ('binding', 'resolution'), f'item {position}: contradictory binding/resolution pair'
     elif name == 'gaps.csv':
         yield from check('gap_id', GAP_ID.fullmatch, 'invalid GAP ID')
         yield from identity('gap_id')
         yield from check('gap_key', scoped_gap_key, 'invalid scoped gap key', optional=True)
         yield from identity('gap_key', optional=True)
+        if score:
+            yield from check('item', gap_prose, 'required gap item is blank or unspecified')
+            yield from items('limits_dimensions', gap_dimension_token)
+            yield from items('limits_classifications', valid_gap_classification)
+            yield from check('band_effect', gap_prose, 'required band effect or reason for no dimension limit is absent')
+            if (not row['limits_classifications'] and 'limits_classifications' not in missing
+                    and not gap_prose(row['label_reason'])):
+                yield ('limits_classifications',), 'missing classification limit or explanation'
+            if row['label'] == 'INFERRED':
+                yield from check('label_reason', gap_prose, 'inferred gap requires a reason')
+            yield from check('evidence', lambda value: valid_gap_evidence(value, evidence_line_count),
+                             'expected an evidence locator or reproducible tool/query with scope')
     elif name == 'workflows.csv':
         yield from check('wf_id', WORKFLOW_ID.fullmatch, 'invalid workflow ID')
-        yield from identity('wf_id', 'step_order')
         yield from enum('wf_kind', ('documented-batch', 'submitted-batch', 'single-job', 'online'))
-        kind_by_id = seen.setdefault(('wf_id', 'wf_kind'), {})
-        if kind_by_id.setdefault(row['wf_id'], row['wf_kind']) != row['wf_kind']:
-            yield ('wf_kind',), 'workflow ID has conflicting kinds'
-        for column in ('entry', 'unit'):
-            yield from check(column, valid_endpoint, 'invalid or missing endpoint ID')
+        online = row['wf_kind'] == 'online'
+        entry_kinds = ('TRAN',) if online else ('UNIT', 'GAP', 'OUTSIDE')
+        yield from check('entry', lambda value: valid_endpoint(value, entry_kinds), 'invalid workflow entry')
+        yield from check('unit', lambda value: valid_endpoint(value, ('UNIT', 'GAP', 'OUTSIDE')),
+                         'invalid workflow unit')
         yield from items('invokes', valid_endpoint)
         yield from items('proc_path', lambda value: all(re.fullmatch(NAME, part, re.I)
                                                       for part in value.split('/')))
-        yield from check('step_order', lambda value: re.fullmatch(STEP_ID, value), 'invalid workflow step ID')
+        yield from check('step_order', lambda value: re.fullmatch(STEP_ID, value),
+                         'invalid workflow step ID; expected a positive integer')
+        destination = STATE_ID if online else STEP_ID
         yield from items('successor', lambda value: GAP_ID.fullmatch(value) or value == 'END'
-                         or re.fullmatch(rf'WF-[0-9]{{3,}}/{STEP_ID}', value))
-        yield from check('state_key', lambda value: re.fullmatch(r'S-[0-9]{2,}', value),
-                         'invalid workflow state ID', optional=True)
+                         or re.fullmatch(rf'WF-[0-9]{{3,}}/{destination}', value))
+        yield from check('state_key', lambda value: re.fullmatch(STATE_ID, value) if online else not value,
+                         'expected an online S-nn state ID' if online else 'batch step cannot carry an online state ID')
         yield from check('occurrence', lambda value: re.fullmatch(r'[1-9][0-9]*(?:\.[1-9][0-9]*)*', value),
                          'invalid occurrence', optional=True)
         yield from items('gate_key', SITE_ID.fullmatch)
-        yield from items('gate_type', ('IF', 'COND', 'WAIT', 'CROSS-DAY').__contains__)
-        yield from align(('gate_key', 'gate_type', 'gate_condition'))
+        if 'gate_key' not in missing:
+            gates = len(register_list(row['gate_key']))
+            yield from positional('gate_type', gates, ('IF', 'COND', 'WAIT', 'CROSS-DAY').__contains__)
+            yield from positional('gate_condition', gates, str.strip, unknown=True)
         yield from enum('restart_point', ('yes', 'no'), optional=True)
         yield from check('day_offset', lambda value: valid_count(value.removeprefix('+')) if not value.startswith('-')
                          else valid_count(value[1:]), 'expected an integer day offset', optional=True)
@@ -417,30 +602,108 @@ def validate_register_row(name, row, seen, missing):
         yield from identity('int_id')
         yield from enum('type', ENDPOINT_TYPES | SHARED_TYPES)
         yield from check('endpoint', str.strip, 'required endpoint is blank')
-        yield from enum('d7_scope', ('confirmed', 'candidate', 'unknown', '-'), optional=True)
+        if row['type'] in ENDPOINT_TYPES:
+            yield from check('d7_scope', ('confirmed', 'candidate').__contains__,
+                             'endpoint scope must be confirmed or candidate')
+        elif row['type'] in SHARED_TYPES:
+            yield from enum('d7_scope', ('-',))
         yield from enum('other_side_missing', ('yes', 'no', 'unknown', '-'), optional=True)
         yield from enum('fragile_handoff', ('yes', 'no', 'unknown', 'candidate', 'proved', 'unproved', '-'), optional=True)
-        yield from items('owning_unit', lambda value: value == '-' or valid_endpoint(value))
-        yield from items('outside_peers', lambda value: value == '-' or valid_endpoint(value))
-        yield from items('peer_readiness', valid_peer_readiness)
-        yield from items('failure_handling', ('wired', 'fail-closed', 'unknown', '-').__contains__)
-        yield from align(('owning_unit', 'mechanism', 'direction', 'layout_or_dataset', 'outside_peers',
-                          'peer_readiness', 'schedule', 'failure_handling', 'evidence'), nonempty=True)
+        owners = register_list(row['owning_unit'])
+        if not owners:
+            yield ('owning_unit',), 'required owning-unit list is empty'
+            yield ('outside_peers',), 'cannot align peer slots without owning units'
+        else:
+            def owner(value):
+                return valid_endpoint(value, ('UNIT', 'GAP'))
+
+            def peer(value):
+                return value == '-' or valid_endpoint(value, ('OUTSIDE', 'GAP'))
+
+            def required_text(value):
+                return value != '-' and bool(value.strip())
+
+            yield from positional('owning_unit', len(owners), owner)
+            yield from positional('mechanism', len(owners), required_text)
+            yield from positional('evidence', len(owners), required_text)
+            predicates = {'outside_peers': peer, 'peer_readiness': valid_peer_readiness,
+                          'failure_handling': ('wired', 'fail-closed', 'unknown', '-').__contains__}
+            for column in INTEGRATION_UNKNOWNS:
+                yield from positional(column, len(owners), predicates.get(column, str.strip), unknown=True)
+            mechanisms, peers = (row[column].split(';') for column in ('mechanism', 'outside_peers'))
+            if len(owners) == len(mechanisms) == len(peers):
+                positions = {}
+                for position, (unit, mechanism, other) in enumerate(zip(owners, mechanisms, peers, strict=True), 1):
+                    if not (owner(unit) and required_text(mechanism) and (not other or peer(other))):
+                        continue
+                    key = unit, mechanism.strip(), other
+                    first = positions.setdefault(key, position)
+                    if position != first:
+                        yield ('mechanism',), f'item {position}: duplicate use key (also item {first})'
     elif name == 'dead-code.csv':
-        finding = row['row_kind'] == 'finding'
+        kind = row['row_kind']
         yield from enum('row_kind', ('finding', 'basis', 'run'))
-        yield from check('dead_id', lambda value: re.fullmatch(r'DEAD-[0-9]{4,}', value),
-                         'invalid dead-code ID', optional=not finding)
-        yield from identity('dead_id', optional=not finding)
-        yield from check('unit_id', UNIT_ID.fullmatch, 'invalid UNIT ID', optional=True)
-        yield from enum('classification', DEAD_CLASSES, optional=not finding)
-        for column in ('line_start', 'line_end', 'item_count'):
-            yield from count(column, 1)
-        for column in ('lines', 'net_lines', 'basis_lines'):
-            yield from count(column, optional=column != 'basis_lines' or row['row_kind'] != 'basis')
-        yield from count('pass', 1, optional=row['row_kind'] != 'run')
-        if row['row_kind'] == 'basis':
+        yield from check('evidence', str.strip, 'required evidence is blank')
+        finding_fields = ('dead_id', 'class', 'unit_id', 'member', 'line_start', 'line_end', 'item_count',
+                          'item_ranges', 'lines', 'net_lines', 'reference_state', 'contrary_reference', 'classification')
+        if kind == 'finding':
+            forbidden = ('basis_lines', 'pass')
+            yield from check('dead_id', lambda value: re.fullmatch(r'DEAD-[0-9]{4,}', value), 'invalid dead-code ID')
+            yield from identity('dead_id')
+            finding_class = row['class'].strip().lower()
+            unit_class = row['unit_class']
+            reference_state = row['reference_state']
+            allowed_units, allowed_states = DEAD_FINDING_RULES.get(
+                finding_class, ((*LANGUAGES, 'dataset'), DEAD_REFERENCE_STATES))
+            yield from check('class', lambda value: value.strip().lower() in DEAD_FINDING_RULES, 'invalid finding class')
+            yield from check('unit_class', allowed_units.__contains__, 'invalid unit class for finding class')
+            yield from check('reference_state', allowed_states.__contains__, 'invalid reference state for finding class')
+            yield from enum('classification', DEAD_CLASSES)
+            if reference_state in allowed_states and row['classification'] in DEAD_CLASSES:
+                if ((row['classification'] == 'POSSIBLY-LIVE') != (reference_state in DEAD_OPEN_STATES)
+                        or reference_state in ('dead-only', 'range-end-only', 'one-direction')
+                        and row['classification'] != 'DEAD-LIKELY'):
+                    yield ('reference_state', 'classification'), 'reference state and classification are incompatible'
+            if unit_class == 'dataset':
+                forbidden += ('language',)
+            elif unit_class in LANGUAGES and row['language'] != LANGUAGES[unit_class]:
+                yield ('language',), 'language does not match unit class'
+            yield from check('unit_id', UNIT_ID.fullmatch, 'invalid or missing UNIT ID', optional=unit_class not in UNITS)
+            for column in ('member', 'query', 'query_result'):
+                yield from check(column, str.strip, 'required finding field is blank')
+            yield from count('item_count', 1, optional=False)
+            yield from items('item_ranges', SITE_ID.fullmatch)
+            if valid_count(row['item_count'], minimum=1):
+                item_count = int(row['item_count'])
+                if len(register_list(row['item_ranges'])) != item_count:
+                    yield ('item_ranges', 'item_count'), 'expected one locator per item'
+                if finding_class in DEAD_WHOLE_RULES and unit_class in UNITS and item_count != 1:
+                    yield ('item_count',), 'expected one item for a whole-unit finding'
+            start, end = row['line_start'], row['line_end']
+            for column in ('line_start', 'line_end'):
+                yield from count(column, 1)
+            if bool(start) != bool(end) or (valid_count(start, minimum=1) and valid_count(end, minimum=1)
+                                            and int(start) > int(end)):
+                yield ('line_start', 'line_end'), 'expected a complete, ordered line range'
+            for column in ('lines', 'net_lines'):
+                yield from count(column, optional=False)
+            if valid_count(row['lines']) and valid_count(row['net_lines']) and int(row['net_lines']) > int(row['lines']):
+                yield ('net_lines', 'lines'), 'net line count exceeds the item line count'
+        elif kind == 'basis':
+            forbidden = (*finding_fields, 'pass')
             yield from identity('language', 'unit_class')
+            yield from enum('unit_class', LANGUAGES)
+            if row['unit_class'] in LANGUAGES and row['language'] != LANGUAGES[row['unit_class']]:
+                yield ('language',), 'language does not match basis unit class'
+            yield from count('basis_lines', optional=False)
+        elif kind == 'run':
+            forbidden = (*finding_fields, 'language', 'unit_class', 'basis_lines')
+            yield from count('pass', 1, optional=False)
+        else:
+            forbidden = ()
+        for column in forbidden:
+            if row[column]:
+                yield (column,), f'not allowed on a {kind} row'
     elif name == 'backlog.csv':
         yield from check('bl_id', lambda value: re.fullmatch(r'BL-[0-9]{4,}', value), 'invalid backlog ID')
         yield from identity('bl_id')
@@ -450,11 +713,22 @@ def validate_register_row(name, row, seen, missing):
         yield from check('item', str.strip, 'required item is blank')
         yield from check('affects', str.strip, 'required affects field is blank')
         yield from check('unit_id', UNIT_ID.fullmatch, 'invalid UNIT ID', optional=row['kind'] != 'signal')
-        yield from check('signal_type', str.strip, 'missing signal type', optional=row['kind'] != 'signal')
         yield from count('occurrences', 1, optional=row['kind'] != 'signal')
+        if row['kind'] == 'signal':
+            yield from check('signal_type', SIGNAL_TYPES.__contains__, 'invalid signal type')
+            sites = register_list(row['evidence'])
+            if not sites or not all(SITE_ID.fullmatch(site) for site in sites):
+                yield ('evidence',), 'signal requires an evidence locator for every occurrence'
+            elif len(set(sites)) != len(sites):
+                yield ('evidence',), 'duplicate signal evidence locator; distinguish statements on the same line by ordinal'
+            if valid_count(row['occurrences'], minimum=1) and int(row['occurrences']) != len(sites):
+                yield ('occurrences',), f'occurrence count does not match {len(sites)} evidence slots'
 
 
-def read_register(name, *, issues=None):
+def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=None):
+    # Pass 2 can apply independent findings while reporting unusable rows in the ledger.
+    dead_pass2 = name == 'dead-code.csv' and dead_basis is not None
+    rejected = set()
     line = 1
     try:
         with open_regular(OUT / name, 'r', encoding='utf-8', newline='') as stream:
@@ -475,17 +749,40 @@ def read_register(name, *, issues=None):
                 if None in row or None in row.values():
                     raise AssessmentError(f'{name}: row {line}, row width does not match header')
                 row.update(dict.fromkeys(missing, ''))
-                for columns, reason in validate_register_row(name, row, seen, missing):
+                for columns, reason in validate_register_row(name, row, seen, missing, score=issues is not None,
+                                                             evidence_line_count=evidence_line_count):
                     if missing.intersection(columns):
                         continue
                     message = f'{name}: row {line}, {"/".join(columns)}: {reason}'
-                    if (issues is None or identity.intersection(columns)
-                            or reason in ('missing identity', 'duplicate identity')):
+                    local_reference = (name == 'call-edges.csv' and columns in (('from_unit',), ('to_unit',))
+                                       or name == 'workflows.csv' and columns in (('wf_id',), ('step_order',)))
+                    if dead_pass2:
+                        rejected.add(id(row))
+                        warn(message)
+                    elif (issues is None or not local_reference
+                          and (identity.intersection(columns) or reason in ('missing identity', 'duplicate identity'))):
                         raise AssessmentError(message)
-                    issues.append(RegisterIssue(columns, message, row))
+                    else:
+                        issues.append(RegisterIssue(columns, message, row))
                 rows.append(row)
-            if name == 'dead-code.csv' and sum(row['row_kind'] == 'run' for row in rows) != 1:
-                raise AssessmentError(f'{name}: requires exactly one run row (and basis rows for measured groups)')
+            if name == 'dead-code.csv':
+                runs = [row for row in rows if row['row_kind'] == 'run']
+                if len(runs) != 1 or id(runs[0]) in rejected:
+                    message = f'{name}: requires exactly one valid run row'
+                    if not dead_pass2:
+                        raise AssessmentError(message)
+                    warn(message)
+                if dead_pass2:
+                    finding_ids = Counter(row['dead_id'] for row in rows if row['row_kind'] == 'finding')
+                    basis_keys = Counter((row['language'], row['unit_class']) for row in rows if row['row_kind'] == 'basis')
+                    covered = {key for row in rows if row['row_kind'] == 'basis' and id(row) not in rejected
+                               and basis_keys[key := (row['language'], row['unit_class'])] == 1}
+                    for language, unit_class in sorted(dead_basis - covered):
+                        warn(f'{name}: missing valid basis row for measured group {language}/{unit_class}')
+                    for language, unit_class in sorted(covered - dead_basis):
+                        warn(f'{name}: basis group {language}/{unit_class} is not in the measured inventory')
+                    return [row for row in rows if row['row_kind'] == 'finding' and id(row) not in rejected
+                            and finding_ids[row['dead_id']] == 1]
             return rows
     except (OSError, UnicodeError, csv.Error) as exc:
         if isinstance(exc, csv.Error):
@@ -519,7 +816,7 @@ def remove_stage(directory, name):
     try:
         os.unlink(name, dir_fd=directory)
     except FileNotFoundError:
-        # A successful rename consumes the staging name.
+        # An already absent staging entry needs no cleanup.
         pass
 
 
@@ -549,65 +846,16 @@ def write_register(name, rows, directory, cleanup, previous):
     return stage, entry
 
 
-def save_register(name, directory, cleanup, previous):
-    """Make a rollback copy without giving the original another name or mutating it."""
-    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-    with os.fdopen(fd, 'rb') as source:
-        if not same_output(previous, os.fstat(fd)):
-            raise AssessmentError(f'{name}: file changed before rollback copy')
-        backup, saved_fd = stage_file(directory, cleanup)
-        with os.fdopen(saved_fd, 'wb') as saved:
-            while chunk := source.read(65536):
-                saved.write(chunk)
-            if not same_output(previous, os.fstat(fd)):
-                raise AssessmentError(f'{name}: file changed during rollback copy')
-            os.fchmod(saved_fd, stat.S_IMODE(previous.st_mode))
-            saved.flush()
-            os.fsync(saved_fd)
-            entry = os.fstat(saved_fd)
-    return backup, entry
-
-
-def publish_registers(directory, previous, outputs):
-    staged, backups, committed = {}, {}, []
+def publish_register(directory, name, previous, rows):
     with ExitStack() as cleanup:
-        try:
-            for name, rows in outputs.items():
-                staged[name] = write_register(name, rows, directory, cleanup, previous[name])
-            # Only earlier replacements need rollback if a later replacement fails.
-            for name in list(outputs)[:-1]:
-                if previous[name] is not None:
-                    backups[name] = save_register(name, directory, cleanup, previous[name])
-            with open_directory(OUT) as current:
-                if not os.path.samestat(os.fstat(directory), os.fstat(current)):
-                    raise AssessmentError(f'Output directory changed: {OUT}')
-            for name, (stage, entry) in staged.items():
-                check_output(directory, stage, entry, display=name)
-                check_output(directory, name, previous[name])
-            for name, (stage, entry) in staged.items():
-                check_output(directory, stage, entry, display=name)
-                check_output(directory, name, previous[name])
-                os.replace(stage, name, src_dir_fd=directory, dst_dir_fd=directory)
-                committed.append(name)
-        except BaseException as exc:
-            failures = []
-            for written in reversed(committed):
-                try:
-                    check_output(directory, written, staged[written][1])
-                    if written in backups:
-                        backup, entry = backups[written]
-                        check_output(directory, backup, entry, display=written)
-                        os.replace(backup, written, src_dir_fd=directory, dst_dir_fd=directory)
-                    else:
-                        os.unlink(written, dir_fd=directory)
-                except (AssessmentError, OSError):
-                    failures.append(written)
-            if failures:
-                raise AssessmentError(f'{name}: publication failed; could not restore {joined(failures)}') from exc
-            if isinstance(exc, (OSError, UnicodeError, csv.Error, ValueError)):
-                cause = getattr(exc, 'strerror', None) or type(exc).__name__
-                raise AssessmentError(f'{name}: publication failed ({cause})') from None
-            raise
+        stage, entry = write_register(name, rows, directory, cleanup, previous)
+        with open_directory(OUT) as current:
+            if not os.path.samestat(os.fstat(directory), os.fstat(current)):
+                raise AssessmentError(f'{name}: output directory changed: {OUT}')
+        check_output(directory, stage, entry, display=name)
+        check_output(directory, name, previous)
+        os.replace(stage, name, src_dir_fd=directory, dst_dir_fd=directory)
+        cleanup.pop_all()  # The rename consumed the staging name.
 
 
 @dataclass
@@ -2387,9 +2635,14 @@ def database_facts(model):
             continue
         facts.scopes[source.side] += 1
         lines = model.lines[source.path]
+        suffix = PurePosixPath(source.path).suffix.lower()
+        if source.role == 'unattributed' and EXTENSIONS.get(suffix) in UNITS:
+            # An unclassified loose peer still follows its source format, including comments.
+            lines = list(code_lines(replace(source, role=EXTENSIONS[suffix])))
         uses = facts.uses[source.side]
-        for kind, site, line, body, complete in database_blocks(
-                lines, standalone=PurePosixPath(source.path).suffix.lower() in ('.sql', '.ddl', '.dclgen')):
+        for kind, site, line, body, complete in database_blocks(lines, standalone=suffix in ('.sql', '.ddl', '.dclgen')):
+            if not complete and kind == 'DLI':
+                continue
             if kind == 'DLI':
                 for match in re.finditer(r'\b(SEGMENT|PSB|DBD)\s*\(', sql_mask(body)):
                     selector = re.match(rf'\s*({LITERAL}|{NAME})\s*\)', body[match.end():])
@@ -2401,8 +2654,9 @@ def database_facts(model):
                 facts.open_sites[indirect[1].split()[-1].lower()].add(line.site)
             for key in definitions_:
                 facts.definitions[key].add((source.path, line.site))
-            for key in objects:
-                uses[key].add((source.path, line.site))
+            if complete and known:
+                for key in objects:
+                    uses[key].add((source.path, line.site))
             if kind == 'SQL':
                 facts.sql[source.path][site] = objects, known and complete
                 if not (known and complete):
@@ -2410,6 +2664,23 @@ def database_facts(model):
         for key, site, definition in ims_objects(lines):
             (facts.definitions if definition else uses)[key].add((source.path, site))
     return facts
+
+
+def shared_database_key(row):
+    """Normalize a registered table or segment to the database scanner's key."""
+    kind = row['object_kind'].lower()
+    endpoint = row['endpoint'].strip().upper()
+    if re.search(r'\bsegment\b', kind):
+        name = endpoint[1:-1] if re.fullmatch(LITERAL, endpoint) else endpoint
+        return ('segment', name) if re.fullmatch(NAME, name) else None
+    if re.search(r'\btable\b', kind):
+        if re.fullmatch(rf'{SQL_IDENTIFIER}(?:\s*\.\s*{SQL_IDENTIFIER})*', endpoint):
+            name, _ = sql_identifier(SQL_LEXEME.findall(endpoint), 0)
+            return 'table', name
+        part = r'(?:[A-Z0-9_$]|%[0-9A-F]{2})+'
+        if re.fullmatch(rf'{part}(?:\.{part})*', endpoint):
+            return 'table', endpoint  # Already normalized by the source scanner.
+    return None
 
 
 def database_ref_counts(value):
@@ -2831,9 +3102,10 @@ class Model:
             if actual == 'candidate' and not gap:
                 gap = pregap(kind, source=target, name=name)
             proof = library_sites if target in proved and not competing else ()
-            self.record(origin, identity, kind, 'present', crossing, site, binding, actual, gap,
+            state = 'missing' if target.text is None else 'present'
+            self.record(origin, identity, kind, state, crossing, site, binding, actual, gap,
                         end=end, related=(*related, *proof))
-            if target.text is None and target.role != 'binary module':
+            if state == 'missing':
                 self.edges[origin, identity, kind].gaps.add(pregap('unreadable', source=target, name=target.name))
             if context and binding == 'static' and actual == 'literal':
                 self.exec_context[origin, identity, kind].add(context)
@@ -3613,8 +3885,7 @@ class Model:
                     if area or (source.side == 'INSIDE' and token and len(areas) == 1 and areas[0]):
                         self.describe_edges(origin, 'return-transid', site, STATEFUL_RETURN)
                     elif source.side == 'INSIDE' and token and 'COMMAREA' not in options:
-                        occurrence = '@'.join(filter(None, (site.site, site.included_from)))
-                        self.describe_edges(origin, 'return-transid', site, STATELESS_RETURN_SITE + occurrence)
+                        self.describe_edges(origin, 'return-transid', site, STATELESS_RETURN_SITE, cite_site=True)
                     continue
                 kind = verb.lower()
                 binding = 'static' if literal else 'dynamic'
@@ -3625,11 +3896,13 @@ class Model:
                 if open_target:
                     self.link(source, origin, kind, '', site, 'candidate', binding, end=end, related=evidence)
                 if verb == 'XCTL' and len(token) > 1 and token[0] in graph[2] and values:
-                    self.describe_edges(origin, kind, site, MENU_TABLE_TRANSFER)
+                    self.describe_edges(origin, kind, site, MENU_TABLE_TRANSFER_SITE, cite_site=True)
         return graphs, reached
 
-    def describe_edges(self, origin, kind, site, text):
+    def describe_edges(self, origin, kind, site, text, *, cite_site=False):
         occurrence = '@'.join(filter(None, (site.site, site.included_from)))
+        if cite_site:
+            text += occurrence
         for edge in self.edges.values():
             if edge.origin == origin and edge.kind == kind and any(item[2] == occurrence for item in edge.sites):
                 edge.details.add(text)
@@ -6466,31 +6739,52 @@ def report_cics_gaps(model, index=None):
         raise AssessmentError('gaps.csv has no GAP ID for one or more required CICS bindings')
 
 
-def annotations(gaps, dead):
+def annotations(gaps):
     index = {}
     for row in gaps:
         if row['gap_key']:
             if not GAP_ID.fullmatch(row['gap_id']) or row['gap_key'] in index:
                 raise AssessmentError('Invalid or duplicate key mapping in gaps.csv')
             index[row['gap_key']] = row['gap_id']
-    classes = {}
-    priority = {classification: rank for rank, classification in enumerate(DEAD_CLASSES)}
-    whole_units = {
-        'unreferenced program': {'program'},
-        'unreferenced job': {'job'},
-        'unreferenced proc': {'proc'},
-        'unreferenced job, proc or control deck': {'job', 'proc'},
-        'unit reachable only from dead units': UNITS,
-        'unit or copybook reachable only from dead units': UNITS,
-    }
-    for row in dead:
-        unit, classification = row['unit_id'], row['classification']
-        eligible = whole_units.get(row['class'].strip().lower(), ())
-        if (row['row_kind'] == 'finding' and unit and classification in priority
-                and row['unit_class'] in eligible):
-            previous = classes.get(unit, classification)
-            classes[unit] = max(previous, classification, key=priority.get)
-    return index, classes
+    return index
+
+
+def annotate_dead_classes(model, units):
+    roster = {row['unit_id']: row for row in units}
+    basis = {(row['language'], row['unit_type']) for row in units}
+    basis.update((LANGUAGES[source.role], source.role) for source in model.universe.inside()
+                 if source.role in LANGUAGES and source.role not in UNITS)
+    findings = defaultdict(list)
+    for row in read_register('dead-code.csv', dead_basis=basis):
+        if row['class'].strip().lower() not in DEAD_WHOLE_RULES or row['unit_class'] not in UNITS:
+            continue
+        unit_id = row['unit_id']
+        location = f'dead-code.csv: {row["dead_id"]}, {unit_id}'
+        unit = roster.get(unit_id)
+        if unit is None:
+            warn(f'{location}: UNIT ID is not in the measured roster')
+            continue
+        problems = []
+        if row['unit_class'] != unit['unit_type']:
+            problems.append(f'unit class does not match measured type {unit["unit_type"]}')
+        if row['language'] != unit['language']:
+            problems.append(f'language does not match measured language {unit["language"]}')
+        if row['member'].strip().upper() != unit['name'].upper():
+            problems.append('member does not match the measured unit name')
+        if unit['active'] == 'yes':
+            problems.append('whole-unit finding refers to an active unit')
+        if problems:
+            for problem in problems:
+                warn(f'{location}: {problem}')
+            continue
+        findings[unit_id].append((row['dead_id'], row['classification']))
+    for unit_id, entries in findings.items():
+        classifications = {classification for _, classification in entries}
+        if len(classifications) == 1:
+            roster[unit_id]['dead_class'] = entries[0][1]
+        else:
+            details = ', '.join(f'{dead_id} ({classification})' for dead_id, classification in entries)
+            warn(f'dead-code.csv: {unit_id}: conflicting whole-unit classifications: {details}')
 
 
 QUERIES = {
@@ -6679,17 +6973,23 @@ def transaction_defining_path(endpoint):
     return path if endpoint.startswith('TRAN:') and separator and transaction else ''
 
 
+def edge_endpoint_side(endpoint, model, *, state='present'):
+    kind = endpoint_kind(endpoint)
+    if kind == 'UNIT':
+        return 'INSIDE'
+    if kind == 'OUTSIDE' or kind == 'GAP' and state in ('missing', 'unknown'):
+        return 'OUTSIDE'
+    if kind == 'TRAN' and model is not None:
+        source = model.sources.get(transaction_defining_path(endpoint))
+        if source is not None:
+            return source.side
+    return ''
+
+
 def is_inside_origin(endpoint, model=None):
     if is_unit(endpoint):
         return model is None or endpoint in model.by_id
-    path = transaction_defining_path(endpoint)
-    if not path and endpoint.startswith(('INSIDE:', 'OUTSIDE:')):
-        path = endpoint.partition(':')[2]
-    if model is not None and path:
-        source = model.sources.get(path)
-        if source is not None:
-            return source.side == 'INSIDE'
-    return endpoint.startswith('INSIDE:')
+    return edge_endpoint_side(endpoint, model) == 'INSIDE'
 
 
 def unreadable_gap_path(gap, side='INSIDE'):
@@ -6755,7 +7055,8 @@ def site_established(row):
 
 
 def contains_dimension(gap, dimension):
-    return bool(re.search(rf'(?<![A-Z0-9])(?:D|DIMENSION\s+)?{dimension}(?!\d)', gap['limits_dimensions'], re.I))
+    return any(int(match[1]) == dimension for token in register_list(gap['limits_dimensions'])
+               if (match := gap_dimension_token(token)))
 
 
 def missing_live(edges, live):
@@ -6964,13 +7265,109 @@ def representation(model, hits, *, citations=None):
     return max(3 if len(stores) == 1 else 4 if stores else 0, band(len(flags), (0, 1, 2, 4))), raw
 
 
-def workflow_counts(rows, *, scheduled_entries=(), edges=(), call_keys=None, unit_keys=None):
-    """Return units, expanded steps, known gates, conditional steps and open gate rows."""
+SCHEDULE_SUCCESSOR_OPERANDS = re.compile(
+    rf'[\s,]+OCCURRENCE\s*=\s*(?P<run>[1-9][0-9]*)[\s,]+'
+    rf'SUCCESSOR\s*=\s*(?P<target>{NAME})/(?P<target_run>[1-9][0-9]*)')
+
+
+def scheduled_successor_sites(model, registered_jobs):
+    """Index explicit run dependencies on typed SCHEDULE JOB definitions."""
+    jobs = {unit.name: unit for unit in model.units if unit.id in registered_jobs and not unit.host}
+    sites = defaultdict(set)
+    for source in model.universe.sources:
+        if source.role not in ('control member', 'job', 'proc', 'unattributed'):
+            continue
+        lines = model.lines.get(source.path)
+        if not lines:
+            continue
+        length = len(source.lines)
+        definitions = scheduler_definitions(lines, plain_comments=source.role == 'unattributed')
+        for name, line, _, _ in definitions:
+            text = job_command(line)
+            definition = SCHEDULED_JOB.match(text)
+            if not definition or not (operands := SCHEDULE_SUCCESSOR_OPERANDS.fullmatch(text, definition.end())):
+                continue
+            origin, target = jobs.get(name), jobs.get(operands['target'])
+            if origin and target and all(model.is_confirmed_schedule(source, job) for job in (origin, target)):
+                key = (origin.id, operands['run'], target.id, operands['target_run'])
+                sites[key].add((line.path, line.number, line.end_number or line.number, length))
+    return sites
+
+
+def cites_scheduled_successor(row, sites):
+    if not sites:
+        return False
+    for locator in fields(row['evidence']):
+        path, _, span = locator.rpartition(':')
+        first, _, last = span.partition('-')
+        last = last or first
+        if not SITE_ID.fullmatch(locator) or not (valid_count(first) and valid_count(last)):
+            continue
+        first, last = int(first), int(last)
+        if any(path == cited_path and first <= start <= end <= last <= length
+               for cited_path, start, end, length in sites):
+            return True
+    return False
+
+
+def workflow_counts(rows, *, scheduled_jobs=(), schedule_sites=None, edges=(), call_keys=None, unit_keys=None):
+    """Return counts by workflow kind and scheduled jobs with no established occurrence."""
     batch_kinds = ('documented-batch', 'submitted-batch', 'single-job')
     batch_rows = [row for row in rows if row['wf_kind'] in batch_kinds]
-    by_step = {f'{row["wf_id"]}/{row["step_order"]}': row for row in batch_rows}
-    scheduled_ids = {row['wf_id'] for row in batch_rows if row['entry'] in scheduled_entries}
-    selections = {'scheduled': [row for row in batch_rows if row['wf_id'] in scheduled_ids]}
+
+    def address(row):
+        return f'{row["wf_id"]}/{row["step_order"]}'
+
+    by_step = {address(row): row for row in batch_rows}
+    schedule_sites = schedule_sites or {}
+
+    def occurrence(row):
+        # Dotted suffixes distinguish repeated steps within the same job run.
+        return row['wf_id'], row['unit'], row['occurrence'].partition('.')[0]
+
+    by_run = defaultdict(list)
+    runs_by_job = defaultdict(set)
+    for row in batch_rows:
+        run = occurrence(row)
+        if is_unit(run[1]) and run[2]:
+            by_run[run].append(row)
+            runs_by_job[run[1]].add(run)
+
+    scheduled_runs = set()
+    for job in scheduled_jobs:
+        runs = runs_by_job[job]
+        # A job definition does not identify an interior run when the job repeats.
+        # Prefer the first run of an explicit entry over copies in other chains.
+        entry_runs = {run for run in runs if run[2] == '1' and any(row['entry'] == job for row in by_run[run])}
+        candidates = entry_runs or runs
+        if len(candidates) == 1:
+            scheduled_runs.update(candidates)
+
+    pending_runs = list(scheduled_runs)
+    proved_links = set()
+    while pending_runs:
+        origin = pending_runs.pop()
+        links = defaultdict(list)
+        for row in by_run[origin]:
+            for key in fields(row['successor']):
+                target = by_step.get(key)
+                if target is None or (run := occurrence(target)) not in by_run or run[1:] == origin[1:]:
+                    continue
+                # The address selects a register row, not a scheduled dependency.
+                sites = schedule_sites.get((*origin[1:], *run[1:]), ())
+                if cites_scheduled_successor(row, sites):
+                    links[run[1:]].append((address(row), key, run))
+        for mappings in links.values():
+            destinations = {run for _, _, run in mappings}
+            if len(destinations) != 1:
+                continue  # One dependency cannot establish multiple copies of the same run.
+            proved_links.update((step, key) for step, key, _ in mappings)
+            new = destinations - scheduled_runs
+            scheduled_runs.update(new)
+            pending_runs.extend(new)
+
+    unrepresented = set(scheduled_jobs) - {run[1] for run in scheduled_runs}
+    selections = {'scheduled': [row for row in batch_rows if occurrence(row) in scheduled_runs]}
     selections.update((kind, [row for row in batch_rows if row['wf_kind'] == kind]) for kind in batch_kinds)
 
     calls = defaultdict(set)
@@ -6979,9 +7376,6 @@ def workflow_counts(rows, *, scheduled_entries=(), edges=(), call_keys=None, uni
         if (edge['kind'] == 'call' and edge['target_state'] == 'present'
                 and 'literal' in fields(edge['resolution']) and is_unit(origin) and is_unit(target)):
             calls[origin].add(target)
-
-    def occurrence(row):
-        return row['wf_id'], row['unit'], row['occurrence']
 
     def day(row):
         value = row.get('day_offset', '')
@@ -6993,7 +7387,8 @@ def workflow_counts(rows, *, scheduled_entries=(), edges=(), call_keys=None, uni
             groups[kind] = None
             continue
         units = {name for row in selected for name in (
-            row['unit'], row['entry'], *fields(row['invokes']), *re.split(r'[/;]', row.get('proc_path', ''))
+            row['unit'], row['entry'] if kind != 'scheduled' else '',
+            *fields(row['invokes']), *re.split(r'[/;]', row.get('proc_path', ''))
         ) if is_unit(name)}
         pending = list(units)
         while pending:
@@ -7007,31 +7402,47 @@ def workflow_counts(rows, *, scheduled_entries=(), edges=(), call_keys=None, uni
         if unit_keys is not None:
             unit_keys.update(units)
 
-        gates = set()
+        gates, derived_gates, represented_gates = set(), set(), set()
         conditional = unknown = 0
         for row in selected:
             job_run = occurrence(row)
-            types = {kind.upper() for kind in fields(row['gate_type'])}
-            gates.update((job_run, 'registered', key) for key in fields(row['gate_key']))
+            gate_types = register_list(row['gate_type'])
+            types = set(gate_types)
+            for slot, key in enumerate(register_list(row['gate_key'])):
+                if kind == 'scheduled' and slot < len(gate_types) and gate_types[slot] == 'CROSS-DAY':
+                    continue  # Recompute this scheduled gate only from a proved link.
+                if key:
+                    gates.add((job_run, key))
             conditional += bool(types & {'IF', 'COND'})
             wait = row['external_wait'].strip()
             wait_unknown = wait.lower() in ('', 'unknown', 'candidate')
-            if not wait_unknown and wait.lower() not in ('no', '-') and 'WAIT' not in types:
-                gates.add((job_run, 'wait', wait))
+            if not wait_unknown and wait.lower() not in ('no', '-'):
+                wait_gate = (job_run, 'wait', wait)
+                derived_gates.add(wait_gate)
+                if 'WAIT' in types:
+                    represented_gates.add(wait_gate)
             start_day = day(row)
-            day_unknown = start_day is None
-            for key in fields(row.get('successor', '')):
+            links = register_list(row['successor'])
+            day_unknown = not links
+            for key in links:
                 if key == 'END':
+                    continue
+                if kind == 'scheduled' and (address(row), key) not in proved_links:
+                    day_unknown = True
                     continue
                 successor = by_step.get(key)
                 end_day = day(successor) if successor is not None else None
-                if end_day is None:
+                if start_day is None or end_day is None or occurrence(successor) not in by_run:
                     day_unknown = True
-                elif start_day is not None and start_day != end_day and 'CROSS-DAY' not in types:
-                    gates.add((job_run, 'cross-day', occurrence(successor)))
+                elif start_day != end_day:
+                    day_gate = (job_run, 'cross-day', occurrence(successor))
+                    derived_gates.add(day_gate)
+                    if kind != 'scheduled' and 'CROSS-DAY' in types:
+                        represented_gates.add(day_gate)
             unknown += wait_unknown or day_unknown
-        groups[kind] = len(units), len(selected), len(gates), conditional, unknown
-    return groups
+        gate_floor = len(gates) + len(derived_gates - represented_gates)
+        groups[kind] = len(units), len(selected), gate_floor, conditional, unknown
+    return groups, unrepresented
 
 
 def rate(model, registers, *, coverage='standalone'):
@@ -7039,8 +7450,10 @@ def rate(model, registers, *, coverage='standalone'):
     units = registers.get('units.csv', [])
     unit_register = 'units.csv' in registers
     unavailable = getattr(registers, 'unavailable', {})
-    edges = registers.get('call-edges.csv', [])
-    gaps = registers.get('gaps.csv', [])
+    edges = [row for row in registers.get('call-edges.csv', ())
+             if not score_field_issues(registers, 'call-edges.csv', EDGE_MEASURES, row)]
+    gaps = non_input_gap_rows(registers)
+    input_gaps = input_gap_rows(registers, diagnose=True)
     integrations = registers.get('integrations.csv', [])
     hits, examples = technology(model)
     works = registers.get('workflows.csv', [])
@@ -7141,14 +7554,17 @@ def rate(model, registers, *, coverage='standalone'):
         9: ('integrations.csv', 'call-edges.csv', 'units.csv'), 10: ('integrations.csv', 'units.csv'),
     }
 
-    def result(n, low, high, raw, reason, evidence, *, basis=None, needs=None, limitations=(), causes=()):
+    def result(n, low, high, raw, reason, evidence, *, basis=None, needs=None, detail_inputs=(), limitations=(), causes=()):
         name, weight = DIMENSIONS[n - 1]
         contributors = basis_for(n) if basis is None else list(basis)
         known_limits = set(limit for row in contributors for limit in fields(row.get('gap_id', '')))
         known_limits.update(limit for row in limitations for limit in fields(row.get('gap_id', '')))
-        missing = [name for name in (dependencies[n] if needs is None else needs)
-                   if not (unit_register if name == 'units.csv' else name in registers)]
+        missing = missing_score_inputs(registers, dependencies[n] if needs is None else needs)
         malformed = rating_field_issues(registers, n)
+        gap_faults = [(gap, issues) for gap, issues in score_gap_limit_faults(registers, dimension=n, linked=known_limits)
+                      if not is_input_gap(gap)]
+        if gap_faults:
+            malformed['gaps.csv'] = sorted({issue for _, issues in gap_faults for issue in issues})
         if missing or malformed or no_base or n == 10 and inside_unreadable:
             high = 4
         if n == 10 and inside_unreadable:
@@ -7166,17 +7582,15 @@ def rate(model, registers, *, coverage='standalone'):
         if low != high:
             if reason:
                 reasons.append(reason)
-            if 'gaps.csv' not in registers:
-                missing.append('gaps.csv')
-        reasons.extend(unavailable.get(name, f'{name} not provided to score') for name in missing)
+            missing.update(missing_score_inputs(registers, ('gaps.csv',)))
+        reasons.extend(missing.values())
 
-        matching_inputs = {row['gap_id'] for row in input_gap_rows(gaps, set(missing) | malformed.keys())}
-        applicable = [gap for gap in gaps if GAP_ID.fullmatch(gap['gap_id']) and (
-            gap['gap_id'] in matching_inputs
+        applicable = [gap for name, gap in input_gaps.items() if name in missing or name in detail_inputs]
+        applicable.extend(gap for gap in gaps if GAP_ID.fullmatch(gap['gap_id']) and (
+            any(gap is row for row, _ in gap_faults)
             or gap['gap_id'] in known_limits and (contains_dimension(gap, n) or gap in limitations
                                                   or n == 10 and gap in inside_gaps)
-            or low != high and not missing and contains_dimension(gap, n)
-            and not gap.get('gap_key', '').startswith(INPUT_GAP_PREFIXES))]
+            or low != high and not missing and contains_dimension(gap, n)))
         gap_ids = sorted({gap['gap_id'] for gap in applicable})
         reason_text = '; '.join(dict.fromkeys(reasons))
         if low != high and not gap_ids:
@@ -7277,6 +7691,8 @@ def rate(model, registers, *, coverage='standalone'):
     used_support_rows = add_cited_support(support_edges, {'CICS definition'})
     used_support_rows.extend(add_cited_support((row for row in works if row['wf_kind'] != 'online' and row['unit'] in live),
                                                {'control member'}))
+    line_owners = getattr(registers, 'line_owners', {})
+    support_scan_omissions = []
     for row in documented_rows:
         source = inside_sources[row['path']]
         if row['unit_type'] == 'program' and source.text is not None:
@@ -7302,9 +7718,12 @@ def rate(model, registers, *, coverage='standalone'):
                         if len(providers) == 1:
                             path, locator = next(iter(providers.items()))
                             support_at(path, locator)
-        if row['unit_type'] == 'job' and not row.get('lines_counted_in'):
-            # A literal SYSIN/SYSTSIN DD in a job can prove support without expanding a proc.
-            for card in jcl_cards(model.lines.get(source.path, [])):
+        if row['unit_type'] == 'job':
+            if owner := line_owners.get(row['unit_id']):
+                support_scan_omissions.append(f'{row["unit_id"]} shares generated source with {owner}')
+                continue
+            # Read the measured deck, not the surrounding COBOL if its owner could not be verified.
+            for card in jcl_cards(model.by_id[row['unit_id']].lines):
                 if card.op != 'DD' or card.name not in ('SYSIN', 'SYSTSIN'):
                     continue
                 arguments = params(card.args)
@@ -7329,11 +7748,15 @@ def rate(model, registers, *, coverage='standalone'):
     control_usage_known = ('workflows.csv' in registers or not any(row['unit_type'] == 'proc' for row in documented_rows)
                            or all(source.role != 'control member' or source.path in support_sites for source in read_support))
     support_lines_complete = support_complete and control_usage_known and all(path in model.lines for path in support_sites)
-    support_causes = []
+    support_causes = [cause for row in documented_rows
+                      for cause in score_field_issues(registers, 'units.csv', ('lines_counted_in',), row)]
+    support_inputs = []
     if transaction_roots and not edge_register:
         support_causes.append('CICS support providers are incomplete: ' + unavailable.get('call-edges.csv', 'call-edges.csv not provided'))
+        support_inputs.append('call-edges.csv')
     if not control_usage_known:
         support_causes.append('Active proc control members are unproved: ' + unavailable.get('workflows.csv', 'workflows.csv not provided'))
+        support_inputs.append('workflows.csv')
     lower_lines = scenario_lines['confirmed']
     upper_lines = sum_lines(matched)
     documented_lines = scenario_lines['documented']
@@ -7350,6 +7773,8 @@ def rate(model, registers, *, coverage='standalone'):
                                                        bool(documented_rows or support_sites)),
            'documented_unit_band': band(documented_lines, VOLUME_BANDS) if scenario_line_complete['documented'] else 'unknown',
            'documented_with_support_band': band(documented_lines + total_support, VOLUME_BANDS) if doc_and_support_complete else 'unknown'}
+    for index, omission in enumerate(support_scan_omissions, 1):
+        raw[f'support_scan_omission_{index}'] = omission
     for scenario in scenarios:
         registered_ids = {row['unit_id'] for row in selected_rows[scenario]}
         raw[f'{scenario}_units'] = show_total(len(scenarios[scenario]), scenario_complete[scenario],
@@ -7383,7 +7808,7 @@ def rate(model, registers, *, coverage='standalone'):
                                 *sorted(support_citations)])),
            basis=[*matched, *closure_edges, *used_support_rows],
            limitations=inside_gaps, causes=(*inventory_causes, *graph_causes, *scenario_causes, *support_causes),
-           needs=('units.csv',) if high == low else ('units.csv', 'call-edges.csv'))
+           needs=('units.csv',) if high == low else ('units.csv', 'call-edges.csv'), detail_inputs=support_inputs)
 
     confirmed = selected_rows['confirmed']
     b_top = sum_lines(row for row in confirmed if (number(row, 'vg_floor') or 0) > 10)
@@ -7460,10 +7885,14 @@ def rate(model, registers, *, coverage='standalone'):
     menu_transitions = [row for options in choices.values() for row, _ in options]
     table_sites = defaultdict(set)
     for row in transfer_rows:
-        sites = fields(row['sites'])
-        if (len(sites) == 1 and fields(row['resolution']) == ('resolved',)
-                and MENU_TABLE_TRANSFER in map(str.strip, fields(row['label_reason']))):
-            table_sites[row['from_unit'], sites[0]].add(row['to_unit'])
+        sites = register_list(row['sites'])
+        resolutions = register_list(row['resolution'])
+        if len(sites) != len(resolutions):
+            continue
+        reasons = {reason.strip() for reason in fields(row['label_reason'])}
+        for site, resolution in zip(sites, resolutions):
+            if site and resolution == 'resolved' and MENU_TABLE_TRANSFER_SITE + site in reasons:
+                table_sites[row['from_unit'], site].add(row['to_unit'])
     multiple_paths = (any(len({transfer for _, transfer in options}) > 1 for options in choices.values())
                       or any(len(targets) > 1 for targets in table_sites.values()))
 
@@ -7580,10 +8009,12 @@ def rate(model, registers, *, coverage='standalone'):
                    *sorted(layer_sites)]), limitations=inside_gaps)
 
     workflow_rows = [row for row in works if row['wf_kind'] in ('documented-batch', 'submitted-batch', 'single-job')]
-    scheduled_entries = scheduled_roots & job_ids
+    scheduled_jobs = scheduled_roots & job_ids
+    schedule_sites = (scheduled_successor_sites(model, {row['unit_id'] for row in matched} & job_ids)
+                      if scheduled_jobs else {})
     workflow_calls, workflow_units = set(), set()
-    work = workflow_counts(workflow_rows, scheduled_entries=scheduled_entries, edges=edges,
-                           call_keys=workflow_calls, unit_keys=workflow_units)
+    work, unrepresented_jobs = workflow_counts(workflow_rows, scheduled_jobs=scheduled_jobs, schedule_sites=schedule_sites,
+                                               edges=edges, call_keys=workflow_calls, unit_keys=workflow_units)
     raw = {}
     for kind, counts in work.items():
         prefix = kind.replace('-', '_')
@@ -7612,19 +8043,20 @@ def rate(model, registers, *, coverage='standalone'):
     work_reasons = []
     if not scheduled:
         work_reasons.append('No confirmed scheduled workflow could be established')
-    if scheduled_entries - {row['entry'] for row in workflow_rows}:
-        work_reasons.append('A scheduler-root job lacks an expanded batch workflow')
+    if unrepresented_jobs:
+        work_reasons.append('No unambiguous expanded occurrence for scheduled jobs: ' + ', '.join(sorted(unrepresented_jobs)))
     if scheduled and scheduled[-1]:
-        work_reasons.append('At least one scheduled wait or day link is unknown')
+        work_reasons.append('At least one scheduled wait, successor, or day link is unknown')
     if dim_gaps(6):
         work_reasons.append('Registered schedule or calendar limitations remain')
-    workflow_units.update(scheduled_entries)
+    workflow_units.update(scheduled_jobs)
     work_basis = [*workflow_rows, *(row for row in units if row['unit_id'] in workflow_units),
                   *(row for row in edges if (row['from_unit'], row['to_unit'], row['kind']) in workflow_calls)]
     result(6, low, 4 if work_reasons or 'gaps.csv' not in registers else low, raw, '',
            f'Python regex {QUERIES["scheduler_product"]} over readable evidence, including archives; '
-           'registered confirmed-scheduler entry jobs, expanded batch steps, gate keys by occurrence, '
-           'linked day offsets, and literal INSIDE CALL closure', basis=work_basis, causes=work_reasons)
+           'registered confirmed-scheduler jobs, expanded batch steps, gate keys by occurrence, '
+           'cited SCHEDULE JOB definitions with explicit OCCURRENCE and SUCCESSOR operands for scheduled day links, '
+           'and literal INSIDE CALL closure', basis=work_basis, causes=work_reasons)
 
     endpoints = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'confirmed'}
     candidates = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'candidate'} - endpoints
@@ -7645,38 +8077,23 @@ def rate(model, registers, *, coverage='standalone'):
     boundary_rows = []
     graph_rows = []
 
-    def endpoint_side(endpoint, *, state='present'):
-        if is_unit(endpoint):
-            return 'INSIDE'
-        path = transaction_defining_path(endpoint)
-        side, _, location = endpoint.partition(':')
-        if not path and side in ('INSIDE', 'OUTSIDE'):
-            path = location
-        if path in model.sources:
-            return model.sources[path].side
-        if side in ('INSIDE', 'OUTSIDE'):
-            return side
-        if state in ('missing', 'unknown') and (GAP_ID.fullmatch(endpoint) or endpoint.startswith('KEY:')):
-            return 'OUTSIDE'
-        return ''
-
     for row in edges:
         origin, target = pair = row['from_unit'], row['to_unit']
-        if row['target_state'] == 'platform' or any(end.startswith('PLATFORM:') for end in pair):
+        if (row['target_state'] == 'platform' or target.startswith('PLATFORM:')
+                or score_field_issues(registers, 'call-edges.csv', ('crosses_boundary',), row)):
             continue
         graph_rows.append(row)
         established = site_established(row)
         all_pairs.add(pair)
         if established:
             established_pairs.add(pair)
-        origin_side = endpoint_side(origin)
-        target_side = endpoint_side(target, state=row['target_state'])
-        crosses = origin_side != target_side if origin_side and target_side else row['crosses_boundary'] == 'yes'
-        if not crosses:
+        if row['crosses_boundary'] != 'yes':
             continue
         boundary_rows.append(row)
         if established:
             # Keep transactions distinct in the graph, but count their defining member as the peer.
+            origin_side = edge_endpoint_side(origin, model)
+            target_side = edge_endpoint_side(target, model, state=row['target_state'])
             peer = origin if origin_side == 'OUTSIDE' or target_side == 'INSIDE' else target
             peers.add(transaction_defining_path(peer) or peer.removeprefix('OUTSIDE:'))
             crossing.add(pair)
@@ -7700,7 +8117,8 @@ def rate(model, registers, *, coverage='standalone'):
     found_edges = 'call-edges.csv' in registers
     unknown_peers = any(row['peer_readiness'] == 'unknown' for row in boundary_rows)
     outside_gaps = [gap for gap in gaps if unreadable_gap_path(gap, 'OUTSIDE')]
-    opaque_paths = {path for path in model.universe.unreadable if endpoint_side(f'OUTSIDE:{path}') == 'OUTSIDE'}
+    opaque_paths = {path for path in model.universe.unreadable
+                    if path not in model.sources or model.sources[path].side == 'OUTSIDE'}
     opaque_paths.update(source.path for source in model.universe.sources
                         if source.side == 'OUTSIDE' and source.text is None
                         and (source.role == 'binary module' or is_compiled_module(source.path.rsplit('!', 1)[-1])))
@@ -7718,20 +8136,39 @@ def rate(model, registers, *, coverage='standalone'):
            causes=[f'Opaque OUTSIDE evidence: {path}' for path in sorted(opaque_paths)])
 
     db_rows = [row for row in integrations if row['type'] == 'shared-database-object']
-    shared_db = set()
+    shared_db, shared_db_sites = set(), set()
     unresolved_db_rows = []
+    # Database uses are attributed to source members, not generated jobs sharing the host path.
+    db_owners = {row['unit_id']: row['path'] for row in matched if model.ids.get(row['path']) == row['unit_id']}
+    source_shared = model.database.shared
     for row in db_rows:
-        kind = row['object_kind'].lower()
-        grain = ('segment' if re.search(r'\bsegment\b', kind) else 'table' if re.search(r'\btable\b', kind) else '')
-        if grain and row['endpoint']:
-            shared_db.add((grain, row['endpoint']))
-        if not grain or not row['endpoint'] or row['other_side_missing'] in ('yes', 'unknown'):
+        identity = shared_database_key(row)
+        owners = register_list(row['owning_unit'])
+        peers = row['outside_peers'].split(';')
+        covered = set()
+        if identity in source_shared and len(owners) == len(peers):
+            inside_uses = model.database.uses['INSIDE'][identity]
+            outside_uses = model.database.uses['OUTSIDE'][identity]
+            for index, source in shared_object_peers(row, model):
+                if not database_peer_source(source):
+                    continue
+                owner_path = db_owners.get(owners[index])
+                inside_sites = {site for path, site in inside_uses if path == owner_path}
+                outside_sites = {site for path, site in outside_uses if path == source.path}
+                if inside_sites and outside_sites:
+                    covered.add(index)
+                    shared_db_sites.update(inside_sites | outside_sites)
+        if covered:
+            shared_db.add(identity)
+        if not covered or any(peer != '-' and index not in covered for index, peer in enumerate(peers)):
             unresolved_db_rows.append(row)
     db_units = [row for row in units if row['db_refs']]
     open_db_units = [row for row in db_units if any(binding == 'symbolic' or state in ('missing', 'unknown')
                      for _, state, binding, _ in parse_refs(row['db_refs']))]
     db_sites = model.database.open_sites
     db_causes = [f'Unresolved {kind} at {joined(sorted(sites))}' for kind, sites in sorted(db_sites.items()) if sites]
+    db_causes.extend(sorted({issue for row in db_rows for issue in score_field_issues(
+        registers, 'integrations.csv', ('endpoint', 'object_kind', 'other_side_missing', 'owning_unit', 'outside_peers', 'gap_id'), row)}))
     if open_db_units:
         db_causes.append('Registered symbolic or missing database references: ' + joined(row['unit_id'] for row in open_db_units))
     if unresolved_db_rows:
@@ -7741,16 +8178,29 @@ def rate(model, registers, *, coverage='standalone'):
                          or inside_unreadable or db_causes or dim_gaps(9)) else low,
            dict(shared_database_objects=len(shared_db) if found else 'unknown', relational_sql_source_hits=hits['relational_sql']['source'],
                 ims_source_hits=hits['ims']['source'], relational_sql_query=QUERIES['relational_sql'], ims_query=QUERIES['ims']),
-           'Missing source or unresolved database objects can change the band', model.database.evidence,
-           basis=[*db_rows, *db_units, *live_missing_edges], limitations=inside_gaps, causes=db_causes)
+           'Missing source or unresolved database objects can change the band',
+           joined((model.database.evidence, *sorted(shared_db_sites))),
+           basis=[*db_rows, *db_units, *live_missing_edges],
+           limitations=[*inside_gaps, *integration_reference_gaps(gaps, unresolved_db_rows)], causes=db_causes)
 
-    dataset_rows = [(row, name_) for row in integrations if row['type'] == 'shared-dataset'
-                    and (name_ := dataset_name(row['endpoint']))]
-    names_ = {name_ for _, name_ in dataset_rows}
-    shared_dsn = [row for row, _ in dataset_rows]
-    incomplete_peers = [row for row in shared_dsn if row['other_side_missing'] not in ('no', '-')]
-    proved = sorted(row['int_id'] for row in shared_dsn if row['fragile_handoff'] in ('yes', 'proved'))
-    unproved = sorted(row['int_id'] for row in shared_dsn if row['fragile_handoff'] not in ('yes', 'proved', 'no', '-'))
+    dataset_rows = [row for row in integrations if row['type'] == 'shared-dataset']
+    shared_dsn = [row for row in dataset_rows if dataset_name(row['endpoint'])]
+    names_ = {dataset_name(row['endpoint']) for row in shared_dsn}
+    dsn_join_issues = {row['int_id']: issues for row in dataset_rows if (issues := score_field_issues(
+        registers, 'integrations.csv', ('owning_unit', 'outside_peers', 'gap_id'), row))}
+    incomplete_peers = [row for row in shared_dsn if row['other_side_missing'] not in ('no', '-')
+                        or any(GAP_ID.fullmatch(value) for column in ('owning_unit', 'outside_peers')
+                               for value in register_list(row[column]))
+                        or '' in row['outside_peers'].split(';')]
+    proved, unproved = [], []
+    for row in shared_dsn:
+        handoff_state, identity = row['fragile_handoff'], row['int_id']
+        if handoff_state in ('yes', 'proved') and identity not in dsn_join_issues:
+            proved.append(identity)
+        elif handoff_state not in ('no', '-'):
+            unproved.append(identity)
+    proved.sort()
+    unproved.sort()
     handoff = 'unknown' if not found else 'proved' if proved else 'unproved' if unproved else 'no'
 
     dsn_units = [row for row in units if row['dsn_refs']]
@@ -7770,21 +8220,25 @@ def rate(model, registers, *, coverage='standalone'):
     if has_unit_dsns:
         raw.update((f'definition_only_literal_{i}', name_) for i, name_ in enumerate(references_only, 1))
         if unknown_units:
-            raw['dataset_count_basis'] = 'Known union only; definition-only membership may change with complete unit references'
+            raw['dataset_count_basis'] = ('Known union only',
+                                          'Definition-only membership may change with complete unit references')
     for state, ids in (('proved', proved), ('unproved', unproved)):
         raw.update((f'{state}_handoff_{i}', id_) for i, id_ in enumerate(ids, 1))
     low = max(band(len(names_), SHARED_BANDS), 3 if proved else 0)
     # Each contributor retains its ID and gaps without duplicating every use's locator from integrations.csv.
     dsn_basis = [dict(row, evidence=next((site for site in fields(row.get('evidence', '')) if SITE_ID.fullmatch(site)), ''))
                  for row in (*shared_dsn, *dsn_units)]
+    dsn_causes = sorted({issue for issues in dsn_join_issues.values() for issue in issues})
+    if unproved:
+        dsn_causes.append('Unproved fragile hand-offs: ' + ', '.join(unproved))
     result(10, low, 4 if (partial or not found or 'gaps.csv' not in registers or inside_unreadable
-                          or incomplete_peers or unproved or dim_gaps(10)) else low,
+                          or incomplete_peers or dsn_causes or dim_gaps(10)) else low,
            raw, 'Unresolved hand-off, dataset definition, or other side can change the band',
            f'Python catalogue entry regex {CATALOGUE.pattern} over readable INSIDE catalogue members; '
            'DEFINE FILE DSNAME operands from INSIDE CICS definitions and instream CICS decks; '
            'registered literal unit dsn_refs and shared-dataset integrations, normalized to the GDG base',
-           basis=dsn_basis, limitations=inside_gaps,
-           causes=['Unproved fragile hand-offs: ' + ', '.join(unproved)] if unproved else [])
+           basis=dsn_basis, limitations=[*inside_gaps, *integration_reference_gaps(gaps, incomplete_peers)],
+           causes=dsn_causes)
     return rows
 
 
@@ -7806,8 +8260,7 @@ DECISION_TOPICS = {
 
 
 def names_readiness(value, category):
-    return any(re.fullmatch(rf'(?:readiness[ :_-]*|r){category}', token.strip(), re.I)
-               for token in fields(value))
+    return any(int(match[1]) == category for token in register_list(value) if (match := readiness_token(token)))
 
 
 def backlog_measure(backlog, category, *, database_present=False):
@@ -7863,18 +8316,43 @@ def valid_peer_readiness(value):
     return value in ('-', 'unknown') or peer_has_known_readiness(value)
 
 
-def shared_object_visible(row):
-    owner = row['owner'].strip().casefold()
-    if owner in ('', '-', 'unknown', 'unresolved', 'n/a') or row['other_side_missing'] != 'no':
+def integration_reference_gaps(gaps, rows):
+    references = {value for row in rows for column in ('owning_unit', 'outside_peers')
+                  for value in register_list(row[column]) if GAP_ID.fullmatch(value)}
+    return [gap for gap in gaps if gap['gap_id'] in references]
+
+
+def shared_object_peers(row, model):
+    """Yield the use positions and inventoried sources for present OUTSIDE peers."""
+    if row['other_side_missing'] != 'no':
+        return
+    for index, peer in enumerate(register_list(row['outside_peers'])):
+        side, _, path = peer.partition(':')
+        source = model.sources.get(path)
+        if (endpoint_kind(peer) == 'OUTSIDE' and source is not None and source.side == side
+                and path not in model.universe.unreadable):
+            yield index, source
+
+
+def database_peer_source(source):
+    if source.text is None:
         return False
-    peers, readiness_values = (register_list(row[key]) for key in ('outside_peers', 'peer_readiness'))
-    return (len(peers) == len(readiness_values) and all(peers) and all(readiness_values)
-            and any(peer.startswith('OUTSIDE:') and valid_endpoint(peer) and peer_has_known_readiness(value)
-                    for peer, value in zip(peers, readiness_values, strict=True)))
+    if source.role in UNITS:
+        return True
+    suffix = PurePosixPath(source.path).suffix.lower()
+    return (source.role in ('unattributed', 'control member')
+            and (EXTENSIONS.get(suffix) in UNITS or suffix in ('.sql', '.ddl', '.dclgen', '.psb', '.dbd')))
+
+
+def shared_object_visible(row, model):
+    owner = row['owner'].strip().casefold()
+    return owner not in ('', '-', 'unknown', 'unresolved', 'n/a') and any(shared_object_peers(row, model))
 
 
 LABEL_STRENGTH = ('CONFIRMED', 'INFERRED', 'ASSUMED', 'REQUIRES-SME')
-INPUT_GAP_PREFIXES = ('KEY:register:', 'KEY:score-input:', 'KEY:input:')
+# Assessment registers are on neither side of the application boundary.
+SCORE_INPUT_GAP_KEYS = {name: pregap('score-input', side=f'ASSESSMENT:{OUT.as_posix()}', name=name)
+                        for name in INPUT_FIELDS}
 
 
 def weakest_label(rows, *, default='INFERRED'):
@@ -7903,21 +8381,34 @@ def missing_score_inputs(registers, names):
             for name in names if name not in registers}
 
 
-def input_gap_rows(gaps, names):
-    """Join missing inputs by basename, never merely by affected category."""
-    basenames = [rf'(?<![\w.-]){re.escape(name)}(?![\w.-])' for name in names]
-    if not basenames:
-        return
-    basename = '(?:' + '|'.join(basenames) + ')'
-    failure = r'\b(?:absent|unavailable|unreadable|invalid|missing|blocked|omitted|not supplied)\b'
-    named_input = re.compile(basename, re.I)
-    input_failure = re.compile(rf'{failure}\s+(?:(?:score )?(?:register|input)\s+)?{basename}'
-                               rf'|{basename}\s*(?::\s*|(?:is|was)\s+)?{failure}', re.I)
-    for row in gaps:
-        key, item = row.get('gap_key', ''), row.get('item', '')
-        if GAP_ID.fullmatch(row.get('gap_id', '')) and (
-                key.startswith(INPUT_GAP_PREFIXES) and named_input.search(key) or not key and input_failure.search(item)):
-            yield row
+def input_gap_rows(registers, *, diagnose=False):
+    """Return admitted ledger rows keyed by the missing score input basename."""
+    missing = missing_score_inputs(registers, SCORE_INPUT_GAP_KEYS)
+    if not missing:
+        return {}
+    if 'gaps.csv' in missing:
+        if diagnose:
+            warn('gaps.csv: gap ledger unavailable; supply the completed ledger via --read to link missing score inputs')
+        return {}
+    by_key = {row['gap_key']: row for row in registers['gaps.csv']
+              if row.get('gap_key') and GAP_ID.fullmatch(row.get('gap_id', ''))}
+    matches = {}
+    for name in missing:
+        key = SCORE_INPUT_GAP_KEYS[name]
+        if key in by_key:
+            matches[name] = by_key[key]
+        elif diagnose:
+            warn(f'{name}: register gap_key {key} in gaps.csv with an assigned GAP ID before publishing dependent results')
+    return matches
+
+
+def is_input_gap(row):
+    return row.get('gap_key', '') in SCORE_INPUT_GAP_KEYS.values()
+
+
+def non_input_gap_rows(registers):
+    """Keep input-scoped rows out of generic evidence-limit matching."""
+    return [row for row in registers.get('gaps.csv', ()) if not is_input_gap(row)]
 
 
 class ReadinessCounts(list):
@@ -7939,7 +8430,7 @@ def registered_fan_out_bounds(registers, edges, unit_ids):
         if (origin not in unit_ids or edge['kind'] in ('entry', 'return-transid')
                 or edge['target_state'] == 'platform'):
             continue
-        if score_field_issues(registers, 'call-edges.csv', ('target_state', 'resolution', 'to_unit'), edge):
+        if score_field_issues(registers, 'call-edges.csv', EDGE_MEASURES, edge):
             if target:
                 possible[origin].add(target)
             else:
@@ -7955,7 +8446,8 @@ def readiness(registers, model):
     edges = registers.get('call-edges.csv', [])
     integrations = registers.get('integrations.csv', [])
     backlog = registers.get('backlog.csv', [])
-    gaps = registers.get('gaps.csv', [])
+    gaps = non_input_gap_rows(registers)
+    input_gaps = input_gap_rows(registers)
     result = ReadinessCounts()
     basis = defaultdict(lambda: defaultdict(list))
     invalid = defaultdict(lambda: defaultdict(set))
@@ -7983,8 +8475,7 @@ def readiness(registers, model):
             if is_unit(origin) or (path := transaction_defining_path(origin)) and path not in model.sources:
                 unattributed.add(origin)
             continue
-        presence_key = 'sites' if state == 'unknown' else 'to_unit'
-        if usable(1, 'call-edges.csv', edge, 'target_state', presence_key):
+        if usable(1, 'call-edges.csv', edge, *EDGE_MEASURES):
             basis[1]['call-edges.csv'].append(edge)
             if state == 'unknown':
                 for site in fields(edge['sites']):
@@ -7992,7 +8483,7 @@ def readiness(registers, model):
             else:
                 target = ('target', edge['to_unit'])
                 presence[target] = presence.get(target, False) or state == 'present'
-        if transfer and usable(2, 'call-edges.csv', edge, 'target_state', 'sites', 'resolution'):
+        if transfer and usable(2, 'call-edges.csv', edge, *EDGE_MEASURES):
             basis[2]['call-edges.csv'].append(edge)
             for site, resolution in zip(fields(edge['sites']), fields(edge['resolution']), strict=True):
                 key = 'transfer', site
@@ -8045,28 +8536,37 @@ def readiness(registers, model):
     signals = {}
     for row in backlog:
         if (usable(4, 'backlog.csv', row, 'kind') and row['kind'] == 'signal'
-                and usable(4, 'backlog.csv', row, 'signal_type', 'unit_id', 'label')):
+                and usable(4, 'backlog.csv', row, 'signal_type', 'unit_id', 'label', 'gap_id', 'occurrences', 'evidence')):
             key = row['signal_type'], row['unit_id']
             signals[key] = signals.get(key, True) and row['label'] in good
             basis[4]['backlog.csv'].append(row)
     confidence = list(signals.values())
     confidence_registers = ('units.csv', 'call-edges.csv', 'dead-code.csv', 'integrations.csv', 'workflows.csv')
+    reference_columns = {'call-edges.csv': EDGE_MEASURES, 'workflows.csv': ('successor', 'gap_id'),
+                         'integrations.csv': ('owning_unit', 'outside_peers', 'gap_id', 'evidence')}
+    usable(4, 'workflows.csv', None, *WORKFLOW_ROW_FIELDS)  # Also accounts for excluded rows.
     for name in confidence_registers:
+        columns = reference_columns.get(name, ())
         for row in registers.get(name, []):
             if name == 'dead-code.csv' and row['row_kind'] != 'finding':
                 continue
-            if (name == 'call-edges.csv' and not is_inside_origin(row['from_unit'], model)
+            if (name == 'call-edges.csv' and row['from_unit'] and not is_inside_origin(row['from_unit'], model)
                     and is_inside_origin(row['to_unit'], model)):
                 continue
-            columns = ('label', 'from_unit', 'to_unit') if name == 'call-edges.csv' else ('label',)
-            if usable(4, name, row, *columns):
+            if usable(4, name, row, 'label', *columns):
                 basis[4][name].append(row)
                 confidence.append(row['label'] in good)
-    basis[5]['integrations.csv'] = [row for row in integrations
-                                   if usable(5, 'integrations.csv', row, 'type') and row['type'] in SHARED_TYPES
-                                   and usable(5, 'integrations.csv', row, 'owner', 'other_side_missing',
-                                              'outside_peers', 'peer_readiness')]
-    visibility = [shared_object_visible(row) for row in basis[5]['integrations.csv']]
+    shared_joins = ('owning_unit', 'outside_peers')
+    visibility_inputs = ['integrations.csv']
+    for row in integrations:
+        if not usable(5, 'integrations.csv', row, 'type') or row['type'] not in SHARED_TYPES:
+            continue
+        if usable(5, 'integrations.csv', row, *shared_joins, 'owner', 'other_side_missing'):
+            basis[5]['integrations.csv'].append(row)
+        elif ('units.csv' not in visibility_inputs
+              and score_field_issues(registers, 'integrations.csv', shared_joins, row, missing_roster='units.csv')):
+            visibility_inputs.append('units.csv')
+    visibility = [shared_object_visible(row, model) for row in basis[5]['integrations.csv']]
 
     unreadable, missing_units, has_source = reference_coverage(model, units, gaps)
     roster_gaps = {ident for row in units if row['path'] in unreadable or row['unit_id'] in missing_units
@@ -8101,18 +8601,19 @@ def readiness(registers, model):
                             + ', '.join(sorted(edge_deficits)))
 
     dependencies = (('units.csv', 'call-edges.csv'), ('units.csv', 'call-edges.csv'), ('backlog.csv',),
-                    ('backlog.csv', *confidence_registers), ('integrations.csv',), ('backlog.csv',))
+                    ('backlog.csv', *confidence_registers), visibility_inputs, ('backlog.csv',))
     values = (presence.values(), static.values(), required.values(), confidence, visibility, decisions.values())
     missing_topics = {3: (absent_artifacts, ARTIFACT_TOPICS), 6: (absent_decisions, DECISION_TOPICS)}
     for index, (measure, needed) in enumerate(zip(values, dependencies, strict=True), 1):
         missing = missing_score_inputs(registers, needed)
         bad_fields = invalid[index]
         blockers = [*missing.values(), *(cause for causes in bad_fields.values() for cause in sorted(causes))]
-        gap_inputs = missing.keys() | bad_fields.keys()
-        if index in (1, 2) and edge_deficits:
-            gap_inputs.add('call-edges.csv')
-        limits = {row['gap_id']: row for row in input_gap_rows(gaps, gap_inputs)
-                  if not row.get('limits_classifications') or names_readiness(row['limits_classifications'], index)}
+        limits = {input_gaps[name]['gap_id']: input_gaps[name] for name in missing if name in input_gaps}
+        for gap, issues in score_gap_limit_faults(registers, category=index):
+            if is_input_gap(gap):
+                continue
+            limits[gap['gap_id']] = gap
+            blockers.extend(cause for cause in issues if cause not in blockers)
         if index in (1, 2):
             blockers.extend(ref_blockers)
             for gap in gaps:
@@ -8199,6 +8700,7 @@ class ScoreInputs(dict):
         super().__init__()
         self.unavailable = {}
         self.invalid_fields = {}
+        self.line_owners = {}
         self._issues = {}
 
     def admit(self, name, rows, issues):
@@ -8210,23 +8712,30 @@ class ScoreInputs(dict):
             warn(issue.message)
             for column in issue.columns:
                 by_column[column].append(issue)
-                if issue.row is not None:
+                preserve_positions = (name == 'call-edges.csv' and column in EDGE_SITE_FIELDS
+                                      or name == 'integrations.csv' and column in ('owning_unit', 'outside_peers'))
+                preserve_limits = name == 'gaps.csv' and column.startswith('limits_')
+                joined_gaps = name == 'integrations.csv' and column == 'gap_id'
+                if issue.row is not None and not (preserve_positions or preserve_limits or joined_gaps):
                     issue.row[column] = ''
         self._issues[name] = by_column
         self.invalid_fields[name] = frozenset(by_column)
 
-    def field_issues(self, name, columns, row=None):
+    def field_issues(self, name, columns, row=None, *, missing_roster=None):
         """Return safe causes for fields used by a calculation, optionally at one row."""
         indexed = self._issues.get(name, {})
-        return tuple(sorted({issue.message for column in columns for issue in indexed.get(column, ())
-                             if row is None or issue.row is None or issue.row is row}))
+        return tuple(sorted({issue.summary or issue.message for column in columns for issue in indexed.get(column, ())
+                             if (row is None or issue.row is None or issue.row is row)
+                             and (missing_roster is None or issue.missing_roster == missing_roster)}))
 
 
-def score_field_issues(registers, name, columns, row=None):
-    return registers.field_issues(name, columns, row) if isinstance(registers, ScoreInputs) else ()
+def score_field_issues(registers, name, columns, row=None, *, missing_roster=None):
+    return (registers.field_issues(name, columns, row, missing_roster=missing_roster)
+            if isinstance(registers, ScoreInputs) else ())
 
 
-EDGE_MEASURES = ('from_unit', 'to_unit', 'target_state', 'resolution')
+EDGE_REFERENCES = ('from_unit', 'to_unit', 'gap_id')
+EDGE_MEASURES = (*EDGE_REFERENCES, *EDGE_SITE_FIELDS, 'kind', 'target_state')
 UNIT_ROSTER = ('path', 'unit_type', 'line_start', 'root_evidence')
 RATING_FIELDS = {
     1: {'units.csv': (*UNIT_ROSTER, 'active_lines')},
@@ -8235,13 +8744,13 @@ RATING_FIELDS = {
     4: {'units.csv': (*UNIT_ROSTER, 'active', 'active_lines', 'fan_out'), 'call-edges.csv': EDGE_MEASURES},
     5: {'units.csv': ('unit_type', 'root_evidence')},
     6: {'units.csv': ('unit_type', 'root_evidence'), 'call-edges.csv': EDGE_MEASURES,
-        'workflows.csv': ('wf_kind', 'entry', 'unit', 'invokes', 'proc_path', 'occurrence',
+        'workflows.csv': (*WORKFLOW_ROW_FIELDS, 'occurrence', 'gap_id',
                           'gate_key', 'gate_type', 'gate_condition', 'external_wait', 'day_offset', 'successor')},
     7: {'units.csv': ('active',), 'call-edges.csv': EDGE_MEASURES,
         'integrations.csv': ('type', 'endpoint', 'd7_scope')},
     8: {'units.csv': ('active',), 'call-edges.csv': (*EDGE_MEASURES, 'crosses_boundary', 'peer_readiness')},
     9: {'units.csv': ('active', 'db_refs'), 'call-edges.csv': EDGE_MEASURES,
-        'integrations.csv': ('type', 'endpoint', 'object_kind', 'other_side_missing')},
+        'integrations.csv': ('type',)},
     10: {'units.csv': ('dsn_refs',), 'integrations.csv': ('type', 'endpoint', 'other_side_missing', 'fragile_handoff')},
 }
 
@@ -8249,6 +8758,29 @@ RATING_FIELDS = {
 def rating_field_issues(registers, dimension):
     return {name: issues for name, columns in RATING_FIELDS.get(dimension, {}).items()
             if (issues := score_field_issues(registers, name, columns))}
+
+
+def score_gap_limit_faults(registers, *, dimension=None, category=None, linked=()):
+    """Keep an unreadable limit open without attributing it to a different gap."""
+    faults = []
+    measures = ('item', 'evidence', 'method', 'label', 'label_reason', 'band_effect',
+                'limits_dimensions', 'limits_classifications')
+    for gap in registers.get('gaps.csv', ()):
+        issues = score_field_issues(registers, 'gaps.csv', measures, gap)
+        if not issues:
+            continue
+        if dimension is not None:
+            unread_limit = (score_field_issues(registers, 'gaps.csv', ('limits_dimensions',), gap)
+                            or not gap['limits_dimensions']
+                            and score_field_issues(registers, 'gaps.csv', ('band_effect',), gap))
+            relevant = (contains_dimension(gap, dimension)
+                        or unread_limit and (dimension >= 6 or gap['gap_id'] in linked))
+        else:
+            unread_limit = score_field_issues(registers, 'gaps.csv', ('limits_classifications',), gap)
+            relevant = names_readiness(gap['limits_classifications'], category) or unread_limit
+        if relevant:
+            faults.append((gap, issues))
+    return faults
 
 
 def empty_register_reason(name, model, admitted):
@@ -8284,41 +8816,213 @@ def empty_register_reason(name, model, admitted):
 
 def score_gap_links(name, rows, index, issues):
     """Use available first-pass measures without exporting interim identifiers."""
-    unlinked = set()
+    ledger_missing = index is None
+    reason = 'gaps.csv ledger unavailable' if ledger_missing else 'no GAP ID in gaps.csv for scoped key'
+    index = index or {}
+
+    def report(position, row, column):
+        summary = f'{name}: {column}: {reason}' if ledger_missing else ''
+        issues.append(RegisterIssue((column,), f'{name}: row {position}, {column}: {reason}', row, summary))
+
     for position, row in enumerate(rows, 2):
-        for column in ('from_unit', 'to_unit'):
-            value = row.get(column, '')
-            if scoped_gap_key(value):
-                if value in index:
-                    row[column] = index[value]
-                else:
-                    issues.append(RegisterIssue((column,),
-                                                f'{name}: row {position}, {column}: no GAP ID in gaps.csv', row))
-        if 'gap_id' not in row:
-            continue
+        value = row.get('to_unit', '')
+        if scoped_gap_key(value):
+            if value in index:
+                row['to_unit'] = index[value]
+            else:
+                report(position, row, 'to_unit')
         ids = set()
-        for value in fields(row['gap_id']):
+        for value in register_list(row['gap_id']):
             if value in index:
                 ids.add(index[value])
             elif scoped_gap_key(value):
-                fallback = row.get('path') or next(iter(fields(row.get('evidence', ''))), '')
-                unlinked.add(gap_location(value, fallback))
+                report(position, row, 'gap_id')
             else:
                 ids.add(value)
         row['gap_id'] = joined(sorted(ids))
-    for location in sorted(unlinked):
-        warn(f'{name}: no GAP ID in gaps.csv at {location}')
+
+
+SCORE_REFERENCES = {
+    'call-edges.csv': ('from_unit', 'to_unit'),
+    'workflows.csv': ('entry', 'unit', 'invokes', 'proc_path', 'successor'),
+    'integrations.csv': ('owning_unit', 'outside_peers'),
+    'backlog.csv': ('unit_id',),
+}
+
+
+def score_register_joins(admitted, problems, model):
+    """Resolve references after first-pass keys, without using unapproved CSVs."""
+    roster_names = {'UNIT': 'units.csv', 'GAP': 'gaps.csv'}
+    ids = {kind: {row[f'{kind.lower()}_id'] for row in admitted[name]} if name in admitted else None
+           for kind, name in roster_names.items()}
+    transactions = (None if model is None else
+                    {f'TRAN:{source.path}:{name}' for (_, name), entries in model.trans.items()
+                     for source, *_ in entries})
+
+    def report(name, position, row, column, reason, *, shared_cause='', missing_roster=''):
+        summary = f'{name}: {column}: {shared_cause}' if shared_cause else ''
+        problems[name].append(RegisterIssue((column,), f'{name}: row {position}, {column}: {reason}',
+                                            row, summary, missing_roster))
+
+    def unresolved(value):
+        kind = endpoint_kind(value)
+        if kind in ids:
+            if ids[kind] is None:
+                return f'{kind} roster unavailable'
+            if value not in ids[kind]:
+                return f'dangling {kind} reference {value}'
+        elif kind == 'OUTSIDE' and model is not None:
+            source = model.sources.get(value.partition(':')[2])
+            if source is None or source.side != 'OUTSIDE':
+                return 'OUTSIDE reference has no matching OUTSIDE member in the evidence inventory'
+        elif kind == 'TRAN' and transactions is not None and value not in transactions:
+            return 'TRAN reference has no matching transaction definition in the evidence inventory'
+        return ''
+
+    aligned_unknowns = {'workflows.csv': ('gate_key', ('gate_condition',)),
+                        'integrations.csv': ('owning_unit', INTEGRATION_UNKNOWNS)}
+    for name in (*SCORE_REFERENCES, 'units.csv'):
+        for position, row in enumerate(admitted.get(name, ()), 2):
+            for column in (*SCORE_REFERENCES.get(name, ()), 'gap_id'):
+                values = re.split(r'[/;]', row[column]) if column == 'proc_path' else register_list(row[column])
+                for slot, value in enumerate(values, 1):
+                    if reason := unresolved(value):
+                        kind = endpoint_kind(value)
+                        missing_roster = roster_names[kind] if ids.get(kind, ()) is None else ''
+                        report(name, position, row, column, f'item {slot}: {reason}',
+                               shared_cause=reason if missing_roster else '', missing_roster=missing_roster)
+            if name == 'call-edges.csv':
+                origin = edge_endpoint_side(row['from_unit'], model)
+                target = edge_endpoint_side(row['to_unit'], model, state=row['target_state'])
+                platform = row['target_state'] == 'platform' or endpoint_kind(row['to_unit']) == 'PLATFORM'
+                expected = 'no' if platform else yes(origin != target) if origin and target else ''
+                if expected and row['crosses_boundary'] in ('yes', 'no') and row['crosses_boundary'] != expected:
+                    report(name, position, row, 'crosses_boundary', 'stored crossing flag contradicts endpoint sides')
+            if name in aligned_unknowns:
+                key, columns = aligned_unknowns[name]
+                arity = len(register_list(row[key]))
+                gap_ids = {value for value in register_list(row['gap_id']) if GAP_ID.fullmatch(value)}
+                if arity and gap_ids and not gap_ids.intersection(ids['GAP'] or ()):
+                    for column in columns:
+                        slots = row[column].split(';')
+                        if len(slots) == arity and '' in slots:
+                            if ids['GAP'] is None:
+                                report(name, position, row, column, 'cannot validate unknown slot: GAP roster unavailable',
+                                       shared_cause='cannot validate unknown slots: GAP roster unavailable',
+                                       missing_roster='gaps.csv')
+                            else:
+                                report(name, position, row, column, 'unknown slot has no registered GAP ID')
+            if name == 'integrations.csv':
+                # Retain registered limitations even if another ID in the same list is invalid.
+                row['gap_id'] = joined(value for value in register_list(row['gap_id']) if value in (ids['GAP'] or ()))
+
+    signals = [(position, row) for position, row in enumerate(admitted.get('backlog.csv', ()), 2)
+               if row['kind'] == 'signal' and row['signal_type'] in SIGNAL_TYPES and UNIT_ID.fullmatch(row['unit_id'])]
+    signal_keys = ('signal_type', 'unit_id', 'label')
+    signal_counts = Counter(tuple(row[column] for column in signal_keys) for _, row in signals)
+    for position, row in signals:
+        if signal_counts[tuple(row[column] for column in signal_keys)] > 1:
+            report('backlog.csv', position, row, 'signal_type', 'duplicate signal type/unit/label key')
+
+    name = 'workflows.csv'
+    if name not in admitted:
+        return
+    rows = admitted[name]
+    keys = Counter((row['wf_id'], row['step_order']) for row in rows)
+    kinds = defaultdict(set)
+    for row in rows:
+        kinds[row['wf_id']].add(row['wf_kind'])
+    for position, row in enumerate(rows, 2):
+        if keys[row['wf_id'], row['step_order']] > 1:
+            report(name, position, row, 'step_order', 'duplicate workflow step ID')
+        if len(kinds[row['wf_id']]) > 1:
+            report(name, position, row, 'wf_kind', 'workflow ID has conflicting kinds')
+    rejected, roster_available = workflow_rejections(problems[name])
+    recorded, admitted_destinations = set(), set()
+    for row in rows:
+        online = row['wf_kind'] == 'online'
+        key = online, row['wf_id'], row['state_key'] if online else row['step_order']
+        recorded.add(key)
+        if roster_available and id(row) not in rejected:
+            admitted_destinations.add(key)
+    for position, row in enumerate(rows, 2):
+        online = row['wf_kind'] == 'online'
+        key_pattern = STATE_ID if online else STEP_ID
+        for value in register_list(row['successor']):
+            workflow, separator, key = value.partition('/')
+            if not (separator and WORKFLOW_ID.fullmatch(workflow) and re.fullmatch(key_pattern, key)):
+                continue
+            destination = online, workflow, key
+            if destination in admitted_destinations:
+                continue
+            if not roster_available:
+                reason, shared = 'workflow successor roster unavailable', True
+            elif destination in recorded:
+                reason, shared = 'workflow successor refers to an unadmitted destination', True
+            else:
+                reason, shared = f'dangling workflow successor {value}', False
+            report(name, position, row, 'successor', reason, shared_cause=reason if shared else '')
+
+
+def score_line_owners(rows, issues, model):
+    """Only a measured generated job and its enclosing registered program can share lines."""
+    roster = {row['unit_id']: row for row in rows}
+    owners = {}
+
+    def matches_span(row, measured):
+        return all(valid_count(row[column], minimum=1) and int(row[column]) == bound
+                   for column, bound in (('line_start', measured.start), ('line_end', measured.end)))
+
+    for position, row in enumerate(rows, 2):
+        unit = model.by_id.get(row['unit_id']) if model is not None else None
+        owner_id = row['lines_counted_in']
+        if not owner_id and not (unit and unit.host):
+            continue
+        if owner_id and not UNIT_ID.fullmatch(owner_id):
+            continue  # The row validator already diagnosed the malformed ID.
+        owner = roster.get(owner_id)
+        if not owner_id:
+            reason = 'generated job has no line owner'
+        elif owner is None:
+            reason = f'line owner {owner_id} unavailable in units.csv'
+        elif model is None:
+            reason = 'measured generating unit unavailable'
+        else:
+            measured_owner = model.by_id.get(owner_id)
+            if (unit and measured_owner and unit.host == owner_id and row['unit_type'] == unit.kind == 'job'
+                    and owner['unit_type'] == measured_owner.kind == 'program' and not owner['lines_counted_in']
+                    and row['path'] == owner['path'] == unit.source.path == measured_owner.source.path
+                    and matches_span(row, unit) and matches_span(owner, measured_owner)
+                    and measured_owner.start <= unit.start <= unit.end <= measured_owner.end):
+                owners[row['unit_id']] = owner_id
+                continue
+            reason = f'{owner_id} is not the enclosing measured generator of this job'
+        issues.append(RegisterIssue(('lines_counted_in',), f'units.csv: row {position}, lines_counted_in: {reason}', row))
+    return owners
+
+
+def workflow_rejections(issues):
+    affected_rows = {id(issue.row) for issue in issues if any(column in WORKFLOW_ROW_FIELDS for column in issue.columns)}
+    return affected_rows, id(None) not in affected_rows
 
 
 def load_score_inputs(requested, model=None, *, universe=None):
     registers = ScoreInputs()
     admitted, problems = {}, {}
+    evidence = universe if universe is not None else getattr(model, 'universe', None)
+
+    @cache
+    def evidence_line_count(path):
+        source = evidence.by.get(path)
+        return len(source.lines) if source is not None else 0
+
     for name in INPUT_FIELDS:
         try:
             if name not in requested:
                 raise AssessmentError(f'Score input not authorized: {name}')
             issues = []
-            admitted[name] = read_register(name, issues=issues)
+            admitted[name] = read_register(name, issues=issues,
+                                           evidence_line_count=evidence_line_count if evidence is not None else None)
             problems[name] = issues
         except AssessmentError as exc:
             warn(str(exc))
@@ -8329,16 +9033,24 @@ def load_score_inputs(requested, model=None, *, universe=None):
         model = registers.model = Model(universe)
     empty_reasons = {name: empty_register_reason(name, model, admitted)
                      for name, rows in admitted.items() if not rows}
-    index = {row['gap_key']: row['gap_id'] for row in gaps if row['gap_key']}
-    for name, rows in admitted.items():
-        reason = empty_reasons.get(name)
+    for name, reason in empty_reasons.items():
         if reason:
             message = f'{name}: header-only register; {reason}'
             warn(message)
             registers.unavailable[name] = message
-            continue
-        if name in ('units.csv', 'call-edges.csv'):
-            score_gap_links(name, rows, index, problems[name])
+            del admitted[name]
+    index = ({row['gap_key']: row['gap_id'] for row in gaps if row['gap_key']}
+             if 'gaps.csv' in admitted else None)
+    for name in ('units.csv', 'call-edges.csv'):
+        if name in admitted:
+            score_gap_links(name, admitted[name], index, problems[name])
+    score_register_joins(admitted, problems, model)
+    if 'units.csv' in admitted:
+        registers.line_owners = score_line_owners(admitted['units.csv'], problems['units.csv'], model)
+    for name, rows in admitted.items():
+        if name == 'workflows.csv':
+            rejected, roster_available = workflow_rejections(problems[name])
+            rows = [row for row in rows if roster_available and id(row) not in rejected]
         registers.admit(name, rows, problems[name])
     return registers
 
@@ -8355,36 +9067,59 @@ def run(args):
         for name in selected:
             try:
                 previous[name] = output_entry(directory, name)
+            except AssessmentError as exc:
+                warn(str(exc))
             except OSError as exc:
-                raise AssessmentError(f'{name}: cannot check destination ({type(exc).__name__})') from None
-        outputs = prepare_outputs(args, selected)
-        publish_registers(directory, previous, {name: outputs[name] for name in selected})
-    return 0
+                warn(f'{name}: cannot check destination ({type(exc).__name__})')
+        if not previous:
+            return 1
+        outputs, incomplete = prepare_outputs(args, tuple(previous))
+        published = 0
+        for name, entry in previous.items():
+            if name not in outputs:
+                continue
+            try:
+                publish_register(directory, name, entry, outputs[name])
+            except AssessmentError as exc:
+                warn(str(exc))
+            except (OSError, UnicodeError, csv.Error, ValueError) as exc:
+                cause = getattr(exc, 'strerror', None) or type(exc).__name__
+                warn(f'{name}: publication failed ({cause})')
+            else:
+                print(f'published\t{name}', flush=True)
+                published += 1
+    return int(incomplete or published != len(selected))
 
 
 def prepare_outputs(args, selected):
     universe = Universe.load(args.evidence)
+    incomplete = False
     if args.mode == 'metrics':
         gap_map = None
         if args.pass_number == 2:
             gaps = read_register('gaps.csv')
-            gap_map, dead_classes = annotations(gaps, read_register('dead-code.csv'))
+            gap_map = annotations(gaps)
             universe.restore_unreadable(gaps)
         model = Model(universe)
         outputs = collect_metrics(model)
-        report_cics_gaps(model, gap_map)
+        if gap_map is not None:
+            annotate_dead_classes(model, outputs['units.csv'])
+        try:
+            report_cics_gaps(model, gap_map)
+        except AssessmentError as exc:
+            # Report the ledger failure without discarding outputs that map all their keys.
+            warn(str(exc))
+            incomplete = True
         if gap_map is not None:
             for name in selected:
                 try:
                     map_gaps(outputs[name], gap_map)
                 except AssessmentError as exc:
-                    raise AssessmentError(f'{name}: {exc}') from None
+                    warn(f'{name}: {exc}')
+                    del outputs[name]
+                    continue
                 if name == 'call-edges.csv':
                     outputs[name].sort(key=lambda row: (row['from_unit'], row['to_unit'], row['kind']))
-                if name == 'units.csv':
-                    for row in outputs[name]:
-                        if row['active'] == 'no':
-                            row['dead_class'] = dead_classes.get(row['unit_id'], '')
     else:
         registers = load_score_inputs(args.read, universe=universe)
         model = registers.model
@@ -8393,7 +9128,7 @@ def prepare_outputs(args, selected):
         if 'score.csv' in selected:
             outputs['score.csv'] = [score_row(dimensions, readiness(registers, model),
                                               registers.get('gaps.csv', []), args.snapshot, args.run_date)]
-    return outputs
+    return outputs, incomplete
 
 
 def main():
