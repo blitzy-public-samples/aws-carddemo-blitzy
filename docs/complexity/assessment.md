@@ -37,7 +37,7 @@
 
 CardDemo's source shows a stateful online application tied to batch processing and shared record files, but leaves the scheduled workload and parts of the application boundary unresolved.
 
-**Model v2.2:** **42.50–93.75 / 100** · width **51.25** · **PROVISIONAL** · evidence assessed **30.0%**. Readiness: **0.0% · Low** (FINAL). Source: [score.csv](score.csv) and [dimension evidence](dimensions.csv). The score estimates modernization complexity, not business priority; readiness measures visibility of the information needed to schedule the work.
+**Model v2.2:** **42.50–93.75 / 100** · width **51.25** · **PROVISIONAL** · evidence assessed **30.0%**. Readiness: **0.0% · Low** (FINAL). Both figures from [score.csv](score.csv) are `script` / **REQUIRES-SME**; see [dimension evidence](dimensions.csv) and the [readiness inputs](#14-readiness). The score estimates modernization complexity, not business priority; readiness measures visibility of the information needed to schedule the work.
 
 No baseline supplied; the score is absolute and not comparable to other applications.
 
@@ -46,16 +46,16 @@ No owner-fixed facts were supplied.
 Five facts explain the score and its width:
 
 1. **Branching already sets a high floor (D2, [GAP-0162](gaps.csv)).** Source establishes enough decisions in confirmed-root programs to put the control-flow floor in band 3; the script does not prove compiler-level control flow [app/cbl/COACTUPC.cbl:862-864], [app/cbl/COACTUPC.cbl:979-981].
-2. **Record representation reaches the top band (D3).** Virtual Storage Access Method (VSAM) indexed files and five representation flags are visible, including layouts that share the same storage (`REDEFINES`) and offsets into records [app/jcl/ACCTFILE.jcl:36-49], [app/jcl/TRANREPT.jcl:41-42].
+2. **Record representation reaches the top band (D3).** Virtual Storage Access Method (VSAM) indexed files and five representation flags are visible (`script` / **INFERRED**), including layouts that share the same storage (`REDEFINES`) and offsets into records [app/jcl/ACCTFILE.jcl:36-49], [app/jcl/TRANREPT.jcl:41-42].
 3. **Online work carries state across screens (D4).** Customer Information Control System (CICS) programs return to a transaction with a communication area (`COMMAREA`, a block of data passed to the next interaction) and can take different paths from a menu [app/cbl/COMEN01C.cbl:107-110], [app/cbl/COMEN01C.cbl:153].
 4. **Manual ordering is visible, scheduled workload is not (D6).** The run lists and queue write do not establish a scheduler or processing calendar (GAP-0160, GAP-0161) [README.md:86-98], [README.md:167-183], [app/cbl/CORPT00C.cbl:515-535].
-5. **Matching dataset names establish high coupling; missing source keeps other boundaries open (D7–D10).** The registers identify 73 shared literal dataset names; the enabled `CDV1` definition names a missing program `COCRDSEC` (GAP-0115), which could contain further calls, endpoints, or database references [app/jcl/POSTTRAN.jcl:30-31], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/POSTTRAN.jcl:30-31], [app/csd/CARDDEMO.CSD:388-390].
+5. **Matching dataset names establish high coupling; missing source keeps other boundaries open (D7–D10).** The registers identify 73 shared literal dataset names (`script` / **INFERRED**); the enabled `CDV1` definition names a missing program `COCRDSEC` (GAP-0115), which could contain further calls, endpoints, or database references [app/jcl/POSTTRAN.jcl:30-31], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/POSTTRAN.jcl:30-31], [app/csd/CARDDEMO.CSD:388-390].
 
 ## 2. Languages and adapters
 
-The evidence confirms the languages and formats that make up the application, but it does not establish the deployed compiler, operating system release, or scheduler.
+The evidence confirms the languages and formats that make up the application, but it does not establish the deployed compiler ([GAP-0165](gaps.csv)), operating system release ([GAP-0240](gaps.csv)) or scheduler ([GAP-0160](gaps.csv)).
 
-The script measures Common Business-Oriented Language (COBOL), Job Control Language (JCL), Basic Mapping Support (BMS) for the 3270 screen layouts, and CICS System Definition (CSD) resources. Control statements include those for Access Method Services (`IDCAMS`), `SORT` and the CICS definition utility `DFHCSDUP`. [Unit lines](units.csv), [support counts (D1)](dimensions.csv) and [dead-line basis](dead-code.csv) reconcile the rows below. From the repository root, the unit command is [`python3 -B docs/complexity/tools/compute_metrics.py metrics --pass 2 --evidence "$E" --write units.csv`](tools/compute_metrics.py). Part 12 gives the inventory, the guards that run this command independently for each output, and the score command that counts distinct supporting members. The dead-code ledger supplies net lines. Active and dead columns are separate measures, not complements; unreachable text can be inside an active unit.
+The script measures Common Business-Oriented Language (COBOL), Job Control Language (JCL), Basic Mapping Support (BMS) for the 3270 screen layouts, and CICS System Definition (CSD) resources. Control statements include those for Access Method Services (`IDCAMS`), `SORT` and the CICS definition utility `DFHCSDUP`. [Unit lines](units.csv), [support counts (D1)](dimensions.csv) and [dead-line basis](dead-code.csv) reconcile the rows below. From the repository root, the unit command is [`python3 -B docs/complexity/tools/compute_metrics.py metrics --pass 2 --evidence "$E" --write units.csv`](tools/compute_metrics.py). Part 12 gives the inventory, the guards that run this command independently for each output, and the score command that counts distinct supporting members. Active line totals are `script` / **INFERRED**. The dead-code ledger supplies net lines: COBOL and JCL are `script` / **INFERRED**; BMS, CICS definitions and control statements are `script` / **CONFIRMED**, with a line basis and no findings. Active and dead columns are separate measures, not complements; unreachable text can be inside an active unit.
 
 | Language | Active own lines | Active support lines | Active total | Dead net lines | Adapter | Rule |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -65,14 +65,14 @@ The script measures Common Business-Oriented Language (COBOL), Job Control Langu
 | Control statements | 0 | 1 | 1 | 0 | script | Read control decks; instream content remains with its job |
 | JCL | 842 | 0 | 842 | 278 | script | Nonblank, no //* or control comments; expand jobs for step counts only |
 
-The standard-library adapters here were run with Python **3.13.18**, and retain source locations. The COBOL adapter reads program and procedure-copy text, but no parser with a complete compiler control-flow graph was established for the CICS and `COPY` syntax in this run. The technology counts below come from [D5](dimensions.csv), using case-insensitive Python regular expressions on comment-filtered logical source (statement continuations count together). **Base** is `app/{bms,cbl,cpy,cpy-bms,csd,ctl,jcl,proc}`; **Catalogue** is `app/catlg/LISTCAT.txt`; **OUTSIDE** is readable text in the rest of the evidence set, including archive members. Binary records and compiled modules are not searchable as source. Examples locate matches rather than proving deployment; numeric zero means no match to that expression in that scope. The CEE definition lookup uses the named `PROGRAM-ID` prefix; the scoped missing-program lookups are in [gaps.csv](gaps.csv).
+The standard-library adapters here were run with Python **3.13.18**, and retain source locations. The COBOL adapter reads program and procedure-copy text, but no parser with a complete compiler control-flow graph was established for the CICS and `COPY` syntax in this run. The technology counts below come from [D5](dimensions.csv) (`script` / **INFERRED**), using case-insensitive Python regular expressions on comment-filtered logical source (statement continuations count together). **Base** is `app/{bms,cbl,cpy,cpy-bms,csd,ctl,jcl,proc}`; **Catalogue** is `app/catlg/LISTCAT.txt`; **OUTSIDE** is readable text in the rest of the evidence set, including archive members. Binary records and compiled modules are not searchable as source. Examples locate matches rather than proving deployment; numeric zero means no match to that expression in that scope. The CEE definition lookup uses the named `PROGRAM-ID` prefix; the scoped missing-program lookups are in [gaps.csv](gaps.csv).
 
 | Technology | Python re.I query | Base | Catalogue | OUTSIDE | Example evidence | Reading |
 | --- | --- | --- | --- | --- | --- | --- |
 | Relational SQL (Structured Query Language, used to read and change data in tables) | `EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN)` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit in the searched base or OUTSIDE text; an opaque variant library is not base SQL. |
 | Information Management System (IMS) | `EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit. The diagram page named IMS is a lead, not a program or database definition [diagrams/CARDDEMO-DataModel.drawio:1]. |
 | IBM MQ messaging | `\bMQ(PUT1?\|GET\|OPEN\|CONN\|CLOSE)\b\|\bCMQ[A-Z]*V\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit in these scopes. |
-| CICS commands | `EXEC\s+CICS` | 170 | 0 | 170 | [app/cbl/COACTUPC.cbl:862], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COACTUPC.cl2:862] | The transaction monitor is in use in source. A library name alone only suggests its release [app/jcl/CBADMCDJ.jcl:29]. |
+| CICS commands | `EXEC\s+CICS` | 170 | 0 | 170 | [app/cbl/COACTUPC.cbl:862], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/COACTUPC.cl2:862] | The commands establish the transaction-monitor layer. A library name suggests a release [app/jcl/CBADMCDJ.jcl:29] but does not establish the deployed CICS runtime version ([GAP-0240](gaps.csv)). |
 | CICS LINK or START | `EXEC\s+CICS\s+(LINK\|START)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | Not found. `XCTL` transfers control to another program without returning to the caller; the source also uses `RETURN`. |
 | CICS HANDLE CONDITION | `EXEC\s+CICS\s+HANDLE\s+CONDITION` | 0 | 0 | 0 | No hit (query and scopes at left) | Not found. `HANDLE ABEND` is distinct: it tells CICS what code to run on an abnormal end of the task [app/cbl/COACTUPC.cbl:862-864]. |
 | BMS maps | `DFHMSD\|DFHMDI` | 51 | 0 | 51 | [app/bms/COACTUP.bms:20], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/bms/COACTUP.bms:20] | The screen-map layer is present. |
@@ -82,21 +82,21 @@ The standard-library adapters here were run with Python **3.13.18**, and retain 
 | Generation data groups (GDGs) | `GENERATIONDATAGROUP` | 8 | 0 | 22 | [app/jcl/DALYREJS.jcl:24], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/DALYREJS.jcl:24] | Definitions establish schemes for retaining successive dataset versions. |
 | Vendor routines | `CALL\s+["\']CEE[A-Z0-9]+` | 10 | 0 | 10 | [app/cbl/CBACT01C.cbl:173], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/CBACT01C.cbl:173] | Calls to CEEDAYS and CEE3ABD are present; attribution to Language Environment is inferred from their names. |
 | CEE program definitions | `PROGRAM-ID\.?\s*["\']?CEE` | 0 | 0 | 0 | No hit (query and scopes at left) | No matching source definitions in any scope. |
-| Internal reader / Job Entry Subsystem (JES) | `INTRDR\|INREADER` | 5 | 0 | 18 | [app/csd/CARDDEMO.CSD:499-503], [app/cbl/CORPT00C.cbl:515-535]; OUTSIDE: [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG2.JCL:11] | Base source binds the `JOBS` queue to the `INREADER` data definition (`DD`) and shows `CORPT00C` writing to the queue and checking the response; deployed JES binding and actual execution are not shown. |
-| Enterprise COBOL compiler | `IGYCRCTL\|SIGYCOMP` | 0 | 0 | 4 | [samples/proc/BUILDBAT.prc:24-30] | COBOL is confirmed by source. Only OUTSIDE compile procs (reusable JCL procedures) name a compiler; the base product and level are not established. |
-| z/OS | `\bz/?OS\b\|DFSMS\|SMSDATA` | 0 | 164 | 0 | [app/catlg/LISTCAT.txt:13] | Catalogue storage-management attributes are indicators, not proof of the operating system or release. |
+| Internal reader / Job Entry Subsystem (JES) | `INTRDR\|INREADER` | 5 | 0 | 18 | [app/csd/CARDDEMO.CSD:499-503], [app/cbl/CORPT00C.cbl:515-535]; OUTSIDE: [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG2.JCL:11] | Base source binds the `JOBS` queue to the `INREADER` data definition (`DD`) and shows `CORPT00C` writing to the queue and checking the response; deployed JES binding and actual execution are not shown ([GAP-0168](gaps.csv)). |
+| Enterprise COBOL compiler | `IGYCRCTL\|SIGYCOMP` | 0 | 0 | 4 | [samples/proc/BUILDBAT.prc:24-30] | COBOL is confirmed by source. Only OUTSIDE compile procs (reusable JCL procedures) name a compiler; the deployed base compiler product, level and numeric options are not established ([GAP-0165](gaps.csv)). |
+| z/OS | `\bz/?OS\b\|DFSMS\|SMSDATA` | 0 | 164 | 0 | [app/catlg/LISTCAT.txt:13] | Catalogue storage-management attributes suggest a platform but do not establish the deployed operating system or release ([GAP-0240](gaps.csv)). |
 | Web and sockets | `\b(WEB\|INVOKE\|WEBSERVICE\|SOCKET\|EZASOKET\|URIMAP\|PIPELINE)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit in these scopes. |
 | File transfer | `\b(FTP\|SFTP\|NDM\|DMBATCH\|CONNECT:DIRECT)\b` | 0 | 0 | 2 | [README.md:294] | Documentation leads only outside the base; no base protocol command found. |
-| Resource Access Control Facility (RACF) | `\bRACF\b\|RACROUTE\|VERIFY\s+(PASSWORD\|USERID)` | 0 | 42 | 1 | [app/catlg/LISTCAT.txt:43], [README.md:37] | The catalogue attributes are negative; the README lists RACF, but no deployed security manager is established. |
+| Resource Access Control Facility (RACF) | `\bRACF\b\|RACROUTE\|VERIFY\s+(PASSWORD\|USERID)` | 0 | 42 | 1 | [app/catlg/LISTCAT.txt:43], [README.md:37] | The catalogue attributes are negative; the README lists RACF, but no deployed security manager is established ([GAP-0166](gaps.csv)). |
 | Scheduler product | `\b(CONTROL-?M\|CTM[A-Z]*\|CA-?7\|OPC\|TWS\|ZEKE\|AUTOSYS\|JOBTRAC\|SCHEDULE\|CALENDAR)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | No hit; external schedule/calendar remain unknown (GAP-0160, GAP-0161). |
 | Generator or fourth-generation language (4GL) | `\b(NATURAL\|ADABAS\|IDMS\|TELON\|EASYTRIEVE\|EZTPA00\|FOCUS\|IKJEFT01\|IRXJCL)\b` | 0 | 0 | 2 | [CONTRIBUTING.md:33] | OUTSIDE text matches do not establish a product. None found in the base. |
-| Code page / coded character set identifier (CCSID) | `\b(CCSID\|CODEPAGE\|CODE\s+PAGE)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | Not specified. Extended Binary Coded Decimal Interchange Code (EBCDIC) is an encoding family, not a specific code page. |
+| Code page / coded character set identifier (CCSID) | `\b(CCSID\|CODEPAGE\|CODE\s+PAGE)\b` | 0 | 0 | 0 | No hit (query and scopes at left) | The base data code page is not specified ([GAP-0164](gaps.csv)). Extended Binary Coded Decimal Interchange Code (EBCDIC) is an encoding family, not a specific code page. |
 
 ## 3. Control flow
 
 A large share of active source sits in programs with many branching paths, even under a conservative reading of those paths.
 
-[Units](units.csv), [paragraphs](paragraphs.csv) and [D2](dimensions.csv): **10** median, **106** nearest-rank p90 (90th percentile) and **662** maximum over 45 documented-active units. Units above 10 hold **93.5%** of their lines (13,771/14,727); above 20, **89.7%** (13,206/14,727). V(G) is cyclomatic complexity, the base path plus counted decisions; ev(G) is essential complexity, the flow left after structured regions are reduced. Active line denominators include batch and online languages, and generated job text counts in its host. The [metric script](tools/compute_metrics.py) counts fixed-format nonblank, non-comment physical lines and expands procedure copybooks for flow only. For COBOL it counts decisions such as `IF`, non-default `WHEN`, looping `PERFORM` and computed jump targets; for JCL it counts `IF` and `COND` (a test that can skip a step based on earlier steps' return codes). Reachability tracks paragraph fall-through, called ranges and exits; the keyword graph does not certify every branch, so the COBOL results are **INFERRED**. A jump to the end of its own performed range can inflate ev(G).
+[Units](units.csv), [paragraphs](paragraphs.csv) and [D2](dimensions.csv): **10** median, **106** nearest-rank p90 (90th percentile) and **662** maximum over 45 documented-active units. Units above 10 hold **93.5%** of their lines (13,771/14,727); above 20, **89.7%** (13,206/14,727). V(G) is cyclomatic complexity, the base path plus counted decisions; ev(G) is essential complexity, the flow left after structured regions are reduced. Active line denominators include batch and online languages, and generated job text counts in its host. The [metric script](tools/compute_metrics.py) counts fixed-format nonblank, non-comment physical lines and expands procedure copybooks for flow only. For COBOL it counts decisions such as `IF`, non-default `WHEN`, looping `PERFORM` and computed jump targets; for JCL it counts `IF` and `COND` (a test that can skip a step based on earlier steps' return codes). Reachability tracks paragraph fall-through, called ranges and exits; the keyword graph does not certify every branch. The control-flow totals above and the scenario estimates and floor below are `script` / **INFERRED**. A jump to the end of its own performed range can inflate ev(G).
 
 The following estimates use each scenario's active lines as denominator ([D2](dimensions.csv)); they are not score bounds.
 
@@ -118,16 +118,16 @@ In D3, `redefines` counts layouts that share storage and `occurs` counts repeate
 
 | D | Dimension | Weight | Rating | Raw metrics | Method / label | Evidence | Why open |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Active non-blank, non-comment lines in ACTIVE units, all languages | 5 | [1,1] | inside_files=148; outside_files=19; unattributed_files=0; unreadable_inside=0; all_unit_lines=15953; documented_with_support_lines=26838; documented_unit_band=1; documented_with_support_band=2; confirmed_units=18; confirmed_lines=11223; documented_units=45; documented_lines=14727; every_job_units=59; every_job_lines=15538; variant_added_member_1=samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG1.JCL | script / INFERRED | Sum of `active_lines` in units.csv by activation closure; distinct supporting members counted once by fixed-format readers | Exact band |
-| 2 | Control flow | 10 | [3,4] | a_floor=0.0; b_floor=69.6; b_floor_numerator=11109; b_floor_denominator=15953; confirmed_a=62.4; confirmed_b=99.0; documented_a=57.7; documented_b=93.5; every_job_a=54.6; every_job_b=92.1 | script / INFERRED | `vg`, `vg_floor`, `evg` and `active_lines` in units.csv; confirmed roots with all INSIDE unit lines as upper denominator | No adequate compiler control-flow graph; essential complexity is an estimate; GAP-0162 |
+| 1 | Active non-blank, non-comment lines in ACTIVE units, all languages | 5 | [1,1] | inside_files=148; outside_files=19; unattributed_files=0; unreadable_inside=0; all_unit_lines=15953; documented_with_support_lines=26838; documented_unit_band=1; documented_with_support_band=2; confirmed_units=18; confirmed_lines=11223; documented_units=45; documented_lines=14727; every_job_units=59; every_job_lines=15538; variant_added_member_1=samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG1.JCL | script / INFERRED | Sum of `active_lines` in [units.csv](units.csv) by activation closure; distinct supporting members counted once by fixed-format readers. Roots: enabled CSD mappings [app/csd/CARDDEMO.CSD:306-488], manual run lists [README.md:86-98], [README.md:167-183] and generated job text [app/cbl/CORPT00C.cbl:83-125]. Replay `metrics 2` and `score` with the evidence inventory and completed registers in [part 12](#12-size-basis). | Exact band |
+| 2 | Control flow | 10 | [3,4] | a_floor=0.0; b_floor=69.6; b_floor_numerator=11109; b_floor_denominator=15953; confirmed_a=62.4; confirmed_b=99.0; documented_a=57.7; documented_b=93.5; every_job_a=54.6; every_job_b=92.1 | script / INFERRED | `vg`, `vg_floor`, `evg` and `active_lines` in [units.csv](units.csv); confirmed roots with all INSIDE unit lines as upper denominator. Count handler and branch decisions, for example [app/cbl/COACTUPC.cbl:862-864], [app/cbl/COACTUPC.cbl:964-981], using the rules in [part 3](#3-control-flow) and the `metrics 2` and `score` replay in [part 12](#12-size-basis). | No adequate compiler control-flow graph; essential complexity is an estimate; GAP-0162 |
 | 3 | Data | 10 | [4,4] | stores_1=vsam; store_count=1; flags_1=packed_binary; flags_2=redefines; flags_3=undefined_or_mixed_code_page; flags_4=unkeyed_tables; flags_5=byte_offsets; flag_count=5; tables=0; packed_fields=545; redefines=554; occurs=29; unkeyed_tables=29; filler_fields=1605; fields=7331; filler_share=21.9; indexed_keys_1=FD-ACCT-ID; indexed_keys_2=FD-CARD-NUM; indexed_keys_3=FD-CUST-ID; indexed_keys_4=FD-DISCGRP-KEY; indexed_keys_5=FD-TRAN-CAT-KEY; indexed_keys_6=FD-TRAN-TYPE; indexed_keys_7=FD-TRANS-ID; indexed_keys_8=FD-TRNXS-ID; indexed_keys_9=FD-XREF-ACCT-ID; indexed_keys_10=FD-XREF-CARD-NUM; alternate_indexes=3 | script / INFERRED | INSIDE fixed-format declarations, EBCDIC paths and SORT operands;  regexes DEFINE\s+CLUSTER\|ORGANIZATION\s+IS\s+INDEXED / EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b | Exact band |
-| 4 | Execution model | 5 | [4,4] | online_units=18; batch_units=27; online_lines=11223; batch_lines=3504; online_unit_share=40.0; online_line_share=76.2; batch_unit_share=60.0; batch_line_share=23.8; stateful=yes; multi_path=yes; confirmed_online_handlers≥17 | script / INFERRED | Enabled base transaction entries, handler `RETURN` with `TRANSID` and `COMMAREA`, menu-table and same-screen `XCTL` alternatives, and daily job roots | Exact band; open items do not change it; GAP-0115, GAP-0151–GAP-0159, GAP-0416–GAP-0423 |
+| 4 | Execution model | 5 | [4,4] | online_units=18; batch_units=27; online_lines=11223; batch_lines=3504; online_unit_share=40.0; online_line_share=76.2; batch_unit_share=60.0; batch_line_share=23.8; stateful=yes; multi_path=yes; confirmed_online_handlers≥17 | script / INFERRED | Enabled base transaction entries [app/csd/CARDDEMO.CSD:306-488]; `RETURN` with `TRANSID` and `COMMAREA` [app/cbl/COMEN01C.cbl:107-110]; menu dispatch and alternative `XCTL` paths [app/cbl/COMEN01C.cbl:149-178], [app/cbl/COSGN00C.cbl:230-239]; daily job roots [README.md:167-183]. Unit and line shares use documented-active [units.csv](units.csv) rows. | Exact band; open items do not change it; GAP-0115, GAP-0151–GAP-0159, GAP-0416–GAP-0423 |
 | 5 | Proprietary and platform layers beyond the base language | 10 | [2,3] | CICS commands, BMS maps; vendor layer uncertain. All scoped query counts and expressions are in part 2. | script / INFERRED | Actual scoped queries and hits in part 2 | Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage; GAP-0163 |
 | 6 | Scheduled units / steps / gates | 10 | [0,4] | scheduled_units=unknown; scheduled_steps=unknown; scheduled_gates=unknown; scheduled_known_gate_floor=unknown; scheduled_conditional_steps=unknown; scheduled_unknown_wait_or_day_rows=unknown; documented_batch_units=24; documented_batch_steps=104; documented_batch_gates=unknown; documented_batch_known_gate_floor=5; documented_batch_conditional_steps=5; documented_batch_unknown_wait_or_day_rows=104; submitted_batch_units=4; submitted_batch_steps=3; submitted_batch_gates=unknown; submitted_batch_known_gate_floor=0; submitted_batch_conditional_steps=0; submitted_batch_unknown_wait_or_day_rows=3; single_job_units=16; single_job_steps=15; single_job_gates=unknown; single_job_known_gate_floor=0; single_job_conditional_steps=0; single_job_unknown_wait_or_day_rows=15 | script / REQUIRES-SME | workflows.csv grouped by wf_kind and job occurrence;  scheduler query \b(CONTROL-?M\|CTM[A-Z]*\|CA-?7\|OPC\|TWS\|ZEKE\|AUTOSYS\|JOBTRAC\|SCHEDULE\|CALENDAR)\b over evidence | No confirmed scheduled workflow was found, and the schedule and calendar are not supplied; GAP-0005, GAP-0010, GAP-0012, GAP-0017, GAP-0019, GAP-0021, GAP-0023, GAP-0025–GAP-0026, GAP-0030, GAP-0160–GAP-0161 |
-| 7 | Distinct external endpoints | 10 | [0,4] | confirmed_endpoints=1; candidate_endpoints=1 | script / REQUIRES-SME | integrations.csv distinct endpoint where allowed endpoint type and d7_scope=confirmed;  gaps.csv D7 limits | A missing integration input, source, or dataset producer/consumer can hide further endpoints; GAP-0007–GAP-0008, GAP-0011, GAP-0115, GAP-0167, GAP-0175–GAP-0190, GAP-0375 |
-| 8 | OUTSIDE calls | 15 | [1,4] | neighbours=1; established_crossings=1; possible_crossings=56; crossing_cycles=0; possible_crossing_cycles=0; opaque_outside_evidence=yes; estate_coverage=standalone | script / REQUIRES-SME | call-edges.csv distinct directed crossing pairs;  literal/resolved sites establish the edge;  strongly connected components span the boundary | Unreadable compiled and binary archive members, possible crossings and a live target with no source can change the band; GAP-0035–GAP-0042, GAP-0045–GAP-0046, GAP-0048–GAP-0050, GAP-0053, GAP-0055, GAP-0058–GAP-0061, GAP-0068–GAP-0069, GAP-0071, GAP-0073–GAP-0074, GAP-0077, GAP-0080–GAP-0081, GAP-0084–GAP-0086, GAP-0091–GAP-0092, GAP-0095, GAP-0099, GAP-0103, GAP-0105, GAP-0107, GAP-0109, GAP-0111, GAP-0115–GAP-0132, GAP-0139, GAP-0146–GAP-0159, GAP-0376–GAP-0393, GAP-0400–GAP-0415, GAP-0422–GAP-0425, GAP-0488 |
+| 7 | Distinct external endpoints | 10 | [0,4] | confirmed_endpoints=1; candidate_endpoints=1 | script / REQUIRES-SME | The CSD defines the `JOBS` queue [app/csd/CARDDEMO.CSD:499-503], and the handler writes to it [app/cbl/CORPT00C.cbl:515-535]. Batch operator commands name a CICS instance but do not establish its ownership [app/jcl/CLOSEFIL.jcl:26-30]. Count distinct allowed endpoints with `d7_scope=confirmed` in [integrations.csv](integrations.csv); see [gaps.csv](gaps.csv) for D7 limits. | A missing integration input, source, or dataset producer/consumer can hide further endpoints; GAP-0007–GAP-0008, GAP-0011, GAP-0115, GAP-0167, GAP-0175–GAP-0190, GAP-0375 |
+| 8 | OUTSIDE calls | 15 | [1,4] | neighbours=1; established_crossings=1; possible_crossings=56; crossing_cycles=0; possible_crossing_cycles=0; opaque_outside_evidence=yes; estate_coverage=standalone | script / REQUIRES-SME | The enabled `CDV1` mapping names the missing handler [app/csd/CARDDEMO.CSD:388-390]; the separate definition deck supplies candidate mappings [app/jcl/CBADMCDJ.jcl:147-157]; variant JCL supplies candidate submissions [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG2.JCL:10-131]. Deduplicate directed crossing pairs in [call-edges.csv](call-edges.csv); literal/resolved sites establish a pair, and strongly connected groups are checked across both sides. | Unreadable compiled and binary archive members, possible crossings and a live target with no source can change the band; GAP-0035–GAP-0042, GAP-0045–GAP-0046, GAP-0048–GAP-0050, GAP-0053, GAP-0055, GAP-0058–GAP-0061, GAP-0068–GAP-0069, GAP-0071, GAP-0073–GAP-0074, GAP-0077, GAP-0080–GAP-0081, GAP-0084–GAP-0086, GAP-0091–GAP-0092, GAP-0095, GAP-0099, GAP-0103, GAP-0105, GAP-0107, GAP-0109, GAP-0111, GAP-0115–GAP-0132, GAP-0139, GAP-0146–GAP-0159, GAP-0376–GAP-0393, GAP-0400–GAP-0415, GAP-0422–GAP-0425, GAP-0488 |
 | 9 | Tables and IMS segments shared with OUTSIDE | 15 | [0,4] | shared_database_objects=0; relational_sql_source_hits=0; ims_source_hits=0 | script / REQUIRES-SME | INSIDE regexes EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b;  integrations.csv shared-database-object;  gaps.csv D9 limits | Missing source or unresolved database objects can change the band; GAP-0115 |
-| 10 | Dataset names shared with OUTSIDE | 10 | [4,4] | shared_dataset_names=73; unit_dataset_names=73; definition_only_names=142; dataset_names=215; fragile_handoff=unproved; definition_only_literal_1=AWS.M2.CARDDEMO.BIND | script / INFERRED | integrations.csv shared-dataset rows; units.csv `dsn_refs`; catalogue entry and CICS `DSNAME` scans over INSIDE evidence | Exact band; open items do not change it; GAP-0004, GAP-0011, GAP-0191–GAP-0192 |
+| 10 | Dataset names shared with OUTSIDE | 10 | [4,4] | shared_dataset_names=73; unit_dataset_names=73; definition_only_names=142; dataset_names=215; fragile_handoff=unproved; definition_only_literal_1=AWS.M2.CARDDEMO.BIND | script / INFERRED | Compare literal names in the base and variant: [app/jcl/POSTTRAN.jcl:30-31], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/POSTTRAN.jcl:30-31]. The inventory also scans INSIDE catalogue entries [app/catlg/LISTCAT.txt:7-20] and CICS `DSNAME` definitions [app/csd/CARDDEMO.CSD:13-26]. Reconcile [integrations.csv](integrations.csv) `shared-dataset` rows and [units.csv](units.csv) `dsn_refs`. | Exact band; open items do not change it; GAP-0004, GAP-0011, GAP-0191–GAP-0192 |
 
 ## 5. Complexity concentration
 
@@ -135,7 +135,7 @@ The three largest shares of measured branching complexity belong to ONLINE-ACCOU
 
 In this unscored table, **All units** counts every component row in [units.csv](units.csv); **Active units** and **Active own lines** count rows and sum `active_lines`, respectively, where `active=yes` under the documented entry points. Both complexity shares use script measurements and include inactive units. For V(G), divide each component's sum of nonblank `vg` by the sum across all components. For ev(G) > 1, divide the number of units above 1 by the number of units in that component with nonblank `evg`. Blank metrics are excluded, not counted as zero; a share without a denominator is N/A.
 
-Each [integration register](integrations.csv) endpoint, shared dataset or shared table/segment is counted once per component with a recorded owning unit, including inactive units. Multiple uses within a component count once; the same object can count in more than one component.
+Each [integration register](integrations.csv) endpoint, shared dataset or shared table/segment is counted once per component with a recorded owning unit, including inactive units. Multiple uses within a component count once; the same object can count in more than one component. The unit, line and complexity totals (including the combined share above) and the integration counts joined by component are `script` / **INFERRED**: even a confirmed endpoint takes its component from the inferred unit assignment.
 
 | Component | All units | Active units | Active own lines | Share of total measured V(G) | Share of measured units with ev(G) > 1 | Endpoints | Shared datasets | Shared tables/segments |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -154,7 +154,7 @@ Each [integration register](integrations.csv) endpoint, shared dataset or shared
 
 The ranking separates units with many paths, deep or cognitively demanding branches, and unusually dense decision logic from the rest of the application.
 
-The fixed V(G) tiers are Low 1–10, Medium 11–20, High 21–50 and Very high above 50. [units.csv](units.csv) supplies the tier counts and documented-active line shares.
+The fixed V(G) tiers are Low 1–10, Medium 11–20, High 21–50 and Very high above 50. [units.csv](units.csv) supplies the tier counts and documented-active line shares. All totals and selections in this part are `script` / **INFERRED**, including the paragraph selection from [paragraphs.csv](paragraphs.csv), the friction counts and the component shares.
 
 | Tier | Units | Active units | Active lines | Share of active lines |
 | --- | --- | --- | --- | --- |
@@ -392,7 +392,7 @@ The even-split share is the number of leading units divided by the number of mea
 
 Confirmed transaction definitions and documented manual jobs provide the starting points, while variable targets account for an additional layer of possible reachability.
 
-[Call edges](call-edges.csv) has **512 endpoint/kind rows** and **699 statement sites counting all aligned entries**; some sites appear on several candidate rows. An established edge has at least one literal or resolved site, whereas a possible edge has only candidate sites. The documented live set follows literal calls and job steps, not variable-only targets. A step written in a JCL procedure (proc) contributes only when a recorded top-level invocation root is live; the proc's own live status is not enough. The generated job is a root in the documented scenario because the report program constructs and writes it to a queue, not because execution was observed. The confirmed-root scenario does not assume that submission.
+[Call edges](call-edges.csv) has **512 endpoint/kind rows** and **699 statement sites counting all aligned entries** (`script` / **INFERRED**); some sites appear on several candidate rows. The activation scenarios, cycle summaries, fan counts and hotspot ranks in this part also use `script` / **INFERRED** rows. Entry-point counts from the unit and edge rows are also `script` / **INFERRED**; the table separately labels the root evidence itself. An established edge has at least one literal or resolved site, whereas a possible edge has only candidate sites. The documented live set follows literal calls and job steps, not variable-only targets. A step written in a JCL procedure (proc) contributes only when a recorded top-level invocation root is live; the proc's own live status is not enough. The generated job is a root in the documented scenario because the report program constructs and writes it to a queue; the JES receiver and actual execution are not established ([GAP-0168](gaps.csv)). The confirmed-root scenario does not assume that submission.
 
 | Root evidence | Count and interpretation |
 | --- | --- |
@@ -586,7 +586,7 @@ flowchart LR
 
 The files expose job order, step guards and screen transitions, but not the calendar, cross-day dependencies or external waits of a deployed schedule.
 
-The two documented chains are manual sequences ([README.md:167-183], [README.md:86-98]); the submitted chain is a source-defined queue write, and the isolated chains have no documented predecessor or successor. None of these establishes a confirmed scheduled chain ([D6](dimensions.csv); GAP-0160, GAP-0161). A procedure (`PROC`) is reusable JCL; each step below is a program execution after expanding procedures and applying data definition (`DD`) overrides. **INSIDE units** counts the distinct jobs, procedures and programs run, including a program that another one calls by a literal name. Known chain length counts job runs, including both `TRANBKP` occurrences, not distinct names. The procedure step locators, invoked units, input/output bindings and any successors are in [workflows.csv](workflows.csv).
+The two documented chains are manual sequences ([README.md:167-183], [README.md:86-98]); the submitted chain has a source-defined queue write, not verified JES execution ([GAP-0168](gaps.csv)). The isolated chains have no documented predecessor or successor. None of these establishes a confirmed scheduled chain ([D6](dimensions.csv); GAP-0160, GAP-0161). A procedure (`PROC`) is reusable JCL; each step below is a program execution after expanding procedures and applying data definition (`DD`) overrides. **INSIDE units** counts the distinct jobs, procedures and programs run, including a program that another one calls by a literal name. Known chain length counts job runs, including both `TRANBKP` occurrences, not distinct names. The procedure step locators, invoked units, input/output bindings and any successors are in [workflows.csv](workflows.csv). The batch totals here, including gate counts and diagram step counts, are `manual` / **INFERRED** for all three batch kinds. Unknown cross-day order and waits are not measured zeros.
 
 | WF | Basis | First job | Job order (repeats retained) | INSIDE units | Expanded steps | Known gates | Conditional steps | Known chain jobs | Restart sites found | Cross-day order | External waits |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -855,7 +855,7 @@ flowchart TB
   N2 --> N3
 ```
 
-**Online chains** ([workflows.csv](workflows.csv)) are separate. Shortest depth starts at sign-on `CC00` at 0. A screen re-entry is a distinct transition even if it returns to the same state; it does not increase shortest depth. `XCTL` hands off to another program; a CICS `RETURN TRANSID` can pass state for the next interaction. State usually includes the shared communication area (`COMMAREA`), sometimes extended with program-specific fields; for instance, account update returns 2,000 bytes [app/cbl/COACTUPC.cbl:850], [app/cbl/COACTUPC.cbl:1010-1018]. `END` ends interaction; GAP IDs indicate unresolved successors. The missing `CDV1` handler has no established depth (GAP-0115).
+**Online chains** ([workflows.csv](workflows.csv)) are separate. The summary uses `manual` rows: the weakest label is **REQUIRES-SME** across all online chains and for each chain except WF-018, whose rows are all **INFERRED**. Shortest depth starts at sign-on `CC00` at 0. A screen re-entry is a distinct transition even if it returns to the same state; it does not increase shortest depth. `XCTL` hands off to another program; a CICS `RETURN TRANSID` can pass state for the next interaction. State usually includes the shared communication area (`COMMAREA`), sometimes extended with program-specific fields; for instance, account update returns 2,000 bytes [app/cbl/COACTUPC.cbl:850], [app/cbl/COACTUPC.cbl:1010-1018]. `END` ends interaction; GAP IDs indicate unresolved successors. The missing `CDV1` handler has no established depth (GAP-0115).
 
 | WF | Component | Transactions | States | Transitions | Maximum known depth | Rows of unknown depth |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -963,14 +963,14 @@ flowchart TB
 
 The source confirms one queue for report jobs and shows that batch jobs address operator commands to a named instance of the CICS runtime, but it does not establish whether that instance is deployed or who owns it.
 
-[Integrations](integrations.csv) separates endpoints (queue, system, transfer, application programming interface, messaging manager or partner) from shared datasets and database objects. `CORPT00C` writes one JCL record at a time to the confirmed `JOBS` queue and checks each response, handling write errors; the receiving owner, deployed JES binding, and actual execution are not shown. `CICSAWSA` is an operator command destination through System Display and Search Facility (SDSF); source does not show a checked reply. Those are the 1 confirmed endpoint and the candidate used by D7, respectively—not file allocations counted as systems.
+[Integrations](integrations.csv) separates endpoints (queue, system, transfer, application programming interface, messaging manager or partner) from shared datasets and database objects. `CORPT00C` writes one JCL record at a time to the confirmed `JOBS` queue and checks each response, handling write errors; the receiving owner, deployed JES binding and actual execution are not shown ([GAP-0168](gaps.csv)). `CICSAWSA` is an operator command destination through System Display and Search Facility (SDSF); source does not show a checked reply. Those are the 1 confirmed endpoint and the candidate used by D7, respectively—not file allocations counted as systems.
 
 | Integration | Endpoint | Scope | Direction / mechanism | Handling | Schedule evidence | Source / gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| INT-0001 | JOBS (queue) | confirmed | outbound / CICS transient-data `WRITEQ` (writes a record to a queue) | wired | on report request | [app/cbl/CORPT00C.cbl:462-535], [app/csd/CARDDEMO.CSD:499-503]; GAP-0168 |
+| INT-0001 | JOBS (queue) | confirmed | outbound / CICS transient-data `WRITEQ` (writes a record to a queue) | wired | on report request | [app/cbl/CORPT00C.cbl:462-535], [app/csd/CARDDEMO.CSD:499-503]; [GAP-0168](gaps.csv) |
 | INT-0075 | CICSAWSA (system) | candidate | outbound / SDSF operator command | unknown | unknown | [app/jcl/CARDFILE.jcl:22], [app/jcl/CARDFILE.jcl:26-27]; GAP-0160, GAP-0167 |
 
-**Mechanism and direction** (aligned per-use fields in [integrations.csv](integrations.csv), including dataset uses). For each object, a use is counted once per owning unit, mechanism and OUTSIDE peer. A slash joins directions recorded for the same use. Static bindings are resolved from proc expansion, symbol/default substitution and DD overrides, then tied to utility operands, COBOL input/output operations (including called programs) or CICS file resources. `DISP=SHR` shows shared allocation, not a read. An unknown direction is not proof against a reader or writer. Failure handling is `wired` only if the code checks and takes a defined path, `fail-closed` if it terminates, and otherwise `unknown`. Source evidence does not give a deployed schedule for shared uses.
+**Mechanism and direction** (aligned per-use fields in [integrations.csv](integrations.csv), including dataset uses). The endpoint and use counts are `script` / **CONFIRMED** for the `JOBS` queue and its transient-data write, and `script` / **INFERRED** for the candidate endpoint and all other mechanisms. For each object, a use is counted once per owning unit, mechanism and OUTSIDE peer. A slash joins directions recorded for the same use. Static bindings are resolved from proc expansion, symbol/default substitution and DD overrides, then tied to utility operands, COBOL input/output operations (including called programs) or CICS file resources. `DISP=SHR` shows shared allocation, not a read. An unknown direction is not proof against a reader or writer. Failure handling is `wired` only if the code checks and takes a defined path, `fail-closed` if it terminates, and otherwise `unknown`. Source evidence does not give a deployed schedule for shared uses.
 
 | Mechanism | Recorded use directions |
 | --- | --- |
@@ -994,7 +994,7 @@ The source confirms one queue for report jobs and shows that batch jobs address 
 
 Static searches distinguish known unreachable material from items that may still be used by a missing program, scheduler or dataset participant.
 
-[Dead-code register](dead-code.csv): **60 finding rows**, **122 items**, **1,569 net lines**, and **4 live-set passes** (new active units: **37/7/1/0**, including the final no-add pass). The `run` row gives the replay: start from documented roots, then advance one breadth pass at a time using only the preceding pass's newly marked units. A proc step with explicit `none` has no base invocation root; missing or malformed invocation context is recorded in [gaps.csv](gaps.csv) and leaves the replay incomplete. Each finding records its query, exact result, contrary reference when present and uncertainty. `DEAD-0001`–`DEAD-0004`, `DEAD-0006` and `DEAD-0035` are retired, not reused. The first five named datasets that Micro Focus jobs allocate to compiled programs; whether those programs read or write them is unknown, so each is a gap and not a finding (GAP-0007, GAP-0008, GAP-0175, GAP-0187, GAP-0189). No conclusion about runtime execution follows from a negative search.
+[Dead-code register](dead-code.csv): **60 finding rows**, **122 items**, **1,569 net lines**, and **4 live-set passes** (new active units: **37/7/1/0**, including the final no-add pass). These totals and all class/classification subtotals use `script` / **INFERRED** finding or run rows; `DEAD-CONFIRMED` is a classification, not the evidence label. The `run` row gives the replay: start from documented roots, then advance one breadth pass at a time using only the preceding pass's newly marked units. A proc step with explicit `none` has no base invocation root; missing or malformed invocation context is recorded in [gaps.csv](gaps.csv) and leaves the replay incomplete. Each finding records its query, exact result, contrary reference when present and uncertainty. `DEAD-0001`–`DEAD-0004`, `DEAD-0006` and `DEAD-0035` are retired, not reused. The first five named datasets that Micro Focus jobs allocate to compiled programs; whether those programs read or write them is unknown, so each is a gap and not a finding (GAP-0007, GAP-0008, GAP-0175, GAP-0187, GAP-0189). No conclusion about runtime execution follows from a negative search.
 
 | Class | Classification | Finding rows | Items | Net lines |
 | --- | --- | --- | --- | --- |
@@ -1007,7 +1007,7 @@ Static searches distinguish known unreachable material from items that may still
 | unreferenced job | DEAD-LIKELY | 10 | 10 | 278 |
 | unreferenced program | DEAD-LIKELY | 1 | 1 | 415 |
 
-The 7 basis rows in [dead-code.csv](dead-code.csv) count physical INSIDE source before copy expansion. Net counts remove overlaps with prior findings and exclude comments, blank lines and dataset-only findings. The same basis gives language totals and unit-class shares, including classes with no findings.
+The 7 basis rows in [dead-code.csv](dead-code.csv) count physical INSIDE source before copy expansion. Net counts remove overlaps with prior findings and exclude comments, blank lines and dataset-only findings. The same basis gives language totals and unit-class shares. Basis lines alone are `script` / **CONFIRMED**. Net lines and shares are `script` / **INFERRED** for COBOL, JCL, copybooks, programs and jobs because they include finding rows. BMS, CICS definitions, control statements and their corresponding classes, plus procs, are `script` / **CONFIRMED** because they have a basis but no findings in those groups.
 
 | Language | Basis lines | Dead net lines | Share |
 | --- | --- | --- | --- |
@@ -1033,9 +1033,9 @@ A unit named only by dead code is DEAD-LIKELY, not DEAD-CONFIRMED; `READACCT` na
 
 Most established cross-boundary coupling in the evidence comes from reused dataset names, not from direct calls to another application.
 
-The supplied **standalone** estate assumption is that no other application exists beyond this checkout. Everything in the checkout outside the base build is classified OUTSIDE, except the assessment outputs, which are not evidence. Missing source or ambiguous deployment within the checkout leaves individual references unresolved; it does not make estate coverage partial. [D8](dimensions.csv) and [call-edges.csv](call-edges.csv) show **1 established directed crossing** to **1 neighbour** (`CDV1` → GAP-0115), and **56 possible-only directed crossings** across **42 distinct possible peer endpoints**. Repeated kinds or sites on one ordered pair count once. There are 0 established and 0 additional possible cross-boundary cycles. A `TRAN:` identity includes its defining member, and an OUTSIDE module includes the archive path where applicable. A local library proven by variant configuration does not cross; ambiguous same-named definitions remain candidate edges toward their respective builds. Opaque compiled modules still limit D8 (for example, GAP-0035–GAP-0042). The 36 call-edge rows that target one of 27 compiled Micro Focus programs give the target state as `missing`, because the name is known but the program has no readable source; none of these rows is a crossing.
+The supplied **standalone** estate assumption is that no other application exists beyond this checkout. Everything in the checkout outside the base build is classified OUTSIDE, except the assessment outputs, which are not evidence. Missing source or ambiguous deployment within the checkout leaves individual references unresolved; it does not make estate coverage partial. [D8](dimensions.csv) and [call-edges.csv](call-edges.csv) show **1 established directed crossing** to **1 neighbour** (`CDV1` → GAP-0115), and **56 possible-only directed crossings** across **42 distinct possible peer endpoints**. Repeated kinds or sites on one ordered pair count once. There are 0 established and 0 additional possible cross-boundary cycles. The measured crossing, cycle and compiled-target counts use `script` / **INFERRED** edge rows; the D8 rating retains the broader coverage limit (**REQUIRES-SME**). A `TRAN:` identity includes its defining member, and an OUTSIDE module includes the archive path where applicable. A local library proven by variant configuration does not cross; ambiguous same-named definitions remain candidate edges toward their respective builds. Opaque compiled modules still limit D8 (for example, GAP-0035–GAP-0042). The 36 call-edge rows that target one of 27 compiled Micro Focus programs give the target state as `missing`, because the name is known but the program has no readable source; none of these rows is a crossing.
 
-**Shared datasets** ([integrations.csv](integrations.csv), D10): 73 distinct literal names. The table uses archive prefixes **MF** and **UK** defined below; every name has at least one readable OUTSIDE peer, and every aligned use is retained in the register. A cluster, an alternate index, the access path to that index, and physical components remain distinct names. Relative generations such as `(+1)` do not create separate shared names. GAP-0191 and GAP-0192 flag unproved hand-offs: evidence does not establish append, ordered read/reset and schedule-only protection across builds together. The positive dataset-name count already reaches band 4. The base job and proc read the catalogued `DATEPARM`, and no readable source in the base or either archive writes it. Micro Focus members allocate it to a compiled program whose operation is unknown, so it is a gap and not a dead-dataset finding. The generated job overrides that input inline (INT-0033, GAP-0175). The UniKix member job comments out the same dataset reference and uses inline data instead, so that comment is not an operation or a live whole-name hit [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANREPT:79-81].
+**Shared datasets** ([integrations.csv](integrations.csv), D10): 73 distinct literal names (`script` / **INFERRED**). The table uses archive prefixes **MF** and **UK** defined below; every name has at least one readable OUTSIDE peer, and every aligned use is retained in the register. A cluster, an alternate index, the access path to that index, and physical components remain distinct names. Relative generations such as `(+1)` do not create separate shared names. GAP-0191 and GAP-0192 flag unproved hand-offs: evidence does not establish append, ordered read/reset and schedule-only protection across builds together. The positive dataset-name count already reaches band 4. The base job and proc read the catalogued `DATEPARM`, and no readable source in the base or either archive writes it. Micro Focus members allocate it to a compiled program whose operation is unknown, so it is a gap and not a dead-dataset finding. The generated job overrides that input inline (INT-0033, GAP-0175). The UniKix member job comments out the same dataset reference and uses inline data instead, so that comment is not an operation or a live whole-name hit [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/TRANREPT:79-81].
 
 | ID | Literal dataset | Type | OUTSIDE peers | Other side missing | Fragile hand-off | Example evidence |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1113,13 +1113,13 @@ The supplied **standalone** estate assumption is that no other application exist
 | INT-0073 | `AWS.M2.CARDDEMO.USRSEC.VSAM.KSDS.IDX` | VSAM index component | MF!catalog/jcl/DUSRSECJ.jcl, UK!migrated_app/jcl/DUSRSECJ | no | Not established as a hand-off | [app/jcl/DUSRSECJ.jcl:58], [app/jcl/DUSRSECJ.jcl:64-73] |
 | INT-0074 | `OEM.CICSTS.DFHCSD` | CICS system definition dataset | MF!catalog/jcl/CBADMCDJ.jcl, UK!migrated_app/jcl/CBADMCDJ | no | Not established as a hand-off | [app/jcl/CBADMCDJ.jcl:27], [app/jcl/CBADMCDJ.jcl:30] |
 
-**Shared tables and IMS segments:** no object row in [integrations.csv](integrations.csv). The relational and IMS queries in part 2 return no base hits; missing source still leaves the actual total open (D9; GAP-0115). PostgreSQL in a runtime variant is not a base database.
+**Shared tables and IMS segments:** no object row in [integrations.csv](integrations.csv). The relational and IMS queries in part 2 return no base hits; the D9 roll-up is `script` / **REQUIRES-SME** because missing source still leaves the actual total open (GAP-0115). PostgreSQL in a runtime variant is not a base database.
 
 **Dependency clusters** group members linked directly or through other members; the links show source references, not execution. From [integrations.csv](integrations.csv), take every `shared-dataset` and `shared-database-object` row. Split its `owning_unit`, `outside_peers` and `peer_readiness` fields on semicolons, keeping uses aligned. Join all distinct owning UNIT IDs and scoped OUTSIDE paths on the entire row, not just owner/peer pairs from individual uses. A blank, `-` or gap for an unidentified side does not add a member. For example, INT-0007 (`AWS.M2.CARDDEMO.ACCTDATA.VSAM.KSDS`) puts the base jobs ACCTFILE (UNIT-0030), INTCALC (UNIT-0042) and READACCT (UNIT-0046) in C2 with the separately scoped copies from each runtime.
 
 From [call-edges.csv](call-edges.csv), add each `crosses_boundary=yes` pair with any `literal` or `resolved` site as an undirected link, including a named missing target such as GAP-0115. A directed crossing is possible-only if all its recorded sites are `candidate` and no row for the same ordered pair establishes it. List either endpoint as a possible-only crossing neighbour when the other endpoint is in the cluster and it is not. These possible links do not join clusters. Same-side call links (`crosses_boundary=no`) neither join these cross-boundary clusters nor add neighbours; a listed neighbour may still have an established same-side link to a member.
 
-**Member readiness** is the lower of two percentages calculated for that member alone, excluding platform references. For an INSIDE member, use its outgoing rows in `call-edges.csv` and, for a unit, `copy_refs`, `dsn_refs` and `db_refs` in [units.csv](units.csv):
+**Member readiness** is the lower of two percentages calculated for that member alone, excluding platform references. Known member percentages use `script` / **INFERRED** unit, edge or shared-object rows; an unknown reading is not a percentage. For an INSIDE member, use its outgoing rows in `call-edges.csv` and, for a unit, `copy_refs`, `dsn_refs` and `db_refs` in [units.csv](units.csv):
 
 - **Source resolution:** Distinct targets, copybooks, dataset names and database objects with source or a definition divided by all distinct references of those kinds. An unnamed target adds one unresolved reference per site.
 - **Static certainty:** Distinct call or transfer sites (`call`, `xctl`, `return-transid`) without any `candidate` entry, plus literal dataset names and SQL statements, divided by all distinct sites, names and statements of those kinds.
@@ -1149,7 +1149,7 @@ The cluster lists use these scoped path prefixes: **MF jobs** (`MF!catalog/jcl/`
     - GAP-0151–GAP-0159
     - UNIT-0001, UNIT-0002, UNIT-0003, UNIT-0004, UNIT-0005, UNIT-0006, UNIT-0009, UNIT-0010, UNIT-0029, UNIT-0059
     - MF jobs: `MFCATLG2.JCL`
-    - UK generated job: `UK!migrated_app/cbl/CORPT00C.cl2#job-83-10`
+    - UK generated job: `UK!migrated_app/cbl/CORPT00C.cl2#job-84-125` [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/cbl/CORPT00C.cl2:84-125]
 - **C3**
   - **INSIDE members:** CBADMCDJ (UNIT-0032)
   - **OUTSIDE members or missing sides:**
@@ -1179,7 +1179,7 @@ The cluster lists use these scoped path prefixes: **MF jobs** (`MF!catalog/jcl/`
 | `IEFBR14` | Allocation/deletion step | [app/jcl/PRTCATBL.jcl:21-26] |
 | `SDSF` | Jobs sending operator commands to CICS | [app/jcl/CLOSEFIL.jcl:22-30], [app/jcl/OPENFIL.jcl:22-30] |
 | `DFHCSDUP` | Definition update utility in `CBADMCDJ` | [app/jcl/CBADMCDJ.jcl:27-32] |
-| CICS command services and internal reader | Online programs and `CORPT00C` job submission | [app/cbl/COMEN01C.cbl:107-110], [app/cbl/CORPT00C.cbl:515-535], [app/csd/CARDDEMO.CSD:499-503] |
+| CICS command services and internal reader | Online programs and the `CORPT00C` queue write for job submission; JES execution unverified ([GAP-0168](gaps.csv)) | [app/cbl/COMEN01C.cbl:107-110], [app/cbl/CORPT00C.cbl:515-535], [app/csd/CARDDEMO.CSD:499-503] |
 | Supplied copybooks `DFHAID`, `DFHBMSCA` | Screen attention codes and map attributes | [app/cbl/COADM01C.cbl:60-61] |
 
 **Runtime variants, both OUTSIDE** ([D1 comparison](dimensions.csv)):
@@ -1218,9 +1218,9 @@ The assessed source is a clean standalone snapshot, and the recorded size totals
 
 **Evidence snapshot:** `93ebec71ff7b59a68cedd7c501afe496a8eaa68d`, the commit at `HEAD` before any assessment outputs were written. Run date: **2026-12-31** ([score.csv](score.csv)). The evidence inventory matches that commit outside `docs/complexity/`. No evidence files were modified, untracked, ignored, missing or unreadable, so there are no local deviations to list or hash. One OUTSIDE archive member, `MF!rdef/dfhdrdat`, is binary and cannot be read as text; it limits D8, not the base counts (GAP-0488). Source totals are not lower bounds for the readable base. Counts about schedules, runtime calls and actual allocations are not in these totals.
 
-**Attribution:** 148 INSIDE, 19 OUTSIDE, 0 unattributed physical files ([D1](dimensions.csv)). The variant test takes precedence: no alternate build was found inside `app/`, and both archives and their contents are OUTSIDE supporting evidence. Base unit roles are `app/{cbl,jcl,proc}`. `app/{cpy,cpy-bms,bms,csd,ctl}` provides support; `app/{catlg,data}` supplies names and records, not counted lines. `.gitkeep` marks directories, not source. OUTSIDE compile sample jobs and procs are code context, the README and diagrams are leads, and the four root governance files are governance. Neither `.git/` nor `docs/complexity/` belongs to the evidence inventory. Archive member contents are inspected without extraction into the checkout; member counts are not added to the physical file denominator.
+**Attribution:** 148 INSIDE, 19 OUTSIDE, 0 unattributed physical files ([D1](dimensions.csv), `script` / **INFERRED**). The variant test takes precedence: no alternate build was found inside `app/`, and both archives and their contents are OUTSIDE supporting evidence. Base unit roles are `app/{cbl,jcl,proc}`. `app/{cpy,cpy-bms,bms,csd,ctl}` provides support; `app/{catlg,data}` supplies names and records, not counted lines. `.gitkeep` marks directories, not source. OUTSIDE compile sample jobs and procs are code context, the README and diagrams are leads, and the four root governance files are governance. Neither `.git/` nor `docs/complexity/` belongs to the evidence inventory. Archive member contents are inspected without extraction into the checkout; member counts are not added to the physical file denominator.
 
-[Units](units.csv), [D1](dimensions.csv) and [dead-code basis](dead-code.csv): 14,727 active own lines, 15,953 all own lines. Supporting lines are counted once per distinct member, not once per usage. Blank/comment lines are excluded. Generated job `TRNRPT00` has no separate own lines; its source belongs to `CORPT00C` (UNIT-0019).
+[Units](units.csv) and [D1](dimensions.csv) give 14,727 active own lines, 15,953 all own lines, and the active-unit and support line columns (`script` / **INFERRED**). The all-INSIDE language column takes its totals from the [dead-code basis](dead-code.csv) (`script` / **CONFIRMED**). Supporting lines are counted once per distinct member, not once per usage. Blank/comment lines are excluded. Generated job `TRNRPT00` has no separate own lines; its source belongs to `CORPT00C` (UNIT-0019).
 
 | Language | Active unit lines | Active support lines | Inactive support lines | All INSIDE lines |
 | --- | --- | --- | --- | --- |
@@ -1230,7 +1230,7 @@ The assessed source is a clean standalone snapshot, and the recorded size totals
 | Control statements | 0 | 1 | 0 | 1 |
 | JCL | 842 | 0 | 0 | 1120 |
 
-**Unit counts** ([units.csv](units.csv)) and **support counts** ([D1](dimensions.csv)); active means reachable under the documented roots. Job rows include the generated job.
+**Unit counts** ([units.csv](units.csv)) and **support counts** ([D1](dimensions.csv)) are `script` / **INFERRED**; active means reachable under the documented roots. Job rows include the generated job.
 
 | Unit class | All | Active |
 | --- | --- | --- |
@@ -1245,7 +1245,7 @@ The assessed source is a clean standalone snapshot, and the recorded size totals
 | CICS definitions | 1 | 1 |
 | Control members | 1 | 1 |
 
-[Workflows](workflows.csv): 122 expanded batch step rows across manual, submitted and isolated chains; repeats count, online rows do not. [Dimensions](dimensions.csv) D3/D9 report no relational tables or IMS segments evidenced in base, not a closed D9 band. D10 identifies 215 base dataset names: 73 from unit references and 142 additional definition/catalogue names. JCL and catalogue discrepancies and exceptional DD names are logged in [gaps.csv](gaps.csv). D6's actual scheduled step count is unknown.
+[Workflows](workflows.csv): 122 expanded batch step rows across manual, submitted and isolated chains (`manual` / **INFERRED**); repeats count, online rows do not. [Dimensions](dimensions.csv) D3/D9 report no relational tables or IMS segments evidenced in base (`script` / **REQUIRES-SME** across the two rows), not a closed D9 band. D10 identifies 215 base dataset names (`script` / **INFERRED**): 73 from unit references and 142 additional definition/catalogue names. JCL and catalogue discrepancies and exceptional DD names are logged in [gaps.csv](gaps.csv). D6's actual scheduled step count is unknown.
 
 **Denominator commands.** To replay the measurements, run from the repository root with the assessed source and set `TMPDIR` to a writable scratch directory outside the checkout. Take the inventory before creating outputs. The replay uses the original source snapshot and score date, not the current documentation commit or clock. Symbolic links are listed but not followed; hash failures are logged for gap registration, not counted as zero.
 
@@ -1268,33 +1268,65 @@ state() (
 )
 inventory > "$WORK/outside.before" 2> "$WORK/unreadable.txt"
 state > "$WORK/status.before"
-grep -v '^link ' "$WORK/outside.before" | cut -c69- > "$WORK/evidence.txt"
+awk '!/^link / {print substr($0, 69)}' "$WORK/outside.before" > "$WORK/evidence.txt"
 SNAP_ID="$SNAP"; [ ! -s "$WORK/status.before" ] || SNAP_ID="$SNAP+local"
 
+safe_dir() {
+  [ ! -L "$1" ] && [ -d "$1" ] && [ "$(cd -P -- "$1" 2>/dev/null && pwd -P)" = "$ROOT/$1" ]
+}
+lock_dir() { safe_dir docs && safe_dir "$OUT" && safe_dir "$OUT/tools"; }
 for d in docs "$OUT" "$OUT/tools"; do
-  if [ -L "$d" ] || { [ -e "$d" ] && [ ! -d "$d" ]; } || { [ ! -d "$d" ] && ! mkdir "$d"; }; then
-    echo "folder $d" >> "$WORK/blocked.txt"; break
+  if [ ! -e "$d" ] && [ ! -L "$d" ]; then mkdir -- "$d" 2>/dev/null || :; fi
+  if ! safe_dir "$d"; then
+    printf 'folder %s\n' "$d" >> "$WORK/blocked.txt"; break
   fi
 done
-[ ! -d "$OUT" ] || find "$OUT" -type f -exec sha256sum {} + > "$WORK/protected.sha256"
+if safe_dir docs && safe_dir "$OUT"; then
+  find "$OUT" -type f -exec sha256sum {} + > "$WORK/protected.sha256"
+fi
 
 declare -A ready=()
 
+with_output_lock() {
+  local status=0
+  if ! lock_dir; then
+    printf 'lock %s/tools\n' "$OUT" >> "$WORK/blocked.txt"; return 1
+  fi
+  {
+    if flock -x 9 && lock_dir && [ "$OUT/tools" -ef /dev/fd/9 ]; then
+      "$@" || status=$?
+    else
+      printf 'lock %s/tools\n' "$OUT" >> "$WORK/blocked.txt"
+      status=1
+    fi
+  } 9< "$OUT/tools" || {
+    printf 'lock %s/tools\n' "$OUT" >> "$WORK/blocked.txt"; return 1
+  }
+  return "$status"
+}
+regular_file() {
+  [ ! -L "$1" ] && [ -f "$1" ] && [ "$(stat -c %h -- "$1")" = 1 ]
+}
+writable() {
+  local mode
+  [ -w "$1" ] && mode="$(stat -c %a -- "$1")" && (( (8#$mode & 0222) != 0 ))
+}
 can_write() {
   local p="$OUT/$1" d
   d="${p%/*}"
-  if [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$ROOT/$d" ] && [ -w "$d" ] && [ ! -L "$p" ] \
-     && { [ ! -e "$p" ] || grep -qxF "$1" "$WORK/made.txt"; }; then return 0; fi
-  echo "write $1" >> "$WORK/blocked.txt"; return 1
+  if safe_dir "$d" && [ -x "$d" ] && writable "$d" && [ ! -L "$p" ] &&
+     { [ ! -e "$p" ] || { grep -qxF "$1" "$WORK/made.txt" && regular_file "$p" && writable "$p"; }; }; then
+    return 0
+  fi
+  printf 'write %s\n' "$1" >> "$WORK/blocked.txt"; return 1
 }
 not_ready() { ready["$1"]=; }
 have() {
-  [ "${ready[$1]:-}" = yes ] && [ -f "$OUT/$1" ] && [ ! -L "$OUT/$1" ] && [ -r "$OUT/$1" ] \
-    && return 0
-  echo "input $1" >> "$WORK/blocked.txt"; return 1
+  lock_dir && [ "${ready[$1]:-}" = yes ] && regular_file "$OUT/$1" && [ -r "$OUT/$1" ] && return 0
+  printf 'input %s\n' "$1" >> "$WORK/blocked.txt"; return 1
 }
 made() {
-  [ -f "$OUT/$1" ] && [ -s "$OUT/$1" ] && [ ! -L "$OUT/$1" ] || return 1
+  regular_file "$OUT/$1" && [ -s "$OUT/$1" ] || return 1
   if ! grep -qxF "$1" "$WORK/made.txt"; then
     printf '%s\n' "$1" >> "$WORK/made.txt" || return 1
   fi
@@ -1310,13 +1342,47 @@ pick() {
 }
 ```
 
-Keep the same shell: `made.txt` records write ownership, while `ready` records which outputs completed their latest attempt and may be read through `have`. For each manual write, including the metric script and recorded registers, clear readiness with `not_ready`, check `can_write`, and call `made` only after the file was successfully written. Do not mark a protected file or an earlier result as complete. The first pass measures units and leaves unresolved keys for gap registration.
+Run these functions in the same Bash shell, not in a subshell or pipeline: `made.txt` records write ownership and `ready` records which outputs completed their latest attempt. All writers in the checkout must use the same exclusive `$OUT/tools` lock. The procedure holds it from clearing readiness through checking ownership, writing and recording completion. Never lock `$OUT` in the caller; the tools can lock it themselves. If exclusive coordination with the other writers is unavailable, do not replace existing outputs.
+
+Write each hand-recorded register, tool or narrative draft to a regular file in `$WORK` first, then install it with `record`. For example, `record gaps.csv "$WORK/gaps.csv"` installs the completed gap register; do not redirect to `$OUT/gaps.csv` on the command line. The first pass measures units and leaves unresolved keys for gap registration.
+
+**Protected recording.** Cite sensitive evidence by path and line range only, or by `archive.zip!member:start-end`; never quote the record. Use `<redacted>` wherever a protected operand would otherwise appear. Keep queries exact and replayable by describing how to select the field or occurrence (record layout, field position, statement form or locator), not by embedding the protected operand. Record query results and contrary references as counts, approved names and locators. Record gate conditions as typed structure (such as return code, operator and threshold), with a locator and a redacted operand when needed. Name integration owners by role or organization, not by person, and describe a protected constant by its value class, not its value. Apply the same rule to free text, IDs derived from evidence, and notes and diagnostics copied into the assessment.
 
 ```bash
 E="$WORK/evidence.txt"
 REG=(units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv)
 
-generate() {
+record_target() { stat -c '%d:%i:%f:%h:%s:%y:%z' -- "$1"; }
+record_locked() {
+  local f="$1" source="$2" p prior="" stage status=1 cleanup=0
+  case "$f" in
+    gaps.csv|dead-code.csv|workflows.csv|integrations.csv|backlog.csv|assessment.md|tools/compute_metrics.py|tools/build_report.py) ;;
+    *) return 1 ;;
+  esac
+  p="$OUT/$f"
+  not_ready "$f"
+  can_write "$f" || return 1
+  if [ -e "$p" ]; then
+    prior="$(record_target "$p")" || { printf 'record %s\n' "$f" >> "$WORK/blocked.txt"; return 1; }
+  fi
+  if regular_file "$source" && [ -r "$source" ] && [ -s "$source" ] &&
+     stage="$(mktemp -d -- "${p%/*}/.record.XXXXXXXX")"; then
+    if cp -- "$source" "$stage/output"; then
+      if [ -n "$prior" ]; then
+        if can_write "$f" && [ "$prior" = "$(record_target "$p")" ] &&
+           chmod --reference="$p" "$stage/output" && mv -T -- "$stage/output" "$p"; then status=0; fi
+      elif ln -T -- "$stage/output" "$p"; then
+        status=0
+      fi
+    fi
+    rm -f -- "$stage/output" && rmdir -- "$stage" || cleanup=1
+    if [ "$status" -eq 0 ] && made "$f" && [ "$cleanup" -eq 0 ]; then return 0; fi
+  fi
+  printf 'record %s\n' "$f" >> "$WORK/blocked.txt"; return 1
+}
+record() { [ "$#" -eq 2 ] && with_output_lock record_locked "$@"; }
+
+generate_locked() {
   local f="$1" record status=0
   shift
   not_ready "$f"
@@ -1329,90 +1395,263 @@ generate() {
   [ "$status" -eq 0 ] || echo "fault $f" >> "$WORK/blocked.txt"
   return "$status"
 }
-metrics() {
+metrics_locked() {
   local f status=0
+  if [ "$1" = 2 ]; then
+    have gaps.csv || status=1
+    have dead-code.csv || status=1
+    [ "$status" -eq 0 ] || return 1
+  fi
   for f in units.csv paragraphs.csv call-edges.csv; do
-    generate "$f" metrics --pass "$1" --evidence "$E" || status=1
+    generate_locked "$f" metrics --pass "$1" --evidence "$E" || status=1
   done
   return "$status"
 }
-score() {
+metrics() { with_output_lock metrics_locked "$@"; }
+
+score_locked() {
   local f read_list status=0
   read_list="$(pick have "${REG[@]}")"
   for f in dimensions.csv score.csv; do
-    generate "$f" score --evidence "$E" --read "$read_list" \
+    generate_locked "$f" score --evidence "$E" --read "$read_list" \
       --snapshot "$SNAP_ID" --run-date "$RUN_DATE" || status=1
   done
   return "$status"
 }
+score() { with_output_lock score_locked; }
 
-metrics 1
+build_locked() {
+  local read_list
+  not_ready report.html
+  report_inputs=
+  can_write report.html && have tools/build_report.py || return 1
+  read_list="$(pick have units.csv paragraphs.csv call-edges.csv gaps.csv dead-code.csv \
+    workflows.csv integrations.csv backlog.csv dimensions.csv score.csv)"
+  if python3 -B "$OUT/tools/build_report.py" --read "$read_list" && made report.html; then
+    report_inputs="$read_list"
+    return 0
+  fi
+  printf 'build report.html\n' >> "$WORK/blocked.txt"; return 1
+}
+build() { with_output_lock build_locked; }
 ```
+
+Install the two completed Python tools with `record`, then run `metrics 1`.
 
 Each stage attempts every output and returns nonzero if any was blocked, failed or came with a fault. The script prints `published` and the name of each file it has replaced, so a named file is complete and ready even when the run then exits nonzero. `blocked.txt` lists that case as `fault`, and the diagnostics say what to register. Use the completed siblings; a failed regeneration leaves the prior file owned for retry, but not ready to read. Record `gaps.csv`, then `dead-code.csv`, `workflows.csv`, `integrations.csv` and `backlog.csv` using the manual write procedure above. The second pass attaches gap IDs and dead-code classifications. If its inputs are blocked, report the first-pass keys and blank dead-code classifications in Part 15. Score mode reads the same evidence manifest and the completed registers to produce the scenario, support and attribution counts (D1), the table and representation counts (D3), and the definition-only dataset count (D10).
 
 ```bash
-have gaps.csv && have dead-code.csv && metrics 2
+metrics 2
 score
 ```
 
-Inspect `blocked.txt` and the score diagnostics before using the results. If a score input was missing or rejected, record its filename, reason and affected dimensions or readiness categories in `gaps.csv`, using the scoped key that the diagnostics name, for example `KEY:score-input:ASSESSMENT:docs/complexity:backlog.csv`, and an existing matching GAP ID or the next free GAP ID. Score links the gap only when `gap_key` holds exactly that key. The metric script never writes the gap register. If that register cannot be updated, disclose the missing input, its effects and the write blocker in Part 15, or in the closing message if Part 15 is also blocked. Never invent a GAP ID or publish the scoped key as one. Rerun `score` after recording the gap or its fallback, before using the dependent results in the narrative or building the report. The retry uses the same evidence, snapshot and date and takes a fresh allowlist from `have`. Use only outputs that completed the retry; a missing input limits only the results that need it, and unknown values stay unknown, not zero. Pass only CSVs accepted by `have` to the report builder.
+Inspect `blocked.txt` and the score diagnostics before using the results. If a score input was missing or rejected, record its filename, reason and affected dimensions or readiness categories in `gaps.csv`, using the scoped key that the diagnostics name, for example `KEY:score-input:ASSESSMENT:docs/complexity:backlog.csv`, and an existing matching GAP ID or the next free GAP ID. Score links the gap only when `gap_key` holds exactly that key. The metric script never writes the gap register. If that register cannot be updated, disclose the missing input, its effects and the write blocker in Part 15, or in the closing message if Part 15 is also blocked. Never invent a GAP ID or publish the scoped key as one. Rerun `score` after recording the gap or its fallback, before using the dependent results in the narrative or building the report. The retry uses the same evidence, snapshot and date and takes a fresh allowlist from `have`. Use only outputs that completed the retry; a missing input limits only the results that need it, and unknown values stay unknown, not zero.
 
-The separate, read-only command below reconciles the denominators from the completed CSV fields without scanning additional source or writing any output files. Run it only once `have` accepts `units.csv`, `dead-code.csv`, `workflows.csv` and `dimensions.csv` from the applicable stages. An own-line total with blank rows is a lower bound: it sums only known values, including measured zeros. In `raw_metric`, each list item has its own numbered key; `%3B` and `%25` stand for a semicolon and a percent sign inside a value, and the reader restores them.
+**Protected release.** `build` generates a candidate, not a release clearance. For release, use `with_output_lock` around a single current-shell operation that calls `build_locked` and, if it succeeds, checks the exact CSVs in `report_inputs` and the resulting `report.html`. Release only the bytes checked under that lock: if distribution happens later, take a private byte-for-byte copy while the lock is held and distribute that copy, not a later version of the path. Release only those checked bytes, not files reopened after unlocking. Do not call `build` inside that operation: it would try to retake the lock. Do not share the candidate, its CSVs or replay output before the private comparison. A successful build or a `have` check does not establish redaction. The builder still reads only the admitted CSVs; the caller performs the separate redaction check in private scratch.
+
+Take the protected fields, not the records or excerpts, from [README.md:157-158], [app/jcl/DUSRSECJ.jcl:35-44], the CICS change-audit fields (for example [app/csd/CARDDEMO.CSD:209]), the records under `app/data/ASCII/` and `app/data/EBCDIC/` and the data files in both archives, and [samples/m2/mf/CardDemo_runtime.zip!app_config.json:21] and [samples/m2/mf/CardDemo_runtime.zip!app_config.json:54]. Select the fields using their layouts and encodings. Compare credentials, secret identifiers, user IDs, personal names (first and last together), and policy, account, card and customer numbers. Field names, layouts and dataset names from the same places remain reportable; identical characters used as a structural query keyword or approved name are not a hit in the protected role.
+
+Read the admitted CSVs with CSV quoting decoded and compare field by field, including decoded values in structured cells. Compare the generated HTML source and its decoded text and attribute values, including chart labels, tooltips, evidence and expandable details. Keep protected values and match data private; do not print them or include them in diagnostics, scratch logs or the release. If a protected field occurs, or the exact inputs, generated page or any required protected fields cannot be checked, hold the page and affected outputs, and record only the failure or blocker by safe file or field locator and reason in Part 15 (or in the closing message if Part 15 is blocked). Correct the affected output and retry before releasing. Do not log or report passes.
+
+The separate, read-only command below reconciles the denominators from the completed CSVs without scanning additional source or writing files. Run it only after `have` accepts the four inputs and they have been checked privately for protected values. It prints only canonical groups, named numeric fields and fixed status markers. An own-line total with blank or invalid rows is a lower bound if any values are known; an empty group is distinct from a group with no known values. A malformed field is never echoed or treated as zero.
+
+For datasets, blank `dsn_refs` means no names only when the unit has a positive `line_end` and nonnegative `active_lines`. An unreadable unit, missing or malformed references, or D10's known-union qualifier makes positive unit and union counts lower bounds, and zero or unavailable counts unknown. The definition-only count is then unknown because additional unit references can change that membership. The D10 shared-dataset count is independent.
 
 ```bash
 PYTHONIOENCODING=utf-8 python3 -B - <<'PY'
 import csv
+import re
 from collections import Counter
 from pathlib import Path
 
-def rows(name):
+TYPES = ('program', 'job', 'proc')
+BASIS = (('BMS', 'map'), ('CICS definitions', 'CICS definition'), ('COBOL', 'copybook'),
+         ('COBOL', 'program'), ('Control statements', 'control member'), ('JCL', 'job'), ('JCL', 'proc'))
+LANGUAGES = tuple(dict.fromkeys(language for language, _ in BASIS))
+COMPONENTS = ('ONLINE-NAV', 'ONLINE-ACCOUNT', 'ONLINE-CARD', 'ONLINE-TRANSACTION', 'ONLINE-REPORT',
+              'ONLINE-USER', 'BATCH-DAILY', 'BATCH-SETUP', 'BATCH-UNLISTED', 'SHARED')
+BATCH_KINDS = ('documented-batch', 'submitted-batch', 'single-job')
+WORKFLOW_KINDS = (*BATCH_KINDS, 'online')
+UNKNOWN = 'unknown'
+INTEGER = r'(?:0|[1-9][0-9]{0,15})'
+
+
+def rows(name, *required):
     path = Path('docs/complexity') / (name + '.csv')
-    with path.open(encoding='utf-8', newline='') as source:
-        return list(csv.DictReader(source))
+    try:
+        with path.open(encoding='utf-8', newline='') as source:
+            reader = csv.DictReader(source, strict=True)
+            header = reader.fieldnames or []
+            if len(header) != len(set(header)) or not set(required) <= set(header):
+                raise csv.Error
+            return list(reader)
+    except (OSError, UnicodeError, csv.Error):
+        raise SystemExit(f'{name}.csv: denominator replay blocked') from None
+
+
+def count(value):
+    return int(value) if re.fullmatch(INTEGER, value or '') else None
+
+
+def groups(items, field, allowed):
+    by_label = {label: [] for label in (*allowed, UNKNOWN)}
+    for item in items:
+        label = item[field]
+        by_label[label if label in allowed else UNKNOWN].append(item)
+    return {label: members for label, members in by_label.items() if members}
+
 
 def own_lines(group):
-    known = [int(x['active_lines']) for x in group if x['active_lines'] != '']
-    blanks = len(group) - len(known)
-    status = 'lower bound' if blanks else 'exact'
-    return f'{sum(known)} ({status}; blank rows: {blanks})'
+    known = [n for row in group if (n := count(row['active_lines'])) is not None]
+    missing = len(group) - len(known)
+    if not missing:
+        return sum(known)
+    return f'>={sum(known)} (unknown rows: {missing})' if known else UNKNOWN
 
-units = rows('units')
-active = [x for x in units if x['active'] == 'yes']
-for label, group in (('all', units), ('documented-active', active)):
-    print(label, 'unit types:', Counter(x['unit_type'] for x in group))
-    print(label, 'own lines:', own_lines(group))
-    for field in ('language', 'component'):
-        print(label, 'own lines by ' + field + ':', {
-            name: own_lines([x for x in group if x[field] == name])
-            for name in sorted({x[field] for x in group})
-        })
-print('basis lines:', {(x['language'], x['unit_class']): int(x['basis_lines'])
-                       for x in rows('dead-code') if x['row_kind'] == 'basis'})
-print('steps by kind:', Counter(x['wf_kind'] for x in rows('workflows')))
-print('distinct unit dataset names:', len({ref.split('=', 1)[0]
-      for x in units for ref in x['dsn_refs'].split(';') if ref}))
-def metric_values(raw):
-    values = {}
-    for pair in raw.split(';'):
-        key, sep, value = pair.partition('=')
-        if sep:
-            values[key.strip()] = value.replace('%3B', ';').replace('%25', '%')
+
+def basis_lines(dead):
+    grouped = {key: [] for key in BASIS}
+    for row in dead:
+        key = row['language'], row['unit_class']
+        if row['row_kind'] == 'basis' and key in grouped:
+            grouped[key].append(count(row['basis_lines']))
+    return {key: values[0] if len(values) == 1 and values[0] is not None else UNKNOWN
+            for key, values in grouped.items()}
+
+
+def dataset_count(units):
+    names = set()
+    complete = bool(units)
+    for row in units:
+        cell = row.get('dsn_refs')
+        if not count(row.get('line_end')) or count(row['active_lines']) is None or cell is None:
+            complete = False
+        if not cell:
+            continue
+        for ref in cell.split(';'):
+            name, equal, metadata = ref.partition('=')
+            state_binding, at, site = metadata.partition('@')
+            state, colon, binding = state_binding.partition(':')
+            if not (equal and re.fullmatch(r'\S+', name) and colon
+                    and state in ('resolved', 'present', 'missing', 'platform', 'unknown', 'candidate')
+                    and binding in ('literal', 'symbolic') and (not at or re.fullmatch(
+                        r'[^;\r\n]+:[1-9][0-9]*(?:-[1-9][0-9]*)?(?:#[1-9][0-9]*)?', site))):
+                complete = False
+                continue
+            if binding == 'symbolic':
+                continue
+            raw_name = name.upper()
+            if not re.fullmatch(r'[A-Z0-9&*@$#_.-]+(?:\([A-Z0-9@$#+-]+\))?', raw_name):
+                complete = False
+                continue
+            name = re.sub(r'\([+-]?[0-9]+\)$', '', raw_name)
+            if (raw_name == 'NULLFILE' or raw_name.startswith('&&') or raw_name == '*' or '(' in name
+                    or '&' not in name and re.search(
+                        r'(?:^|\.)(?:LOADLIB|LINKLIB|PROCLIB|SDFHLOAD|SIGYCOMP|PARMLIB|CNTL|JCL|PROC)(?:\.|$)', name)):
+                continue
+            if '&' in name or '*' in name:
+                complete = False
+            else:
+                names.add(name)
+    return len(names), complete
+
+
+def dataset_total(value, complete):
+    if complete:
+        return value
+    return f'>={value}' if isinstance(value, int) and value > 0 else UNKNOWN
+
+
+def metric_value(value, kind):
+    if kind == 'band':
+        return int(value) if re.fullmatch(r'[0-4]', value) else UNKNOWN
+    if kind == 'percent':
+        if value == 'N/A':
+            return 'N/A'
+        if re.fullmatch(r'(?:0|[1-9][0-9]{0,2})\.[0-9](?:%25)?', value):
+            percent = float(value.removesuffix('%25'))
+            if percent <= 100:
+                return f'{percent:.1f}%'
+        return UNKNOWN
+    if kind == 'bound' and (match := re.fullmatch(r'>=(' + INTEGER + r')', value)):
+        return f'>={int(match[1])}'
+    n = count(value)
+    return n if n is not None else UNKNOWN
+
+
+SCENARIOS = ('confirmed', 'documented', 'every_job')
+SUPPORT = ('cobol', 'bms', 'cics_definitions', 'control_statements')
+METRICS = {
+    '1': dict.fromkeys((
+        'inside_files', 'outside_files', 'unattributed_files', 'all_unit_lines', 'active_support_lines',
+        'documented_with_support_lines',
+        *(f'{scenario}_{measure}' for scenario in SCENARIOS for measure in ('units', 'lines')),
+        *(f'{state}_support_{lang}_{measure}' for state in ('active', 'inactive') for lang in SUPPORT
+          for measure in ('members', 'lines')),
+    ), 'bound') | {'unreadable_inside': 'count', 'documented_unit_band': 'band', 'documented_with_support_band': 'band'},
+    '3': dict.fromkeys(('store_count', 'flag_count', 'tables', 'packed_fields', 'redefines', 'occurs',
+                        'unkeyed_tables', 'filler_fields', 'fields', 'alternate_indexes'), 'count') | {'filler_share': 'percent'},
+    '6': {f'{kind}_{field}': 'count' for kind in ('scheduled', 'documented_batch', 'submitted_batch', 'single_job')
+          for field in ('units', 'steps', 'gates', 'known_gate_floor', 'conditional_steps', 'unknown_wait_or_day_rows')},
+    '9': dict.fromkeys(('shared_database_objects', 'relational_sql_source_hits', 'ims_source_hits'), 'count'),
+    '10': dict.fromkeys(('shared_dataset_names', 'unit_dataset_names', 'definition_only_names', 'dataset_names'), 'count'),
+}
+
+
+def metric_values(raw, allowed):
+    values = dict.fromkeys(allowed, UNKNOWN)
+    seen = set()
+    for pair in (raw or '').split(';'):
+        key, equal, value = pair.partition('=')
+        if key in allowed:
+            values[key] = metric_value(value, allowed[key]) if equal and key not in seen else UNKNOWN
+            seen.add(key)
     return values
 
-for x in rows('dimensions'):
-    if x['number'] in {'1', '3', '6', '9', '10'}:
-        keys = metric_values(x['raw_metric'])
-        print('D' + x['number'], {k: v for k, v in keys.items()
-              if not k.startswith('variant_') and not k.endswith('_query')})
+
+units = rows('units', 'unit_type', 'language', 'component', 'active', 'active_lines')
+dead = rows('dead-code', 'row_kind', 'language', 'unit_class', 'basis_lines')
+workflows = rows('workflows', 'wf_kind')
+dimensions = rows('dimensions', 'number', 'raw_metric')
+active = [x for x in units if x['active'] == 'yes']
+print('units with unknown activity:', sum(x['active'] not in ('yes', 'no') for x in units))
+for label, group in (('all', units), ('documented-active', active)):
+    print(label, 'unit types:', {key: len(items) for key, items in groups(group, 'unit_type', TYPES).items()})
+    print(label, 'own lines:', own_lines(group))
+    for field, allowed in (('language', LANGUAGES), ('component', COMPONENTS)):
+        print(label, 'own lines by ' + field + ':', {
+            key: own_lines(items) for key, items in groups(group, field, allowed).items()
+        })
+print('basis lines:', basis_lines(dead))
+workflow_counts = {key: len(items) for key, items in groups(workflows, 'wf_kind', WORKFLOW_KINDS).items()}
+print('workflow rows by kind:', workflow_counts)
+batch_steps = sum(workflow_counts.get(kind, 0) for kind in BATCH_KINDS)
+print('batch step rows:', f'>={batch_steps}' if UNKNOWN in workflow_counts else batch_steps)
+unit_datasets, dataset_complete = dataset_count(units)
+# The producer flattens the known-union qualifier into two numbered fields.
+qualifier_keys = ('dataset_count_basis_1', 'dataset_count_basis_2')
+if any(pair.partition('=')[0] in qualifier_keys for row in dimensions if row['number'] == '10'
+       for pair in (row['raw_metric'] or '').split(';')):
+    dataset_complete = False
+print('distinct unit dataset names:', dataset_total(unit_datasets, dataset_complete))
+number_counts = Counter(row['number'] for row in dimensions)
+raw_by_number = {row['number']: row['raw_metric'] for row in dimensions if row['number'] in METRICS}
+for number, allowed in METRICS.items():
+    raw = raw_by_number[number] if number_counts[number] == 1 else None
+    values = metric_values(raw, allowed)
+    if number == '10' and not dataset_complete:
+        for key in ('unit_dataset_names', 'dataset_names'):
+            values[key] = dataset_total(values[key], dataset_complete)
+        values['definition_only_names'] = UNKNOWN
+    print('D' + number, values)
 PY
 ```
 
 ## 13. Representation
 
-The record layouts rely on byte positions, overlapping fields and fixed numeric representations, and the exact data code page remains unspecified.
+The record layouts rely on byte positions, overlapping fields and fixed numeric representations, and the exact data code page remains unspecified ([GAP-0164](gaps.csv)).
 
-[Dimension 3](dimensions.csv) counts a single indexed store (VSAM) and five flags: packed or binary fields, `REDEFINES` overlays, unspecified code page, unkeyed in-memory tables and byte-offset layouts. `OCCURS` defines repeated storage; it does not imply a database table. Copybook declarations enter this measure once per source member. The filler share uses declarations, not allocated bytes. The packed or binary count (`packed_fields` in D3) covers every declaration with a packed-decimal or binary `USAGE`, the same declarations that raise the flag; most are the binary length fields that the symbolic screen copybooks hold for each map field [app/cpy-bms/COSGN00.CPY:19].
+[Dimension 3](dimensions.csv) counts a single indexed store (VSAM) and five flags: packed or binary fields, `REDEFINES` overlays, unspecified code page ([GAP-0164](gaps.csv)), unkeyed in-memory tables and byte-offset layouts. `OCCURS` defines repeated storage; it does not imply a database table. Copybook declarations enter this measure once per source member. The store, flag and representation counts, filler share and indexed layouts use `script` / **INFERRED** D3 evidence. The zero database-object reading uses D3/D9 together (`script` / **REQUIRES-SME**); it is not proof of complete database coverage. The filler share uses declarations, not allocated bytes. The packed or binary count (`packed_fields` in D3) covers every declaration with a packed-decimal or binary `USAGE`, the same declarations that raise the flag; most are the binary length fields that the symbolic screen copybooks hold for each map field [app/cpy-bms/COSGN00.CPY:19].
 
 | Feature | Value |
 | --- | --- |
@@ -1451,7 +1690,7 @@ The record layouts rely on byte positions, overlapping fields and fixed numeric 
 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` | `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` | 26 | 304 | [app/jcl/TRANFILE.jcl:82-91] |
 | `AWS.M2.CARDDEMO.TRANSACT.VSAM.AIX` | `AWS.M2.CARDDEMO.TRANSACT.VSAM.KSDS` | 26 | 304 | [app/jcl/TRANIDX.jcl:25-34] |
 
-Base definitions bind card, cross-reference and transaction index paths to named files [app/csd/CARDDEMO.CSD:13-90]. The report sort also reads literal byte ranges [app/jcl/TRANREPT.jcl:41-42], and account update uses reference modification against the communication area [app/cbl/COACTUPC.cbl:1010-1013]. Extended Binary Coded Decimal Interchange Code (EBCDIC) is named as an encoding family by the sample data path, not as a code page (GAP-0164); this is a positive D3 flag and an open readiness decision.
+Base definitions bind card, cross-reference and transaction index paths to named files [app/csd/CARDDEMO.CSD:13-90]. The report sort also reads literal byte ranges [app/jcl/TRANREPT.jcl:41-42], and account update uses reference modification against the communication area [app/cbl/COACTUPC.cbl:1010-1013]. Extended Binary Coded Decimal Interchange Code (EBCDIC) is named as an encoding family by the sample data path, not as a code page ([GAP-0164](gaps.csv)); this is a positive D3 flag and an open readiness decision.
 
 ## 14. Readiness
 
@@ -1461,16 +1700,16 @@ The six categories below come from the committed [score.csv](score.csv) row. Eac
 
 Finding confidence counts eligible labelled call edges to platform services. For example, the [call-edge register](call-edges.csv) labels the call from `UNIT-0029` to the date routine `PLATFORM:CEEDAYS` as INFERRED. Crossings from OUTSIDE into the base are excluded from all six categories.
 
-| Category | Item basis | Resolved | Applicable | Readiness |
-| --- | --- | --- | --- | --- |
-| Source resolution | Distinct targets, copybooks, dataset names and any database objects | 162 | 181 | 89.5% |
-| Static constructs | Distinct call/transfer sites and dataset names; SQL statements if present | 124 | 135 | 91.9% |
-| Required artifacts present | Scheduler definitions, transaction definitions and calendar | 1 | 3 | 33.3% |
-| Finding confidence | Labelled findings and distinct signal-type/unit pairs | 868 | 973 | 89.2% |
-| Shared-object visibility | Other side present with a named owner | 0 | 73 | 0.0% |
-| Decisions made | Source- or owner-set platform decisions | 0 | 9 | 0.0% |
+| Category | Item basis | Resolved | Applicable | Readiness | Counted rows: methods / weakest label |
+| --- | --- | --- | --- | --- | --- |
+| Source resolution | Distinct targets, copybooks, dataset names and any database objects | 162 | 181 | 89.5% | script / INFERRED |
+| Static constructs | Distinct call/transfer sites and dataset names; SQL statements if present | 124 | 135 | 91.9% | script / INFERRED |
+| Required artifacts present | Scheduler definitions, transaction definitions and calendar | 1 | 3 | 33.3% | manual + script / REQUIRES-SME |
+| Finding confidence | Labelled findings and distinct signal-type/unit pairs | 868 | 973 | 89.2% | manual + script / REQUIRES-SME |
+| Shared-object visibility | Other side present with a named owner | 0 | 73 | 0.0% | script / INFERRED |
+| Decisions made | Source- or owner-set platform decisions | 0 | 9 | 0.0% | manual / REQUIRES-SME |
 
-**Headline and band:** **0.0% · Low** (FINAL). The headline is the lowest known applicable percentage, not an average. Readiness status describes completeness of these denominators; it is separate from the provisional complexity score. [Backlog](backlog.csv), [integrations](integrations.csv) and [gaps](gaps.csv) explain the open artifacts, ownerless objects and platform decisions. A signal pair contributes one item; every label for the pair must qualify for the numerator.
+**Headline and band:** **0.0% · Low** (FINAL). The [score row](score.csv) publishes this `script` / **REQUIRES-SME** roll-up; across all six compared categories its counted inputs use `manual` and `script`, with weakest label **REQUIRES-SME**. The headline is the lowest known applicable percentage, not an average. Readiness status describes completeness of these denominators; it is separate from the provisional complexity score. [Backlog](backlog.csv), [integrations](integrations.csv) and [gaps](gaps.csv) explain the open artifacts, ownerless objects and platform decisions. A signal pair contributes one item; every label for the pair must qualify for the numerator.
 
 ## 15. Gaps and validation backlog
 
@@ -1525,23 +1764,23 @@ The [gap ledger](gaps.csv) gives the exact evidence and band effect for each ID 
 | resource source resolution | INFERRED | GAP-0170–GAP-0174 |
 | submission confirmation;workflow external wait;endpoint owner | INFERRED | GAP-0168 |
 
-**Open artifact and platform decisions** ([backlog.csv](backlog.csv)).
+**Open artifact and platform decisions** ([backlog.csv](backlog.csv)). The queue write is shown in source; the JES receiver, ownership and execution remain open separately ([GAP-0168](gaps.csv)).
 
 | Item | Open artifact or decision | Gap |
 | --- | --- | --- |
 | BL-0001 | Scheduler definitions | GAP-0160 |
 | BL-0003 | Execution calendars | GAP-0161 |
-| BL-0004 | Base data code page | GAP-0164 |
-| BL-0005 | Base COBOL compiler level | GAP-0165 |
-| BL-0006 | Base COBOL numeric options | GAP-0165 |
+| BL-0004 | Base data code page | [GAP-0164](gaps.csv) |
+| BL-0005 | Base COBOL compiler level | [GAP-0165](gaps.csv) |
+| BL-0006 | Base COBOL numeric options | [GAP-0165](gaps.csv) |
 | BL-0007 | Deployed scheduler | GAP-0160 |
 | BL-0008 | Deployed calendar and day boundaries | GAP-0161 |
-| BL-0009 | Deployed security manager | GAP-0166 |
+| BL-0009 | Deployed security manager | [GAP-0166](gaps.csv) |
 | BL-0010 | Installed CICS definition set | GAP-0169 |
-| BL-0011 | Deployed operating system release | GAP-0240 |
-| BL-0012 | Deployed CICS runtime version | GAP-0240 |
+| BL-0011 | Deployed operating system release | [GAP-0240](gaps.csv) |
+| BL-0012 | Deployed CICS runtime version | [GAP-0240](gaps.csv) |
 
-**Unresolved signal rows** ([backlog.csv](backlog.csv)); each row carries all its location evidence. An occurrence count measures sites rather than independent rules.
+**Unresolved signal rows** ([backlog.csv](backlog.csv)): every total below uses only `manual` / **REQUIRES-SME** signal rows. The wider backlog has both `manual` and `script` rows, with weakest label **REQUIRES-SME**; its `script` rows (BL-0001 and BL-0003) are artifact checks, not signals. Each signal row carries all its location evidence; an occurrence count measures sites rather than independent rules.
 
 | Signal type | Unresolved backlog IDs | Occurrence count in unresolved rows |
 | --- | --- | --- |
@@ -1557,13 +1796,13 @@ These interpretations distinguish what the repository actually says from assumpt
 **Model readings** ([dimensions.csv](dimensions.csv), [units.csv](units.csv), [call-edges.csv](call-edges.csv), [workflows.csv](workflows.csv), [integrations.csv](integrations.csv), [dead-code.csv](dead-code.csv), [score.csv](score.csv)).
 
 - **Activation and generated source.** The README supplies manual roots, not a scheduler. Activation scenarios are sensitivity checks. `TRNRPT00` is its own unit because it has a `JOB` statement and invokes a proc, but its literal lines count only in `CORPT00C`. `OPENFIL` and the `TRANREPT` proc use member names although their statements say `OEPNFIL` and `REPROC` [app/jcl/OPENFIL.jcl:1], [app/proc/TRANREPT.prc:1].
-- **Volume band.** Documented-active unit lines are band 1. Adding active support would yield 26,838 lines, band 2; D1 intentionally uses units only. Missing `COCRDSEC` is an OUTSIDE side, not missing bytes of any base member, so it opens D7–D9 rather than D1/D2 or estate coverage.
+- **Volume band.** Documented-active unit lines are band 1. Adding active support would yield 26,838 lines, band 2; both D1 totals are `script` / **INFERRED**, and the rating uses units only. Missing `COCRDSEC` is an OUTSIDE side, not missing bytes of any base member, so it opens D7–D9 rather than D1/D2 or estate coverage.
 - **Variants and data names.** Same-named programs or jobs stay scoped to their source; absent library binding preserves candidates, not guaranteed local or base execution. A generation suffix denotes a version of the base dataset. Different cluster, component, alternate-index and path names are not collapsed.
 - **Exact bands and gates.** Numeric zero bands use their literal limits; a zero floor on an open band is not proof of absence. The highest satisfied execution band wins because the band wording overlaps. `CEEDAYS` and `CEE3ABD` are inferred Language Environment routines and could be part of the base language runtime rather than an extra layer. The manual lists and generated submission do not count as scheduled workflows. JCL gates belong to each job occurrence; a utility-internal predicate is not a gate.
 - **Flow and liveness.** Essential complexity is an estimate from region reduction; exits from performed ranges can be overcounted. Cognitive complexity follows SonarSource's nesting approach, with this assessment mapping `EVALUATE` and looping `PERFORM` to nesting constructs. Units reached only from dead code can be DEAD-LIKELY despite a static reference. DEAD-CONFIRMED requires evidence that rules out other relevant paths.
-- **Readiness.** Percentages below 60% are Low, 60% to below 90% Medium, and 90% or more High. An unknown category leaves the band unknown unless a known category already fixes it at Low. Platform services are excluded from reference readiness, and outside peer readiness is member-specific.
+- **Readiness.** The request left fractional results above 89% and below 90% unclassified. Using unrounded percentages, Low is below 60%, Medium is 60% up to but not including 90%, and High still requires at least 90% in every applicable category. An unknown category leaves the band unknown unless a known category already fixes it at Low. Platform services are excluded from reference readiness, and outside peer readiness is member-specific.
 - **Cluster boundary.** The cluster rule joins INSIDE and OUTSIDE members and lists members linked only by a possible edge beside the cluster. Part 11 reads both kinds of call link as crossings, while shared objects join all their identified users. Using same-side calls for both joins and neighbours instead would pull local callers or targets, including opaque runtime modules, into the clusters and could change their weakest readiness. It would not change D8, which counts crossings only.
-- **Register design and exclusions.** Extra join, basis and state fields preserve reproducibility. Only private data leaf declarations with the same no-name/no-enclosing-group-use result within one program are grouped in dead findings; every member range stays in `item_ranges`. The 60 rows therefore represent 122 items, not one item per row. The backlog groups distinct statement or declaration sites (including `COPY` evidence) per signal type, INSIDE unit and label: **3,214 occurrences, 100 rows, 96 signal pairs and 4 mixed-label pairs**. Any unresolved label keeps the entire pair out of readiness category 4's numerator. The gap table groups IDs for navigation, not as a change of register grain. Shared objects are kept in `integrations.csv`, separate from endpoint types.
+- **Register design and exclusions.** Extra join, basis and state fields preserve reproducibility. Only private data leaf declarations with the same no-name/no-enclosing-group-use result within one program are grouped in dead findings; every member range stays in `item_ranges`. The 60 rows therefore represent 122 items, not one item per row (`script` / **INFERRED**). The backlog groups distinct statement or declaration sites (including `COPY` evidence) per signal type, INSIDE unit and label: **3,214 occurrences, 100 rows, 96 signal pairs and 4 mixed-label pairs** (`manual` / **REQUIRES-SME** for the signal subset). Any unresolved label keeps the entire pair out of readiness category 4's numerator. The gap table groups IDs for navigation, not as a change of register grain. Shared objects are kept in `integrations.csv`, separate from endpoint types.
 
   The unscored business-rule signals use four selection rules:
 
@@ -1595,6 +1834,6 @@ These interpretations distinguish what the repository actually says from assumpt
 | Statements are written to generation data groups. | The statement outputs are ordinary dataset names; the report proc writes a generation (compare the outputs in [WF-001/51 and WF-003/3](workflows.csv)) [app/jcl/CREASTMT.JCL:87-96], [app/proc/TRANREPT.prc:74-78]. |
 | `CBACT01C`, `CBACT02C` and `CBACT03C` load the master files. | Each opens its named file for input only ([WF-008/1, WF-009/1 and WF-011/1](workflows.csv)) [app/cbl/CBACT01C.cbl:135], [app/cbl/CBACT02C.cbl:120], [app/cbl/CBACT03C.cbl:120]. |
 | `CLOSEFIL` and `OPENFIL` execute `IEFBR14` [README.md:247-252]. | Both [invoke `SDSF`](call-edges.csv) [app/jcl/CLOSEFIL.jcl:22], [app/jcl/OPENFIL.jcl:22]. |
-| RACF is used [README.md:37]. | The [RACF query](#2-languages-and-adapters) finds no application-source calls and only negative catalogue attributes; the deployed security manager is not established [app/catlg/LISTCAT.txt:43]. |
+| RACF is used [README.md:37]. | The [RACF query](#2-languages-and-adapters) finds no application-source calls and only negative catalogue attributes; the deployed security manager is not established ([GAP-0166](gaps.csv)) [app/catlg/LISTCAT.txt:43]. |
 | The README lists Db2 and IMS as features planned for upcoming releases [README.md:283-290]. | The [relational SQL and IMS queries](#2-languages-and-adapters) find no matches in base source or the catalogue. The diagram page named IMS [diagrams/CARDDEMO-DataModel.drawio:1] and the PostgreSQL module in the Micro Focus variant (`samples/m2/mf/CardDemo_runtime.zip!xa/ESPGSQLXA64.so`) are leads, not evidence of a database in the base. |
-| Enterprise COBOL, z/OS, Language Environment and JES identify the deployed base stack. | COBOL and the internal-reader path are evidenced; the vendor/runtime and operating-system attributions are inferred, with no deployed release, compiler options or JES execution established ([compiler, operating-system, vendor-routine and internal-reader queries](#2-languages-and-adapters)) [samples/proc/BUILDBAT.prc:24-35], [app/catlg/LISTCAT.txt:13], [app/csd/CARDDEMO.CSD:499-503]. |
+| Enterprise COBOL, z/OS, Language Environment and JES identify the deployed base stack. | COBOL and the internal-reader path are evidenced, and Language Environment attribution is inferred. The base compiler and options ([GAP-0165](gaps.csv)), deployed z/OS and CICS releases ([GAP-0240](gaps.csv)), and JES binding and execution ([GAP-0168](gaps.csv)) are not established ([technology queries](#2-languages-and-adapters)) [samples/proc/BUILDBAT.prc:24-35], [app/catlg/LISTCAT.txt:13], [app/csd/CARDDEMO.CSD:499-503]. |

@@ -2,21 +2,65 @@
 """Measure CardDemo source and rate it using complexity model v2.2.
 
 Run from the repository root using the guarded procedure in assessment.md.
-Pass only authorized output basenames in --write. Standard output contains one
-line per completed atomic replacement in --write order: published<TAB>basename.
-Replay those records even on nonzero exit; never mark an unreported file as new.
-Diagnostics go to standard error.
+After python3 docs/complexity/tools/compute_metrics.py, use either:
+
+    metrics --pass {1,2} --evidence PATH --write CSV,...
+    score --evidence PATH --read CSV,... --write CSV,... --snapshot ID --run-date YYYY-MM-DD
+
+Use exact comma-separated CSV basenames. Pass only authorized output basenames
+in --write, which must be nonempty. Pass 1 reads evidence only; pass 2 also uses
+the completed gaps.csv and dead-code.csv ledgers. Score uses evidence and the
+registers listed in --read; use --read '' when no register is available. ID is
+the full Git hash, with optional +local. In both modes, standard output contains
+one published<TAB>basename receipt per successful publication, in --write order.
+Record those receipts even on nonzero exit; never mark an unreported file
+complete. Diagnostics go to standard error. Import the CSV registers as text,
+not as formulas; legal member names may start with @.
 
 ZIP evidence is read in memory. No source, control deck, or vendor executable is run.
+Normalized statements, COPY and PROC expansion, JCL substitution, and COBOL flow
+analysis have work limits. A limit keeps the unit's own line count and leaves
+affected measures unknown; the diagnostic identifies the scope for the gap ledger.
 
-All adapters are static scripts. Count nonblank physical lines once: COBOL code
-is columns 8–72, with * and / in column 7 marking comments; JCL omits //* and
-instream control comments; BMS omits column-1 *; CSD/control omit column-1 *
-and /* ... */ comments. COPY expands procedure text, not physical line totals.
-Generated JCL belongs to its hosting program for line counts. COBOL flow uses
-keyword decisions and contextual paragraph reachability, not a compiler CFG.
-Essential complexity is approximate (including jumps to a performed range's
-end); it never provides a rating floor. Source bindings do not prove execution.
+All adapters are static scripts. Count nonblank physical code lines once.
+COBOL uses columns 8–72, omits records marked * or / in column 7 and excludes
+unquoted *> inline comments. A continuation that contributes code counts as its
+own physical record even when its text is folded. JCL and procs omit //* comments
+and comments in instream control statements; literal DD data follows its deck
+rules. BMS omits * in column 1 and counts continuation lines. CICS definitions
+and standalone control members omit column-1 * and /* ... */ comments. Include
+expanded procedure COPY text in flow and friction, not in the unit's own line
+count. Count generated job text in its COBOL host, not in the job itself.
+
+V(G) starts at 1 per unit and per reported paragraph. Add 1 for each IF (none
+for ELSE), each EVALUATE WHEN except WHEN OTHER, each UNTIL or TIMES in a looping
+PERFORM (including each UNTIL after AFTER, none for a plain PERFORM), and each
+AND or OR in a condition. Add 1 for each recognized AT END, INVALID KEY,
+ON SIZE ERROR, ON OVERFLOW or ON EXCEPTION (none for their NOT forms), and for
+each SEARCH WHEN. A plain GO TO adds none; GO TO DEPENDING ON adds 1 per written
+target, and an altered GO TO adds 1 per distinct possible target after the first.
+Add 1 per CICS handler label registered, none for cancellation. JCL/proc
+V(G) is 1 plus the IF and COND decisions in the expanded step graph; the same
+JOB condition evaluated after multiple steps counts once. Utility-control IF
+and COND are not JCL decisions.
+
+COBOL vg_floor starts at 1. Add one per graph-reachable variable-dependent IF,
+one per looping PERFORM with a reachable variable-dependent test, and one per
+reachable non-default EVALUATE body selected by a variable-dependent test.
+Adjacent WHENs sharing one body count once. Exclude logical operators, handler
+phrases, constant-only conditions, unreachable decisions and decisions reached
+only through a widened TIMES tail.
+
+For COBOL ev(G), reduce single-entry, single-exit IF, EVALUATE, inline PERFORM
+and backward-GO TO regions from the inside out; ev(G) is 1 plus the decisions
+that remain. Mid-region entry or an early jump can prevent reduction; program
+termination alone does not. A jump to the last paragraph of its own performed
+range is treated as unstructured, so ev(G) can be high and never supplies a
+rating floor. JCL/proc ev(G) is 1 because JCL cannot jump. Measured COBOL values
+from this static keyword/graph adapter are INFERRED, not compiler control-flow
+graph measurements or evidence of execution.
+
+Source bindings do not prove execution.
 CICS data bindings use same-build definitions (a CSD, or an archive's own file
 table joined to its cluster catalogue) and conservative literal proof. Metrics
 reports unresolved bindings by source location, with registered GAP IDs in pass 2.
@@ -32,7 +76,7 @@ import csv
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
-from functools import cache
+from functools import lru_cache
 from io import BytesIO
 import json
 from pathlib import Path, PurePosixPath
@@ -40,8 +84,10 @@ import os
 import re
 import shlex
 import stat
-from struct import Struct
+from struct import Struct, error as StructError
 import sys
+from hashlib import sha256
+from unicodedata import category
 from urllib.parse import unquote
 from zipfile import BadZipFile, ZIP_BZIP2, ZIP_DEFLATED, ZIP_LZMA, ZIP_STORED, ZipFile
 
@@ -49,6 +95,10 @@ try:
     import bz2
 except ImportError:
     bz2 = None
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 try:
     import lzma
 except ImportError:
@@ -151,35 +201,13 @@ def require_safe_filesystem():
                               'O_NONBLOCK and descriptor-relative open, stat, scandir, unlink and rename')
 
 
-def guarded(path, *, missing=False):
-    """Reject links at every component and reject non-regular leaf files."""
-    absolute = path.absolute()
-    current = Path(absolute.anchor)
-    for part in absolute.parts[1:-1]:
-        if part == '..':
-            raise AssessmentError(f'Unsafe path: {path}')
-        current /= part
-        if not stat.S_ISDIR(current.lstat().st_mode):
-            raise AssessmentError(f'Unsafe directory: {current}')
-    if absolute.name == '..':
-        raise AssessmentError(f'Unsafe path: {path}')
-    try:
-        mode = absolute.lstat().st_mode
-    except FileNotFoundError:
-        if missing:
-            return
-        raise
-    if not stat.S_ISREG(mode):
-        raise AssessmentError(f'Not a regular file: {path}')
-
-
 @contextmanager
 def open_directory(path):
     """Pin a directory reached without following any symlink."""
     absolute = path.absolute()
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     if '..' in absolute.parts:
-        raise AssessmentError(f'Unsafe directory: {path}')
+        raise AssessmentError('parent traversal is not allowed')
     with ExitStack() as stack:
         directory = os.open(absolute.anchor, flags)
         stack.callback(os.close, directory)
@@ -189,25 +217,51 @@ def open_directory(path):
         yield directory
 
 
+def regular_entry(directory, name):
+    entry = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if not stat.S_ISREG(entry.st_mode):
+        raise AssessmentError('not a regular file')
+    return entry
+
+
+def open_regular_at(directory, name, flags=os.O_RDONLY):
+    # Do not open a device or FIFO observed at the leaf. Check the opened inode
+    # as well: even a pinned parent does not freeze its directory entries.
+    entry = regular_entry(directory, name)
+    fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(opened, entry):
+            raise AssessmentError('file changed during admission')
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def open_regular(path, mode, **options):
     """Open regular evidence or a register for reading only."""
     if mode not in ('r', 'rb'):
         raise ValueError('open_regular accepts only read modes')
-    guarded(path)
+    if not path.name or path.name == '..':
+        raise AssessmentError('invalid file path')
 
     def opener(name, flags):
         leaf = Path(name)
         with open_directory(leaf.parent) as directory:
-            fd = os.open(leaf.name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-        try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
-                raise AssessmentError(f'Not a regular file: {path}')
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
+            return open_regular_at(directory, leaf.name, flags)
 
     return open(path, mode, opener=opener, **options)
+
+
+def regular_open_failure(directory, name):
+    try:
+        os.close(open_regular_at(directory, name))
+    except AssessmentError as exc:
+        return str(exc)
+    except OSError as exc:
+        return type(exc).__name__
+    return ''
 
 
 def names(value, allowed, *, empty=False):
@@ -215,11 +269,11 @@ def names(value, allowed, *, empty=False):
     if not parts and not empty:
         raise argparse.ArgumentTypeError('select at least one CSV basename')
     seen = set()
-    for name in parts:
+    for position, name in enumerate(parts, 1):
         if name not in allowed:
-            raise argparse.ArgumentTypeError(f'invalid CSV basename {name!r}')
+            raise argparse.ArgumentTypeError(f'item {position}: invalid CSV basename')
         if name in seen:
-            raise argparse.ArgumentTypeError(f'duplicate CSV basename {name!r}')
+            raise argparse.ArgumentTypeError(f'item {position}: duplicate CSV basename')
         seen.add(name)
     return parts
 
@@ -292,7 +346,44 @@ def valid_count(value, *, minimum=0):
 
 
 def scoped_gap_key(value):
-    return bool(re.fullmatch(r'KEY:[^:;\s]+:[^;\r\n]+', value))
+    """Check each component of a published key without normalizing the lookup spelling."""
+    prefix, _, rest = value.partition(':')
+    kind, _, identity = rest.partition(':')
+    if prefix != 'KEY' or not re.fullmatch(r'[A-Za-z0-9-]+', kind):
+        return False
+    scope, _, name = identity.rpartition(':')
+    side, _, path = scope.partition(':')
+    if scope == 'OUTSIDE' or (kind == 'score-input' and scope == f'ASSESSMENT:{OUT.as_posix()}') or (
+            side in ('INSIDE', 'OUTSIDE', UNATTRIBUTED)
+            and canonical_job_path(path, legacy=kind == 'submit-jcl' and side == 'OUTSIDE')):
+        return canonical_sql_name(name) if kind == 'sql-table' else canonical_identity(name)
+    caller, site = gap_site_parts(identity)
+    if not site:
+        return False
+    if caller.startswith('TRAN:'):
+        return endpoint_kind(caller) == 'TRAN'
+    if kind in ('cics-file', 'cics-map'):
+        origin, _, ordinal = caller.rpartition('#')
+        if re.fullmatch(r'(?:[2-9]|[1-9][0-9]+)', ordinal):
+            caller = origin
+    side, _, path = caller.partition(':')
+    return bool(UNIT_ID.fullmatch(caller) or side in ('INSIDE', 'OUTSIDE', UNATTRIBUTED)
+                and canonical_job_path(path))
+
+
+def gap_site_parts(identity):
+    """Separate a caller from its physical site chain, whose paths escape @."""
+    if identity.startswith('TRAN:'):
+        # The transaction atom can contain @. Its final @ before the first
+        # site's line number is the caller/site separator.
+        _, _, rest = identity.partition(':')
+        path, _, rest = rest.partition(':')
+        transaction_and_path, colon, rest = rest.partition(':')
+        transaction, at, site_path = transaction_and_path.rpartition('@')
+        caller, site = f'TRAN:{path}:{transaction}', site_path + colon + rest
+    else:
+        caller, at, site = identity.partition('@')
+    return (caller, site) if at and canonical_site(site) else ('', '')
 
 
 def gap_dimension_token(value):
@@ -325,9 +416,8 @@ GAP_SEARCH_SCOPE = re.compile(
 
 
 def gap_source_path(path):
-    container = path.partition('!')[0]
-    return (container not in ('.git', 'docs/complexity') and not container.startswith(('.git/', 'docs/complexity/'))
-            and all(safe_relative(part) for part in path.split('!')))
+    container, *members = path.split('!')
+    return evidence_path_allowed(container) and all(safe_relative(member) for member in members)
 
 
 def gap_search_command(clause):
@@ -392,15 +482,10 @@ def valid_gap_evidence(value, evidence_line_count=None):
     for part in reversed(register_list(value)):
         clause = part.strip()
         locator = clause[1:-1] if clause.startswith('[') and clause.endswith(']') else clause
-        if match := GAP_LOCATOR.fullmatch(locator):
-            path = normalize_evidence_path(match[1])
-            if gap_source_path(path):
-                try:
-                    first, last = int(match[2]), int(match[3] or match[2])
-                except ValueError:
-                    continue
-                if first <= last and (evidence_line_count is None or last <= evidence_line_count(path)):
-                    return True
+        if span := locator_span(normalize_evidence_path(locator)):
+            path, _, last = span
+            if gap_source_path(path) and (evidence_line_count is None or last <= evidence_line_count(path)):
+                return True
         if gap_query_evidence(clause, following_scope):
             return True
         if scope := re.match(r'(?i)(?:scope\s*[:=]|inventory\s+evidence\.txt\s*:)', clause):
@@ -418,10 +503,10 @@ def endpoint_kind(value):
         return kind
     if kind == 'TRAN':
         location, _, transaction = location.rpartition(':')
-        if not re.fullmatch(NAME, transaction):
-            return ''
-    if (kind in ('OUTSIDE', 'TRAN') and not any(c in location for c in ':;')
-            and all(safe_relative(part) for part in location.split('!'))):
+        if canonical_path(location) and (re.fullmatch(NAME, transaction) or REDACTED_IDENTITY.search(transaction)
+                                         and canonical_identity(transaction)):
+            return kind
+    if kind == 'OUTSIDE' and canonical_job_path(location):
         return kind
     return ''
 
@@ -432,15 +517,18 @@ def valid_endpoint(value, allowed=('UNIT', 'GAP', 'PLATFORM', 'OUTSIDE', 'TRAN')
 
 def valid_ref(column, ref):
     name, separator, metadata = ref.partition('=')
-    if not separator or not name or any(c.isspace() for c in name):
+    if not separator:
         return False
+    states = ('resolved', 'present', 'missing', 'platform', 'unknown', 'candidate')
     if column == 'copy_refs':
-        return metadata in ('resolved', 'present', 'missing', 'platform', 'unknown', 'candidate')
+        return canonical_identity(name) and metadata in states
     status, at, site = metadata.partition('@')
     state, _, binding = status.partition(':')
-    return (state in ('resolved', 'present', 'missing', 'platform', 'unknown', 'candidate')
-            and binding in ('literal', 'symbolic') and (not at or SITE_ID.fullmatch(site))
-            and (column != 'db_refs' or name != SQL_STATEMENT or bool(at)))
+    if state not in states or binding not in ('literal', 'symbolic') or at and not canonical_site(site):
+        return False
+    if column == 'db_refs':
+        return bool(at) if name == SQL_STATEMENT else canonical_sql_name(name)
+    return canonical_identity(name) or binding == 'symbolic' and canonical_dataset_site(name)
 
 
 def validate_register_row(name, row, seen, missing, *, score=True, evidence_line_count=None):
@@ -508,8 +596,9 @@ def validate_register_row(name, row, seen, missing, *, score=True, evidence_line
         yield from enum('active', ('yes', 'no'))
         yield from items('root_evidence', ('confirmed-transaction', 'confirmed-scheduler', 'active-submission',
                                            'documented-daily', 'documented-setup').__contains__)
-        for column in ('name', 'path', 'component'):
-            yield from check(column, str.strip, 'required unit field is blank')
+        yield from check('name', canonical_identity, 'invalid unit name')
+        yield from check('path', canonical_path, 'invalid unit path')
+        yield from check('component', str.strip, 'required unit field is blank')
         yield from enum('dead_class', DEAD_CLASSES, optional=True)
         yield from enum('tier', ('Low', 'Medium', 'High', 'Very high'), optional=True)
         for column in ('flag_nesting', 'flag_cognitive'):
@@ -543,7 +632,7 @@ def validate_register_row(name, row, seen, missing, *, score=True, evidence_line
         yield from enum('target_state', ('present', 'missing', 'platform', 'unknown'))
         yield from enum('crosses_boundary', ('yes', 'no'))
         yield from check('peer_readiness', valid_peer_readiness, 'invalid peer readiness', optional=True)
-        yield from items('sites', SITE_ID.fullmatch)
+        yield from items('sites', canonical_site)
         yield from items('binding', ('static', 'dynamic').__contains__)
         yield from items('resolution', ('literal', 'resolved', 'candidate').__contains__)
         yield from align(EDGE_SITE_FIELDS, nonempty=True)
@@ -725,15 +814,69 @@ def validate_register_row(name, row, seen, missing, *, score=True, evidence_line
                 yield ('occurrences',), f'occurrence count does not match {len(sites)} evidence slots'
 
 
+# Register budgets are independent. Provenance can be wide even when the tables are small.
+MAX_REGISTER_BYTES = 4 * 1024 * 1024
+MAX_REGISTER_RECORD_BYTES = 256 * 1024
+MAX_REGISTER_COLUMNS = 64
+MAX_REGISTER_ROWS = 8_192
+MAX_REGISTER_ISSUES = 2_048
+
+
+def register_records(stream, name):
+    """Bound physical reads and logical records before the CSV parser allocates fields."""
+    total = record_bytes = 0
+
+    def lines():
+        nonlocal total, record_bytes
+        while text := stream.readline(MAX_REGISTER_RECORD_BYTES - record_bytes + 1):
+            size = len(text.encode('utf-8'))
+            total += size
+            record_bytes += size
+            if total > MAX_REGISTER_BYTES:
+                raise AssessmentError(f'{name}: exceeds the register byte limit')
+            if record_bytes > MAX_REGISTER_RECORD_BYTES:
+                raise AssessmentError(f'{name}: exceeds the CSV record byte limit')
+            yield text
+
+    reader = csv.reader(lines(), strict=True)
+    while True:
+        record_bytes = 0
+        try:
+            row = next(reader, None)
+        except (OSError, UnicodeError, csv.Error) as exc:
+            raise AssessmentError(f'{name}: cannot read register at row {max(1, reader.line_num)} '
+                                  f'({type(exc).__name__})') from None
+        if row is None:
+            return
+        if len(row) > MAX_REGISTER_COLUMNS:
+            raise AssessmentError(f'{name}: row {reader.line_num}, exceeds the column limit')
+        yield reader.line_num, row
+
+
 def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=None):
     # Pass 2 can apply independent findings while reporting unusable rows in the ledger.
     dead_pass2 = name == 'dead-code.csv' and dead_basis is not None
     rejected = set()
-    line = 1
+    validation_issues = []
+    issue_count = 0
+
+    def account_issue():
+        nonlocal issue_count
+        issue_count += 1
+        if issue_count > MAX_REGISTER_ISSUES:
+            raise AssessmentError(f'{name}: exceeds the validation issue limit')
+
     try:
-        with open_regular(OUT / name, 'r', encoding='utf-8', newline='') as stream:
-            reader = csv.DictReader(stream, strict=True)
-            header = reader.fieldnames or []
+        stream = open_regular(OUT / name, 'r', encoding='utf-8', newline='')
+    except (AssessmentError, OSError) as exc:
+        reason = str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__
+        raise AssessmentError(f'{name}: cannot open register ({reason})') from None
+    try:
+        with stream:
+            if os.fstat(stream.fileno()).st_size > MAX_REGISTER_BYTES:
+                raise AssessmentError(f'{name}: exceeds the register byte limit')
+            records = register_records(stream, name)
+            _, header = next(records, (1, []))
             missing = set(INPUT_FIELDS[name]) - set(header)
             if len(header) != len(set(header)) or '' in header:
                 raise AssessmentError(f'{name}: row 1, duplicate or blank header column')
@@ -742,12 +885,17 @@ def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=Non
                 message = f'{name}: row 1, missing columns: {", ".join(sorted(missing))}'
                 if issues is None or missing & identity:
                     raise AssessmentError(message)
-                issues.append(RegisterIssue(tuple(sorted(missing)), message))
+                account_issue()
+                validation_issues.append(RegisterIssue(tuple(sorted(missing)), message))
             rows, seen = [], {}
-            for row in reader:
-                line = reader.line_num
-                if None in row or None in row.values():
+            for position, (line, cells) in enumerate(records, 1):
+                if position > MAX_REGISTER_ROWS:
+                    raise AssessmentError(f'{name}: exceeds the register row limit')
+                if not cells:
+                    continue
+                if len(cells) != len(header):
                     raise AssessmentError(f'{name}: row {line}, row width does not match header')
+                row = dict(zip(header, cells, strict=True))
                 row.update(dict.fromkeys(missing, ''))
                 for columns, reason in validate_register_row(name, row, seen, missing, score=issues is not None,
                                                              evidence_line_count=evidence_line_count):
@@ -757,13 +905,15 @@ def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=Non
                     local_reference = (name == 'call-edges.csv' and columns in (('from_unit',), ('to_unit',))
                                        or name == 'workflows.csv' and columns in (('wf_id',), ('step_order',)))
                     if dead_pass2:
+                        account_issue()
                         rejected.add(id(row))
                         warn(message)
                     elif (issues is None or not local_reference
                           and (identity.intersection(columns) or reason in ('missing identity', 'duplicate identity'))):
                         raise AssessmentError(message)
                     else:
-                        issues.append(RegisterIssue(columns, message, row))
+                        account_issue()
+                        validation_issues.append(RegisterIssue(columns, message, row))
                 rows.append(row)
             if name == 'dead-code.csv':
                 runs = [row for row in rows if row['row_kind'] == 'run']
@@ -783,11 +933,21 @@ def read_register(name, *, issues=None, dead_basis=None, evidence_line_count=Non
                         warn(f'{name}: basis group {language}/{unit_class} is not in the measured inventory')
                     return [row for row in rows if row['row_kind'] == 'finding' and id(row) not in rejected
                             and finding_ids[row['dead_id']] == 1]
+            if issues is not None:
+                issues.extend(validation_issues)
             return rows
-    except (OSError, UnicodeError, csv.Error) as exc:
-        if isinstance(exc, csv.Error):
-            line = max(1, reader.line_num)
-        raise AssessmentError(f'{name}: cannot read register at row {line} ({type(exc).__name__})') from None
+    except OSError as exc:
+        raise AssessmentError(f'{name}: cannot read register ({type(exc).__name__})') from None
+
+
+def require_safe_publication():
+    dir_fd = getattr(os, 'supports_dir_fd', ())
+    follow = getattr(os, 'supports_follow_symlinks', ())
+    if (not all(op in dir_fd for op in (os.mkdir, os.rmdir, os.link)) or os.link not in follow
+            or not all(hasattr(os, name) for name in ('fchmod', 'fchown', 'fsync', 'geteuid'))
+            or not all(hasattr(fcntl, name) for name in ('flock', 'LOCK_EX', 'LOCK_UN'))):
+        raise AssessmentError('Safe publication unavailable: require private directory staging, '
+                              'descriptor-relative hard links and directory locking')
 
 
 def output_entry(directory, name, *, display=None):
@@ -796,66 +956,140 @@ def output_entry(directory, name, *, display=None):
     except FileNotFoundError:
         return None
     if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
-        raise AssessmentError(f'{display or name}: destination must be a regular, singly linked file')
+        raise AssessmentError(f'{display or name}: expected a regular, singly linked file')
     return entry
 
 
-def same_output(a, b):
-    if a is None or b is None:
-        return a is b
-    return (os.path.samestat(a, b) and a.st_mode == b.st_mode and a.st_nlink == b.st_nlink == 1
-            and a.st_mtime_ns == b.st_mtime_ns and a.st_size == b.st_size)
+def output_state(entry):
+    # atime changes on reads; ctime tracks changes such as chmod, chown and ACL updates.
+    return (entry.st_dev, entry.st_ino, entry.st_mode, entry.st_nlink, entry.st_uid, entry.st_gid,
+            entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
 
 
-def check_output(directory, name, expected, *, display=None):
-    if not same_output(expected, output_entry(directory, name, display=display)):
+def check_output(directory, name, fd, expected, *, display=None):
+    entry = output_entry(directory, name, display=display)
+    if entry is None or output_state(entry) != expected or output_state(os.fstat(fd)) != expected:
         raise AssessmentError(f'{display or name}: file changed during publication')
+
+
+@contextmanager
+def output_target(directory, name):
+    """Keep the authorized destination pinned without modifying it."""
+    entry = output_entry(directory, name)
+    if entry is None:
+        yield None
+        return
+    # Privilege to bypass permission bits is not permission to replace a read-only artifact.
+    if not entry.st_mode & 0o222:
+        raise AssessmentError(f'{name}: destination is not writable')
+    fd = os.open(name, os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    try:
+        check_output(directory, name, fd, output_state(entry))
+        yield fd, entry
+    finally:
+        os.close(fd)
 
 
 def remove_stage(directory, name):
     try:
         os.unlink(name, dir_fd=directory)
     except FileNotFoundError:
-        # An already absent staging entry needs no cleanup.
         pass
+
+
+def remove_stage_directory(directory, name, original):
+    try:
+        if not os.path.samestat(original, os.stat(name, dir_fd=directory, follow_symlinks=False)):
+            raise AssessmentError('staging directory changed during cleanup')
+        os.rmdir(name, dir_fd=directory)
+    except FileNotFoundError:
+        pass
+
+
+def private_directory(entry):
+    return stat.S_ISDIR(entry.st_mode) and entry.st_uid == os.geteuid() and not entry.st_mode & 0o077
 
 
 def stage_file(directory, cleanup):
     while True:
         name = f'.compute-metrics-{os.urandom(12).hex()}'
         try:
-            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o666, dir_fd=directory)
+            os.mkdir(name, 0o700, dir_fd=directory)
         except FileExistsError:
             continue
-        cleanup.callback(remove_stage, directory, name)
-        return name, fd
+        break
+    original = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if not private_directory(original):
+        raise AssessmentError('staging directory is not private')
+    cleanup.callback(remove_stage_directory, directory, name, original)
+    stage = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=directory)
+    cleanup.callback(os.close, stage)
+    current = os.fstat(stage)
+    if not os.path.samestat(original, current) or not private_directory(current):
+        raise AssessmentError('staging directory changed during open')
+
+    temporary = 'register.csv'
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = os.open(temporary, flags, 0o666, dir_fd=stage)
+    cleanup.callback(os.close, fd)
+    cleanup.callback(remove_stage, stage, temporary)
+    return stage, temporary, fd
 
 
-def write_register(name, rows, directory, cleanup, previous):
-    """Finish and close a staged CSV before making it visible at its final name."""
-    stage, fd = stage_file(directory, cleanup)
-    with os.fdopen(fd, 'w', encoding='utf-8', newline='') as stream:
-        if previous is not None:
-            os.fchmod(fd, stat.S_IMODE(previous.st_mode))
+def write_register(name, rows, fd, previous):
+    """Finish the staged CSV while keeping its inode pinned for publication."""
+    with os.fdopen(fd, 'w', encoding='utf-8', newline='', closefd=False) as stream:
         writer = csv.DictWriter(stream, HEADERS[name] + COMMON, lineterminator='\n')
         writer.writeheader()
         writer.writerows(rows)
         stream.flush()
+        if previous is not None:
+            staged = os.fstat(fd)
+            if (staged.st_uid, staged.st_gid) != (previous.st_uid, previous.st_gid):
+                os.fchown(fd, previous.st_uid, previous.st_gid)
+            mode = stat.S_IMODE(previous.st_mode)
+            os.fchmod(fd, mode)
+            if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+                raise AssessmentError(f'{name}: destination permissions could not be preserved')
         os.fsync(fd)
-        entry = os.fstat(fd)
-    return stage, entry
+    return output_state(os.fstat(fd))
 
 
-def publish_register(directory, name, previous, rows):
-    with ExitStack() as cleanup:
-        stage, entry = write_register(name, rows, directory, cleanup, previous)
-        with open_directory(OUT) as current:
-            if not os.path.samestat(os.fstat(directory), os.fstat(current)):
-                raise AssessmentError(f'{name}: output directory changed: {OUT}')
-        check_output(directory, stage, entry, display=name)
-        check_output(directory, name, previous)
-        os.replace(stage, name, src_dir_fd=directory, dst_dir_fd=directory)
-        cleanup.pop_all()  # The rename consumed the staging name.
+def publish_register(directory, name, target, rows):
+    committed = False
+    try:
+        with ExitStack() as cleanup:
+            stage, temporary, fd = stage_file(directory, cleanup)
+            previous = None if target is None else target[1]
+            staged = write_register(name, rows, fd, previous)
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            try:
+                with open_directory(OUT) as current:
+                    if not os.path.samestat(os.fstat(directory), os.fstat(current)):
+                        raise AssessmentError(f'{name}: output directory changed: {OUT}')
+                if not private_directory(os.fstat(stage)):
+                    raise AssessmentError(f'{name}: staging directory is not private')
+                check_output(stage, temporary, fd, staged, display=name)
+                if target is None:
+                    # A link atomically claims a free name without overwriting any occupant.
+                    try:
+                        os.link(temporary, name, src_dir_fd=stage, dst_dir_fd=directory, follow_symlinks=False)
+                    except FileExistsError:
+                        raise AssessmentError(f'{name}: destination appeared during publication') from None
+                else:
+                    destination_fd, entry = target
+                    check_output(directory, name, destination_fd, output_state(entry))
+                    os.rename(temporary, name, src_dir_fd=stage, dst_dir_fd=directory)
+                committed = True
+            finally:
+                fcntl.flock(directory, fcntl.LOCK_UN)
+    except (AssessmentError, OSError) as exc:
+        if not committed:
+            raise
+        cause = str(exc) if isinstance(exc, AssessmentError) else exc.strerror or type(exc).__name__
+        warn(f'{name}: published but publication cleanup failed ({cause})')
+        return False
+    return True
 
 
 @dataclass
@@ -864,14 +1098,30 @@ class Source:
     scope: str
     side: str
     role: str
-    text: str | None
+    text: str | None = field(repr=False)
     language: str = ''
+    _raw_member: str = field(default='', repr=False)
+    _protected: re.Pattern | None = field(default=None, repr=False)
+    _inventory_alias: bool = field(default=False, repr=False)
+
+    @property
+    def private_member(self):
+        return self._raw_member or unquote(self.path.rsplit('!', 1)[-1])
+
+    @property
+    def member_name(self):
+        if self._inventory_alias:
+            return self.path
+        return PurePosixPath(self.private_member).stem.upper()
+
+    def publish_name(self, name):
+        if self._inventory_alias and name == self.path:
+            return name
+        return encode_identity(name, protected=self._protected)
 
     @property
     def name(self):
-        leaf = PurePosixPath(self.path.rsplit('!', 1)[-1]).stem.upper()
-        raw = unquote(leaf)
-        return raw if re.fullmatch(NAME, raw) else leaf
+        return self.publish_name(self.member_name)
 
     @property
     def key(self):
@@ -884,7 +1134,10 @@ class Source:
 
 MAX_INVENTORY_BYTES = 4 * 1024 * 1024
 MAX_INVENTORY_PATHS = 16_384
-LOCATOR_DELIMITERS = str.maketrans({char: f'%{ord(char):02X}' for char in '%!;@#:=,'})
+INVENTORY_LIMIT = 'The --evidence list has entries of unknown scope'
+IDENTITY_DELIMITERS = frozenset('%!;:=,<>[]\\')
+REDACTED_IDENTITY = re.compile(r'<redacted>~[0-9a-f]{24}')
+JOB_SPAN_SUFFIX = re.compile(r'#job-([1-9][0-9]*)-([1-9][0-9]*)(?:-([1-9][0-9]*))?\Z')
 
 
 def safe_relative(value):
@@ -901,41 +1154,166 @@ def normalize_evidence_path(value):
     return value[start:]
 
 
-def encode_locator(path):
-    """Percent-escape CSV and locator syntax; retain '/' and ordinary spaces."""
-    return path.translate(LOCATOR_DELIMITERS)
+def encode_identity(value, *, path=False, sql_component=False, protected=None):
+    """Encode one raw name or path, before adding any list or locator syntax."""
+    reserved = IDENTITY_DELIMITERS | (frozenset('@#') if path else frozenset('/'))
+    output = []
+    leading = True
+    display_shape = protected.sub('X', value) if protected and value.startswith('@') else value
+    formula_markers = '+-' if re.fullmatch(NAME, display_shape, re.I) else '+-@'
+
+    def append(text):
+        nonlocal leading
+        for char in text:
+            if (char in reserved or char.isspace() or category(char) in ('Cc', 'Cf')
+                    or leading and char in formula_markers
+                    or sql_component and not (char.isascii() and (char.isalnum() or char in '_$'))):
+                output.extend(f'%{byte:02X}' for byte in char.encode('utf-8'))
+            else:
+                output.append(char)
+            leading = path and char == '/'
+
+    start = 0
+    if protected:
+        for match in protected.finditer(value):
+            append(value[start:match.start()])
+            tag = sha256(match[0].encode('utf-8')).hexdigest()[:24]
+            output.append(f'<redacted>~{tag}')
+            leading = False
+            start = match.end()
+    append(value[start:])
+    return ''.join(output)
+
+
+def encode_locator(path, *, protected=None):
+    return encode_identity(path, path=True, protected=protected)
+
+
+def canonical_identity(value, *, path=False, sql_component=False):
+    """Accept only the producer's escapes and reserved redaction marker."""
+    if not value:
+        return False
+    comparable = REDACTED_IDENTITY.sub('X', value)
+    try:
+        decoded = unquote(comparable, errors='strict')
+        return ((not path or safe_relative(decoded))
+                and encode_identity(decoded, path=path, sql_component=sql_component) == comparable)
+    except UnicodeError:
+        return False
+
+
+def canonical_path(path):
+    """Check a published local or archive path without accessing the filesystem."""
+    return all(canonical_identity(part, path=True) for part in path.split('!'))
+
+
+def canonical_job_path(path, *, legacy=False):
+    """Allow a generated deck suffix outside the encoded source path."""
+    if span := JOB_SPAN_SUFFIX.search(path):
+        try:
+            first, last = int(span[1]), int(span[2])
+            occurrence = int(span[3]) if span[3] else 2
+        except ValueError:
+            return False
+        path = path[:span.start()]
+        # Prior submit-jcl ledger keys used the declaration line and deck
+        # column, not a physical span. Accept their syntax without rewriting.
+        if occurrence < 2 or (first > last and not (legacy and '!' in path and not span[3])):
+            return False
+    return canonical_path(path)
+
+
+def canonical_sql_name(name):
+    return all(canonical_identity(part, sql_component=True) for part in name.split('.'))
+
+
+def locator_span(locator):
+    """Return (published path, first line, last line) for a canonical source citation."""
+    match = GAP_LOCATOR.fullmatch(locator)
+    if not match or not canonical_path(match[1]):
+        return None
+    try:
+        first, last = int(match[2]), int(match[3] or match[2])
+    except ValueError:
+        return None
+    return (match[1], first, last) if first <= last else None
+
+
+def canonical_site(site):
+    return all(locator_span(part) for part in site.split('@'))
+
+
+def publish_sql_name(name, protected):
+    return '.'.join(encode_identity(unquote(part), sql_component=True, protected=protected)
+                    for part in name.split('.'))
+
+
+def canonical_dataset_site(value):
+    if locator_span(value):
+        return True
+    path, marker, dd = value.partition('#')
+    if marker and locator_span(path) and canonical_identity(dd):
+        return True
+    caller, at, site = value.partition('@')
+    return bool(at and UNIT_ID.fullmatch(caller.partition('#')[0]) and canonical_site(site)
+                and ('#' not in caller or valid_count(caller.partition('#')[2], minimum=1)))
+
+
+def evidence_path_allowed(path):
+    return (safe_relative(path) and path not in ('.git', str(OUT))
+            and not path.startswith(('.git/', f'{OUT}/')))
 
 
 def inventory_paths(inventory):
     try:
-        with open_regular(inventory, 'rb') as stream:
+        # Normalize the POSIX double-slash anchor without resolving any links.
+        absolute = Path('/').joinpath(*inventory.absolute().parts[1:])
+        if absolute.is_relative_to(Path.cwd()):
+            raise AssessmentError('must be outside the checkout')
+        with open_regular(absolute, 'rb') as stream:
             if os.fstat(stream.fileno()).st_size > MAX_INVENTORY_BYTES:
-                raise AssessmentError('inventory exceeds the byte limit')
+                raise AssessmentError('exceeds the byte limit')
             data = stream.read(MAX_INVENTORY_BYTES + 1)
         if len(data) > MAX_INVENTORY_BYTES:
-            raise AssessmentError('inventory exceeds the byte limit')
-        paths = set()
+            raise AssessmentError('exceeds the byte limit')
         entries = data.decode('utf-8-sig').split('\n', MAX_INVENTORY_PATHS + 1)
+        if len(entries) > MAX_INVENTORY_PATHS + 1 or len(entries) > MAX_INVENTORY_PATHS and entries[-1]:
+            raise AssessmentError('exceeds the path limit')
+        paths, denied, unavailable = set(), {}, []
         for number, raw in enumerate(entries, 1):
-            if number > MAX_INVENTORY_PATHS and raw:
-                raise AssessmentError('inventory exceeds the path limit')
-            if raw in ('', '\r'):
+            if not (raw := raw.removesuffix('\r')):
                 continue
-            path = normalize_evidence_path(raw.removesuffix('\r'))
+            path = normalize_evidence_path(raw)
             if not safe_relative(path):
-                raise AssessmentError(f'invalid relative path at inventory line {number}')
-            if path == '.git' or path.startswith('.git/') or path == str(OUT) or path.startswith(f'{OUT}/'):
+                raise AssessmentError(f'line {number}: invalid relative path')
+            if not evidence_path_allowed(path) or path in paths or path in denied:
+                continue
+            leaf = Path(path)
+            try:
+                with open_directory(leaf.parent) as directory:
+                    regular_entry(directory, leaf.name)
+            except PermissionError:
+                denied[path] = number
+                continue
+            except (OSError, AssessmentError):
+                unavailable.append(number)
                 continue
             paths.add(path)
-        return sorted(paths)
-    except (OSError, UnicodeError, AssessmentError) as exc:
+        if not paths:
+            raise AssessmentError('no existing regular evidence entries')
+    except (OSError, UnicodeError, ValueError, AssessmentError) as exc:
         if isinstance(exc, UnicodeError):
             reason = 'not valid UTF-8'
-        elif isinstance(exc, OSError):
-            reason = exc.strerror or type(exc).__name__
-        else:
+        elif isinstance(exc, AssessmentError):
             reason = str(exc)
-        raise AssessmentError(f'Cannot read --evidence {str(inventory)!r}: {reason}') from None
+        elif isinstance(exc, OSError):
+            reason = f'file access failed ({type(exc).__name__})'
+        else:
+            reason = 'invalid list path'
+        raise AssessmentError(f'Cannot read --evidence list: {reason}') from None
+    for number in unavailable:
+        warn(f'--evidence list line {number}: no verified regular evidence entry')
+    return sorted(paths), denied, len(unavailable)
 
 
 def attribute(path, variant_root=''):
@@ -982,7 +1360,8 @@ BINARY_CONTROL = re.compile(r'[\x00-\x08\x0b\x0e-\x1f\x7f-\x9f]')
 TEXT_LINE_BREAKS = ('\r', '\n', '\f', '\u2028', '\u2029')
 ZIP_CODECS = {ZIP_DEFLATED: zlib, ZIP_BZIP2: bz2, ZIP_LZMA: lzma}
 ZIP_CODEC_ERRORS = ((zlib.error,) if zlib is not None else ()) + ((lzma.LZMAError,) if lzma is not None else ())
-ARCHIVE_ERRORS = (OSError, AssessmentError, BadZipFile, EOFError, NotImplementedError, UnicodeError) + ZIP_CODEC_ERRORS
+ARCHIVE_ERRORS = (OSError, AssessmentError, BadZipFile, EOFError, NotImplementedError, ValueError,
+                  OverflowError, StructError) + ZIP_CODEC_ERRORS
 ZIP_SIGNATURES = (b'PK\x03\x04', b'PK\x05\x06')
 ZIP_LOCAL_HEADER = Struct('<4s2xHH16xHH')  # signature, flags, method, name and extra lengths
 ZIP_LZMA_HEADER = Struct('<2xHBI')  # version, properties length, LZMA1 property byte and dictionary size
@@ -995,15 +1374,56 @@ VARIANT_MARKERS = dict(
 )
 VARIANT_MARKERS['CICS definition'] = r'\bDEFINE\s+(?:TRANSACTION|FILE|PROGRAM|TDQUEUE|MAPSET)\b'
 VARIANT_MARKERS['control member'] = r'\b(?:DEFINE|REPRO|SORT|INCLUDE)\b'
-OPTIONAL_LAYER = re.compile(r'\b(?:EXEC\s+(?:SQL|DLI)|DCLGEN|CREATE\s+TABLE|CBLTDLI|AIBTDLI|'
-                            r'MQPUT1?|MQGET|MQOPEN|MQCONN|MQCLOSE)\b', re.I)
-TYPED_REFERENCE = re.compile(rf'\b(?:CALL|COPY|PROGRAM\s*\(|PGM\s*=|PROC\s*=)\s*[\'\"]?({NAME})', re.I)
+UNATTRIBUTED = 'UNATTRIBUTED'
+VARIANT_ATTRIBUTION_LIMIT = 'Application-like package is not established as base or variant'
+
+
+def variant_references(role, lines, code):
+    """Yield typed, static operands rather than names that occur in prose or comments."""
+    if role in ('program', 'copybook'):
+        for _, _, name, _ in copy_directives(lines):
+            yield 'copybook', name
+        if procedure := PROCEDURE.search(strip_quoted(code)):
+            first = code.count('\n', 0, procedure.end())
+            column = procedure.end() - code.rfind('\n', 0, procedure.end()) - 1
+            tokens = [Token(word, line) for i, line in enumerate(lines[first:])
+                      for word in TOKEN.findall(line.text.upper()[column if i == 0 else 0:])]
+            for words, _, debug in cics_statements(tokens):
+                if debug:
+                    continue
+                if len(words) > 1 and words[0] == 'CALL' and (name := literal_name(words[1])):
+                    yield 'program', name
+                elif (words[:2] == ['EXEC', 'CICS'] and words[-1] == 'END-EXEC'
+                      and words[2] in ('LINK', 'XCTL') and (options := cics_options(words[3:-1]))):
+                    programs = options.get('PROGRAM', ())
+                    if len(programs) == 1 and len(programs[0]) == 1 and (name := literal_name(programs[0][0])):
+                        yield 'program', name
+    elif role in ('job', 'proc'):
+        cards = list(jcl_cards(lines))
+        if role == 'job' and not any(card.op == 'JOB' for card in cards):
+            return
+        for card in cards:
+            if card.op != 'EXEC' or card.limited:
+                continue
+            first = next(operands(card.args), '')
+            key, equals, value = first.partition('=')
+            if equals and key.strip() not in ('PGM', 'PROC'):
+                continue
+            value = value.strip() if equals else first.strip()
+            name = literal_name(value) if re.fullmatch(LITERAL, value) else value
+            if has_name(name) and not name.isdecimal():
+                yield 'program' if equals and key.strip() == 'PGM' else 'proc', name
 
 
 def is_compiled_module(path):
     parts = PurePosixPath(path).parts
     suffix = PurePosixPath(path).suffix.lower()
     return suffix in COMPILED_SUFFIXES or not suffix and any(part.lower() == 'loadlib' for part in parts[:-1])
+
+
+def is_variant_only_store_module(source, variant_archives):
+    return (source.side == 'OUTSIDE' and source.role == 'binary module' and source.scope in variant_archives
+            and source.private_member.casefold() in ('xa/espgsqlxa64.so', 'xa/espgsqlxa64_s.so'))
 
 
 def is_known_binary(path, role):
@@ -1051,6 +1471,132 @@ def decode(data, role, path=''):
     return text
 
 
+# Copybook field widths are shared by the sequential samples and the vendor
+# indexed files. Match the documented record prefix before reading an embedded
+# record; never treat index bytes or arbitrary runs of digits as whole records.
+PERSON_FIELD = r"[^\W\d_](?:[^\W\d_]|[ .'-])*"
+PRIVATE_RECORDS = {
+    'USRSEC': (80, r'[A-Z0-9]{8}(?=[A-Za-z][A-Za-z .\'-]{19}[A-Za-z][A-Za-z .\'-]{19})',
+               ((0, 8), (48, 56)), (8, 28, 28, 48)),
+    'CUSTDATA': (500, r'(?<![0-9])[0-9]{9}(?=[A-Za-z][A-Za-z .\'-]{24}[ A-Za-z][A-Za-z .\'-]{24}[A-Za-z][A-Za-z .\'-]{24})',
+                 ((0, 9), (318, 328)), (9, 34, 59, 84)),
+    'ACCTDATA': (300, r'(?<![0-9])[0-9]{11}(?=[YN][0-9]{11})', ((0, 11),), ()),
+    'CARDDATA': (150, r'(?<![0-9])[0-9]{30}(?=[A-Za-z][A-Za-z .\'-]{49})', ((0, 16), (16, 27)), ()),
+    'CARDXREF': (50, r'(?<![0-9])[0-9]{36}(?![0-9])', ((0, 16), (16, 25), (25, 36)), ()),
+    'TRANSACT': (350, r'(?<![0-9])[0-9]{16}(?=[A-Z0-9]{2}[0-9]{4})', ((262, 278),), ()),
+    'TCATBALF': (50, r'(?<![0-9])[0-9]{11}(?=[A-Z0-9]{2}[0-9]{4})', ((0, 11),), ()),
+}
+RECORD_ALIASES = {'CUSTDAT': 'CUSTDATA', 'ACCTDAT': 'ACCTDATA', 'ACCDATA': 'ACCTDATA',
+                  'CARDDAT': 'CARDDATA', 'CCXREF': 'CARDXREF', 'DALYTRAN': 'TRANSACT',
+                  'TRXFL': 'TRANSACT', 'TCATBAL': 'TCATBALF'}
+
+
+def private_record_kind(path):
+    return next((RECORD_ALIASES.get(part, part) for part in PurePosixPath(path).name.upper().split('.')
+                 if RECORD_ALIASES.get(part, part) in PRIVATE_RECORDS), '')
+
+
+@dataclass
+class ProtectedValues:
+    values: set[str] = field(default_factory=set, repr=False)
+    people: set[tuple[str, str]] = field(default_factory=set, repr=False)
+
+    def person(self, first, last):
+        first, last = first.strip(), last.strip()
+        if re.fullmatch(PERSON_FIELD, first) and re.fullmatch(PERSON_FIELD, last):
+            self.people.add((first, last))
+
+    def record(self, kind, record):
+        _, _, fields_, name = PRIVATE_RECORDS[kind]
+        for first, last in fields_:
+            value = record[first:last].strip()
+            if value and (kind == 'USRSEC' and re.fullmatch(r'[^\s\x00-\x1f\x7f]+', value)
+                          or kind != 'USRSEC' and re.fullmatch(r'[0-9]+', value)):
+                self.values.add(value)
+        if name:
+            a, b, c, d = name
+            self.person(record[a:b], record[c:d])
+        if kind == 'CARDDATA':
+            parts = record[30:80].split()
+            if len(parts) >= 2:
+                self.person(parts[0], parts[-1])
+                if len(parts) > 2:
+                    self.person(' '.join(parts[:-1]), parts[-1])
+
+    def records(self, path, data, kind):
+        width, prefix, _, _ = PRIVATE_RECORDS[kind]
+        p = PurePosixPath(path)
+        is_indexed = p.suffix.lower() == '.dta' or '.VSAM.' in p.name.upper()
+        if is_indexed:
+            text = data.decode('latin-1')
+            for match in re.finditer(prefix, text):
+                record = text[match.start():match.start() + width]
+                # Ignore index keys and page fragments that are not complete data records.
+                if len(record) == width and record.isprintable():
+                    self.record(kind, record)
+            return
+        if p.suffix.lower() == '.txt' and 'ASCII' in p.parts:
+            width = 36 if kind == 'CARDXREF' else width
+            for record in data.split(b'\n'):
+                record = record.removesuffix(b'\r')
+                if len(record) == width:
+                    self.record(kind, record.decode('latin-1'))
+            return
+        encoding = 'cp037' if 'EBCDIC' in p.parts else 'latin-1'
+        for offset in range(0, len(data) - width + 1, width):
+            self.record(kind, data[offset:offset + width].decode(encoding))
+
+    def source(self, path, member, text):
+        if not text:
+            return
+        if path == 'README.md':
+            self.values.update(value for pair in re.findall(
+                r'\buserid\s+([\w@#$-]+)\s+and\b[^\n]*?\bpassword\s+([\w@#$-]+)', text, re.I)
+                               for value in pair)
+        elif path == 'app/jcl/DUSRSECJ.jcl':
+            instream = False
+            for line in text.splitlines():
+                if line.startswith(('//', '/*')):
+                    instream = bool(re.match(r'^//\S*\s+DD\s+(?:\*|DATA)(?:\s|,|$)', line, re.I))
+                elif instream and len(line) >= 57 and re.fullmatch(r'[A-Z0-9]{8}', line[:8]):
+                    self.record('USRSEC', line)
+        elif member.lower().endswith('.csd'):
+            self.values.update(re.findall(r'\bCHANGEUSRID\s*\(\s*([\w@#$-]+)\s*\)', text, re.I))
+        elif member == 'app_config.json' and '!' in path:
+            try:
+                config = json.loads(text)
+            except (ValueError, RecursionError):
+                return
+            pending = [config]
+            while pending:
+                item = pending.pop()
+                if isinstance(item, dict):
+                    for key, value in item.items():
+                        if isinstance(value, str) and key.lower() in ('secret-manager-arn', 'policy-number', 'account-number'):
+                            self.values.add(value)
+                            if key.lower() == 'secret-manager-arn' and (account := re.search(r':([0-9]{12}):', value)):
+                                self.values.add(account[1])
+                        elif isinstance(value, (dict, list)):
+                            pending.append(value)
+                elif isinstance(item, list):
+                    pending.extend(item)
+
+    def matcher(self):
+        """Match protected fields inside composite names, not only whole words."""
+        # Preserve the original spelling as well as the spelling used by the
+        # member-name adapter (uppercasing can expand a Unicode character).
+        values = self.values | {value.upper() for value in self.values}
+        people = self.people | {(first.upper(), last.upper()) for first, last in self.people}
+        exact = [re.escape(value) for value in sorted(filter(None, values), key=lambda value: (-len(value), value))]
+        # Match paired names with or without filename separators, but do not
+        # mistake different path components for one person's name.
+        pairs = []
+        for first, last in sorted(people, key=lambda pair: (-sum(map(len, pair)), pair)):
+            parts = re.findall(r'[^\W\d_]+', f'{first} {last}')
+            pairs.append(r'(?:[^\w/]|_)*'.join(map(re.escape, parts)))
+        return re.compile('|'.join((*pairs, *exact)), re.I) if pairs or exact else None
+
+
 class ArchiveInput:
     """Bound ZipFile's metadata reads before it parses the central directory."""
 
@@ -1081,8 +1627,8 @@ def zip_read_exact(stream, size):
     return data
 
 
-def bounded_zip_payload(stream, info, boundary):
-    """Read a BZIP2 or LZMA member without relying on ZipExtFile's output buffering."""
+def check_zip_local_header(stream, info, boundary):
+    """Check the entire local entry span before seeking or opening its payload."""
     if not 0 <= info.header_offset <= boundary - ZIP_LOCAL_HEADER.size:
         raise AssessmentError('ZIP member header lies outside its entry')
     stream.seek(info.header_offset)
@@ -1092,14 +1638,18 @@ def bounded_zip_payload(stream, info, boundary):
         raise AssessmentError('ZIP member header does not match the directory')
     if flags & 0x60:
         raise AssessmentError('unsupported ZIP member flags')
-    if stream.tell() + name_size + extra_size + info.compress_size > boundary:
+    if not 0 <= info.compress_size <= boundary - stream.tell() - name_size - extra_size:
         raise AssessmentError('ZIP member extends outside its entry')
     encoding = 'utf-8' if flags & 0x800 else 'cp437'
     if zip_read_exact(stream, name_size).decode(encoding) != info.orig_filename:
         raise AssessmentError('ZIP member name does not match the directory')
     stream.seek(extra_size, os.SEEK_CUR)
+
+
+def bounded_zip_payload(stream, info):
+    """Decode a checked BZIP2 or LZMA payload with bounded output buffering."""
     remaining = info.compress_size
-    if method == ZIP_BZIP2:
+    if info.compress_type == ZIP_BZIP2:
         # The BZIP2 format bounds its own block size; cap each decoded chunk too.
         decoder = bz2.BZ2Decompressor()
         needs_end_marker = True
@@ -1115,7 +1665,7 @@ def bounded_zip_payload(stream, info, boundary):
         # Keep liblzma's 4 KiB minimum without allocating an advertised large dictionary.
         decoder = lzma.LZMADecompressor(lzma.FORMAT_RAW, filters=[dict(
             id=lzma.FILTER_LZMA1, lc=lc, lp=lp, pb=pb, dict_size=max(4096, min(dictionary, info.file_size)))])
-        needs_end_marker = bool(flags & 0x02)
+        needs_end_marker = bool(info.flag_bits & 0x02)
 
     data = bytearray()
     while not decoder.eof:
@@ -1138,6 +1688,8 @@ def bounded_zip_payload(stream, info, boundary):
 class Universe:
     sources: list[Source] = field(default_factory=list)
     unreadable: set[str] = field(default_factory=set)
+    unknown_inventory_entries: int = 0
+    unverified_inventory_paths: set[str] = field(default_factory=set, init=False)
     by: dict[str, Source] = field(default_factory=dict, init=False)
     _reasons: dict[str, str] = field(default_factory=dict, init=False)
     _bytes: int = field(default=0, init=False)
@@ -1146,21 +1698,64 @@ class Universe:
     _zip_entries: int = field(default=0, init=False)
     _loose_variants: set[str] = field(default_factory=set, init=False)
     _archive_variants: set[str] = field(default_factory=set, init=False)
+    _ambiguous_loose: set[str] = field(default_factory=set, init=False)
+    attribution_gaps: dict[str, str] = field(default_factory=dict, init=False)
+    attribution_members: dict[tuple[str, str], set[str]] = field(default_factory=lambda: defaultdict(set), init=False)
+    _private: ProtectedValues | None = field(default=None, init=False, repr=False)
+    _protected: re.Pattern | None = field(default=None, init=False, repr=False)
+    _line_counts: dict[str, int] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self):
         self.by.update((source.path, source) for source in self.sources)
 
-    def add(self, path, scope, side, role, text=None):
-        source = Source(path, scope, side, role, text, LANGUAGES.get(role, ''))
+    def add(self, path, scope, side, role, text=None, *, raw_member=None, inventory_alias=False):
+        source = Source(path, scope, side, role, text, LANGUAGES.get(role, ''),
+                        _raw_member=raw_member if raw_member is not None else unquote(path.rsplit('!', 1)[-1]),
+                        _protected=self._protected, _inventory_alias=inventory_alias)
         self.sources.append(source)
         self.by[path] = source
         return source
+
+    def publish_name(self, name):
+        return encode_identity(name, protected=self._protected)
+
+    def publish_path(self, path):
+        return encode_locator(path, protected=self._protected)
+
+    def finish_identities(self):
+        """Switch to public aliases before any source identity reaches a register or diagnostic."""
+        self._protected = self._private.matcher()
+        self._private = None
+        paths = {path: '!'.join(self.publish_path(unquote(part)) for part in path.split('!'))
+                 for path in self.by.keys() | self.unreadable}
+        for source in self.sources:
+            source.path = paths[source.path]
+            source.scope = paths.get(source.scope, source.scope)
+            source._protected = self._protected
+        self.by = {source.path: source for source in self.sources}
+        self.unreadable = {paths[path] for path in self.unreadable}
+        self._reasons = {paths[path]: reason for path, reason in self._reasons.items()}
+        for path, reason in self._reasons.items():
+            warn(f'Evidence unavailable: {path} ({reason})')
+
+    def evidence_locator(self, value):
+        """Resolve a public citation against a readable evidence path and its physical lines."""
+        if citation := locator_span(value):
+            path, _, last = citation
+            source = self.by.get(path)
+            if source is not None and source.text is not None and path not in self.unreadable:
+                if path not in self._line_counts:
+                    self._line_counts[path] = len(source.lines)
+                if last <= self._line_counts[path]:
+                    return value
+        return None
 
     def mark_unreadable(self, path, reason):
         if path not in self.unreadable:
             self.unreadable.add(path)
             self._reasons[path] = reason
-            warn(f'Evidence unavailable: {path} ({reason})')
+            if self._private is None:
+                warn(f'Evidence unavailable: {path} ({reason})')
 
     @property
     def unreadable_sources(self):
@@ -1169,30 +1764,76 @@ class Universe:
     @property
     def unreadable_gaps(self):
         """First-pass keys and path-only reasons, including evidence without a unit row."""
-        return {pregap('unreadable', source=source, name=source.name):
+        return {pregap('unreadable', source=source, name=source.member_name):
                 self._reasons.get(source.path, 'source not readable')
                 for source in self.unreadable_sources}
 
+    def attribute_loose(self, path, *, directory=False, raw=None):
+        """Apply the nearest established package boundary before regular checkout attribution."""
+        member = PurePosixPath(path)
+        parents = (member, *member.parents) if directory else member.parents
+        for parent in parents:
+            root = parent.as_posix()
+            if root in self._loose_variants:
+                return attribute(raw or path, root)
+            if root in self._ambiguous_loose:
+                return UNATTRIBUTED, 'unattributed', root
+        return attribute(raw or path)
+
+    def include_denied_inventory(self, denied):
+        """Retain listed unreadable members without publishing unverified names."""
+        for raw, number in sorted(denied.items()):
+            side, role, scope = self.attribute_loose(self.publish_path(raw), raw=raw)
+            digest = sha256(b'denied evidence entry\0' + raw.encode('utf-8')).hexdigest()[:24]
+            alias = f'<redacted>~{digest}'
+            if side != UNATTRIBUTED and is_compiled_module(raw):
+                role = 'binary module'
+            self.add(alias, alias if scope == raw else scope, side, role, inventory_alias=True)
+            self.unverified_inventory_paths.add(alias)
+            self.mark_unreadable(alias, f'permission denied verifying --evidence list line {number}')
+
     def restore_unreadable(self, gaps):
-        """Retain an inventory omission already recorded in the supplied gap ledger."""
+        """Admit only ledger omissions on the side established by the evidence."""
+        accepted = []
+        prefix = 'KEY:unreadable:'
         for row in gaps:
-            raw_key = row.get('gap_key', '')
-            prefix = 'KEY:unreadable:'
-            if not raw_key.startswith(prefix):
+            key = row.get('gap_key', '')
+            if not key.startswith(prefix):
+                accepted.append(row)
                 continue
-            side, separator, location = raw_key[len(prefix):].partition(':')
-            path, name_separator, _ = location.rpartition(':')
-            if (not separator or not name_separator or side not in ('INSIDE', 'OUTSIDE')
-                    or not all(safe_relative(part) for part in path.split('!')) or path in self.by):
+            _, _, location = key[len(prefix):].partition(':')
+            path, _, _ = location.rpartition(':')
+            if not gap_source_path(path) or not evidence_path_allowed(unquote(path.partition('!')[0])):
                 continue
-            if '!' in path:
-                scope, member = path.rsplit('!', 1)
-                role = archive_role(member)
-            else:
-                member = path
-                _, role, scope = attribute(path)
-            self.add(path, scope, side, 'binary module' if is_compiled_module(member) else role)
-            self.mark_unreadable(path, 'recorded as unavailable in gaps.csv')
+            source = self.by.get(path)
+            if source is None:
+                # ZIP membership comes from the pinned container, not a ledger name.
+                if '!' in path:
+                    continue
+                raw = unquote(path)
+                if self.publish_path(raw) != path:
+                    continue
+                side, role, scope = self.attribute_loose(path)
+                role = 'binary module' if is_compiled_module(raw) else role
+                candidate = Source(path, scope, side, role, None)
+                if key != pregap('unreadable', source=candidate, name=candidate.member_name):
+                    continue
+                leaf = Path(raw)
+                try:
+                    with open_directory(leaf.parent) as directory:
+                        regular_entry(directory, leaf.name)
+                        if not regular_open_failure(directory, leaf.name):
+                            continue
+                except (OSError, AssessmentError):
+                    continue
+                source = self.add(path, scope, side, role)
+                self.mark_unreadable(path, 'recorded as unavailable in gaps.csv')
+            if (key == pregap('unreadable', source=source, name=source.member_name)
+                    and (source.path in self.unreadable or source.text is None)):
+                accepted.append(row)
+        if len(accepted) != len(gaps):
+            warn(f'gaps.csv: {len(gaps) - len(accepted)} unreadable entries not supported by the evidence inventory')
+        return accepted
 
     def read_payload(self, stream, size):
         if size > MAX_MEMBER_BYTES:
@@ -1234,7 +1875,10 @@ class Universe:
             if len(entries) > MAX_ZIP_ENTRIES or self._zip_entries + len(entries) > MAX_TOTAL_ZIP_ENTRIES:
                 raise AssessmentError('exceeds the ZIP entry count budget')
             self._zip_entries += len(entries)
-            offsets = sorted({info.header_offset for info in entries if info.header_offset < archive.start_dir})
+            start_dir = archive.start_dir
+            if not 0 <= start_dir <= size:
+                raise AssessmentError('ZIP directory lies outside the archive')
+            offsets = sorted({info.header_offset for info in entries if 0 <= info.header_offset < start_dir})
             members = defaultdict(list)
             for info in entries:
                 name = normalize_evidence_path(info.orig_filename)
@@ -1256,9 +1900,14 @@ class Universe:
                 if mode not in (0, stat.S_IFREG):
                     self.mark_unreadable(path, 'not a regular ZIP member')
                     continue
-                if is_known_binary(member, role):
-                    continue
+                private_kind = private_record_kind(member) if role == 'data' else ''
+                binary = is_known_binary(member, role)
                 try:
+                    next_entry = bisect_right(offsets, info.header_offset)
+                    boundary = offsets[next_entry] if next_entry < len(offsets) else start_dir
+                    check_zip_local_header(stream, info, boundary)
+                    if binary and not (private_kind and PurePosixPath(member).suffix.lower() == '.dta'):
+                        continue
                     if info.file_size > MAX_MEMBER_BYTES:
                         raise AssessmentError('exceeds the per-member byte limit')
                     if info.file_size > MAX_EVIDENCE_BYTES - self._bytes:
@@ -1274,25 +1923,27 @@ class Universe:
                     if method in ZIP_EXPLICIT_LIMIT:
                         # The byte budget is reserved before decoding, even if the codec fails.
                         self._bytes += info.file_size
-                        next_entry = bisect_right(offsets, info.header_offset)
-                        boundary = offsets[next_entry] if next_entry < len(offsets) else archive.start_dir
-                        data = bounded_zip_payload(stream, info, boundary)
+                        data = bounded_zip_payload(stream, info)
                     else:
                         with archive.open(info) as payload:
                             data = self.read_payload(payload, info.file_size)
+                    if private_kind and self._private is not None:
+                        self._private.records(member, data, private_kind)
                     if role == 'archive' or data[:4] in ZIP_SIGNATURES:
                         source.role, source.language = 'archive', ''
                         with BytesIO(data) as nested:
                             self.archive(nested, len(data), source, depth + 1)
-                    else:
+                    elif not binary:
                         source.text = self.text_payload(data, role, member)
+                        if self._private is not None:
+                            self._private.source(path, member, source.text)
                 except ARCHIVE_ERRORS as exc:
                     reason = ('corrupt compressed ZIP stream' if isinstance(exc, ZIP_CODEC_ERRORS)
                               else str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
                     self.mark_unreadable(path, reason)
 
     def include_inventory_omissions(self, listed):
-        """Inspect app/ names, not contents, so omitted members are not counted as zero."""
+        """Preserve unreadable app omissions without admitting readable snapshot drift."""
         pending = ['app']
         seen = 0
         while pending:
@@ -1304,26 +1955,34 @@ class Universe:
                         if seen > MAX_INVENTORY_PATHS:
                             raise AssessmentError('app/ listing exceeds the path limit')
                         raw = f'{folder}/{entry.name}'
-                        if not safe_relative(raw):
-                            if entry.is_dir(follow_symlinks=False) or entry.is_file(follow_symlinks=False):
-                                path = encode_locator(folder)
-                                if path not in self.by:
-                                    self.add(path, 'base', 'INSIDE', 'unattributed')
-                                self.mark_unreadable(path, 'unrepresentable inventory path below this directory')
-                            continue
                         if entry.is_dir(follow_symlinks=False):
-                            pending.append(raw)
-                        elif entry.is_file(follow_symlinks=False) and raw not in listed:
-                            path = encode_locator(raw)
-                            side, role, scope = attribute(path)
-                            self.add(path, scope, side, 'binary module' if is_compiled_module(raw) else role)
-                            self.mark_unreadable(path, 'omitted from the readable evidence inventory')
+                            if evidence_path_allowed(raw):
+                                pending.append(raw)
+                            else:
+                                self.unknown_inventory_entries += 1
+                                warn('Evidence inventory incomplete: unrepresentable app directory')
+                        elif raw not in listed and entry.is_file(follow_symlinks=False):
+                            reason = regular_open_failure(directory, entry.name)
+                            if not reason or reason in ('FileNotFoundError', 'NotADirectoryError'):
+                                warn('Evidence snapshot drift: unlisted app file; original inventory retained')
+                            elif not evidence_path_allowed(raw):
+                                self.unknown_inventory_entries += 1
+                                warn('Evidence inventory incomplete: unrepresentable unreadable app file')
+                            else:
+                                path = self.publish_path(raw)
+                                side, role, scope = self.attribute_loose(path)
+                                self.add(path, scope, side, 'binary module' if is_compiled_module(raw) else role,
+                                         raw_member=raw)
+                                self.mark_unreadable(path, f'omitted from the readable evidence inventory ({reason})')
+            except FileNotFoundError:
+                if folder != 'app':
+                    warn('Evidence snapshot drift: app directory no longer exists; original inventory retained')
             except (OSError, AssessmentError) as exc:
-                if folder == 'app' and isinstance(exc, FileNotFoundError):
-                    continue
-                path = encode_locator(folder)
+                path = self.publish_path(folder)
                 if path not in self.by:
-                    self.add(path, 'base', 'INSIDE', 'unattributed')
+                    side, _, scope = self.attribute_loose(path, directory=True)
+                    self.add(path, scope, side, 'unattributed', raw_member=folder)
+                self.unverified_inventory_paths.add(path)
                 self.mark_unreadable(path, str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
                 if seen > MAX_INVENTORY_PATHS:
                     break
@@ -1332,7 +1991,8 @@ class Universe:
     def load(cls, inventory):
         require_safe_filesystem()
         universe = cls()
-        paths = inventory_paths(inventory)
+        universe._private = ProtectedValues()
+        paths, denied, universe.unknown_inventory_entries = inventory_paths(inventory)
         for raw in paths:
             path = encode_locator(raw)
             side, role, scope = attribute(path)
@@ -1347,11 +2007,17 @@ class Universe:
                             source.role, source.language, source.scope = 'archive', '', path
                             universe.archive(stream, size, source)
                         else:
-                            source.text = universe.text_payload(universe.read_payload(stream, size), source.role, raw)
+                            data = universe.read_payload(stream, size)
+                            if source.role == 'data' and (kind := private_record_kind(raw)):
+                                universe._private.records(raw, data, kind)
+                            source.text = universe.text_payload(data, source.role, raw)
+                            universe._private.source(raw, raw, source.text)
             except ARCHIVE_ERRORS as exc:
                 universe.mark_unreadable(path, str(exc) if isinstance(exc, AssessmentError) else type(exc).__name__)
-        universe.include_inventory_omissions(set(paths))
+        universe.finish_identities()
         universe.discover_variants()
+        universe.include_denied_inventory(denied)
+        universe.include_inventory_omissions(set(paths) | denied.keys())
         return universe
 
     def inside(self):
@@ -1359,7 +2025,8 @@ class Universe:
 
     @property
     def unattributed_paths(self):
-        return tuple(sorted(s.path for s in self.sources if '!' not in s.path and s.role == 'unattributed'))
+        return tuple(sorted(s.path for s in self.sources if '!' not in s.path
+                            and (s.side == UNATTRIBUTED or s.role == 'unattributed')))
 
     @staticmethod
     def loose_collection(path):
@@ -1378,16 +2045,25 @@ class Universe:
         return '/'.join(parent) if parent != ('app',) else ''
 
     def discover_variants(self):
-        """Qualify independent collections using typed matches or a bound optional layer."""
+        """Apply typed replacement and optional-feature tests before app path defaults."""
         base_names = defaultdict(set)
+        base_definitions = defaultdict(set)
         for source in self.inside():
             if source.role not in VARIANT_MARKERS or '!' in source.path or self.loose_collection(source.path):
                 continue
-            base_names[source.role].add(source.name)
-            if source.role == 'program' and source.text is not None:
-                if name := declared_program_id(code_lines(source)):
+            base_names[source.role].add(source.member_name)
+            if source.text is None or source.role not in ('program', 'proc', 'copybook'):
+                continue
+            lines = list(code_lines(source))
+            if source.role == 'program':
+                if name := declared_program_id(lines):
                     base_names[source.role].add(name)
-        base_references = set().union(*base_names.values())
+                    base_definitions[source.role, name].add(source.path)
+            elif source.role == 'proc':
+                if any(card.op in ('PROC', 'EXEC') for card in jcl_cards(lines)):
+                    base_definitions[source.role, source.member_name].add(source.path)
+            elif re.search(VARIANT_MARKERS['copybook'], strip_quoted(logical(lines)), re.M):
+                base_definitions[source.role, source.member_name].add(source.path)
         loose, archives = defaultdict(list), defaultdict(list)
         for source in self.sources:
             if '!' in source.path:
@@ -1396,55 +2072,91 @@ class Universe:
                 loose[root].append(source)
 
         def qualifies(group):
-            uses_optional_layer = False
-            refers_to_base = False
+            members, references = set(), set()
+            witness = fallback = ''
             for source in group:
-                if source.text is None:
+                path = PurePosixPath(source.private_member)
+                if path.stem.casefold() == 'readme' or path.suffix.lower() in ('.md', '.rst', '.adoc'):
                     continue
-                inferred = archive_role(source.path.rsplit('!', 1)[-1])
+                inferred = archive_role(source.private_member)
                 role = source.role if inferred == 'unattributed' else inferred
-                pattern = VARIANT_MARKERS.get(role)
-                if not pattern:
+                if role not in VARIANT_MARKERS:
                     continue
-                lines = list(code_lines(replace(source, role=role)))
+                lines = [line for line in code_lines(replace(source, role=role)) if not line.debug]
                 code = logical(lines)
-                if not re.search(pattern, code, re.M):
+                typed = re.search(VARIANT_MARKERS[role], strip_quoted(code), re.M)
+                if not typed:
+                    if not path.suffix or path.suffix.lower() in EXTENSIONS:
+                        fallback = fallback or source.path
+                        members.add((role, source.member_name))  # A local entry may shadow a base name.
                     continue
-                identities = {source.name}
-                if role == 'program' and (name := declared_program_id(lines)):
-                    identities.add(name)
-                if identities & base_names[role]:
-                    return True
-                uses_optional_layer |= bool(OPTIONAL_LAYER.search(code))
-                refers_to_base |= any(name in base_references for name in TYPED_REFERENCE.findall(code))
-            return uses_optional_layer and refers_to_base
+                if not witness:
+                    line = lines[code.count('\n', 0, typed.start())]
+                    witness = line.through(line)
+                names = {source.member_name}
+                declared = declared_program_id(lines) if role == 'program' else ''
+                if declared:
+                    names.add(declared)
+                if names & base_names[role]:
+                    return True, witness, members
+                members.update((role, name) for name in names)
+                if role == 'CICS definition':
+                    for kind, name, body, *_ in definitions(lines):
+                        if kind == 'TRANSACTION':
+                            members.add(('transaction', name))
+                            if program := program_operand(body)[0]:
+                                references.add(('program', program))
+                elif role != 'program' or declared:
+                    references.update(variant_references(role, lines, code))
+            confirmed = any(len(base_definitions.get(reference, ())) == 1 for reference in references - members)
+            return confirmed, witness or fallback, members
 
-        loose_variants = {root for root, group in loose.items() if qualifies(group)}
-        archive_variants = {root for root, group in archives.items() if qualifies(group)}
+        def record_ambiguity(root, witness, members):
+            scope = f'{UNATTRIBUTED}:{root}'
+            self.attribution_gaps[pregap('variant-attribution', side=scope, name='package')] = witness
+            for member in members:
+                self.attribution_members[member].add(scope)
+
+        loose_witnesses = {}
+        for root, group in sorted(loose.items()):
+            qualified, witness, members = qualifies(group)
+            if qualified:
+                self._loose_variants.add(root)
+            elif witness and root.startswith('app/'):
+                loose_witnesses[root] = witness, members
+        for root, (witness, members) in loose_witnesses.items():
+            # An unproved subcollection cannot put a proven OUTSIDE build back in question.
+            if not any(parent.as_posix() in self._loose_variants for parent in PurePosixPath(root).parents):
+                self._ambiguous_loose.add(root)
+                record_ambiguity(root, witness, members)
+        archive_witnesses = {}
+        for root, group in sorted(archives.items()):
+            qualified, witness, members = qualifies(group)
+            if qualified:
+                self._archive_variants.add(root)
+            elif witness:
+                archive_witnesses[root] = witness, members
+
         for source in self.sources:
-            if '!' not in source.path:
-                parents = PurePosixPath(source.path).parents
-                root = next((parent.as_posix() for parent in parents if parent.as_posix() in loose_variants), '')
-                if root:
-                    source.side = 'OUTSIDE'
-                    if source.role != 'archive':
-                        source.scope = root
-                        _, inferred_role, _ = attribute(source.path, root)
-                        if source.role != 'binary module' and inferred_role != 'unattributed':
-                            source.role = inferred_role
-                if source.path in archive_variants:
-                    source.side, source.role = 'OUTSIDE', 'variant archive'
+            if '!' in source.path:
+                source.side = self.by[source.scope].side
             else:
-                container = self.by[source.scope]
-                source.side = container.side
-                if source.path in archive_variants:
-                    source.side, source.role = 'OUTSIDE', 'variant archive'
-                elif source.side == 'INSIDE' and source.role in UNITS:
-                    # A non-variant package is evidence, not a deployed base unit.
-                    source.role = 'unattributed'
+                side, role, scope = self.attribute_loose(source.path)
+                if scope in self._loose_variants or side == UNATTRIBUTED:
+                    source.side = side
+                    if source.role != 'archive':
+                        source.scope = scope
+                        if source.role != 'binary module' and role != 'unattributed':
+                            source.role = role
+            if source.path in self._archive_variants:
+                source.side, source.role = 'OUTSIDE', 'variant archive'
+            elif source.side != 'OUTSIDE' and source.path in archive_witnesses:
+                source.side = UNATTRIBUTED
+                record_ambiguity(source.path, *archive_witnesses[source.path])
+            if source.side == UNATTRIBUTED or ('!' in source.path and source.side == 'INSIDE' and source.role in UNITS):
+                # Unproved membership is evidence, not a deployed unit or a definite peer.
+                source.role = 'unattributed'
             source.language = LANGUAGES.get(source.role, '')
-        self._loose_variants = loose_variants
-        self._archive_variants = archive_variants
 
     def variants(self):
         base = {(s.role, s.name): s for s in self.inside() if '!' not in s.path}
@@ -1490,12 +2202,25 @@ def run_date(value):
     return value
 
 
+class CliParser(argparse.ArgumentParser):
+    def __init__(self, **options):
+        super().__init__(allow_abbrev=False, exit_on_error=False, **options)
+
+    def error(self, _message):
+        # Never print an argparse diagnostic unless its contents are controlled here.
+        self.reject('invalid command line')
+
+    def reject(self, category):
+        self.print_usage(sys.stderr)
+        self.exit(2, f'{self.prog}: error: {category}\n')
+
+
 def cli():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    parser = CliParser(prog='compute_metrics.py', description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest='mode', required=True)
-    metrics = commands.add_parser('metrics', allow_abbrev=False)
+    metrics = commands.add_parser('metrics')
     metrics.add_argument('--pass', dest='pass_number', type=int, choices=(1, 2), required=True)
-    score = commands.add_parser('score', allow_abbrev=False)
+    score = commands.add_parser('score')
     score.add_argument('--read', required=True, metavar='CSV,...',
                        type=lambda value: names(value, INPUT_FIELDS, empty=True),
                        help='allowed basenames: ' + ', '.join(sorted(INPUT_FIELDS)) + '; an empty list is valid')
@@ -1597,8 +2322,9 @@ def cobol_segment(text, quote=''):
 def cobol_lines(source):
     """Yield logical code on its first record and empty, countable continuation records.
 
-    Iterate records as before: .number is physical, .end_number covers folded
-    text, and .continuation marks a record whose text was folded into its head.
+    Line.number is the physical record number. A folded head records the last
+    physical record number in Line.end_number. Its continuation records have
+    empty text and Line.continuation set.
     """
     group = []
     quote = ''
@@ -1831,7 +2557,7 @@ def copy_directives(lines):
             i += 1
 
 
-def replace_copy_words(lines, rules):
+def replace_copy_words(lines, rules, *, match_work=None, text_work=None):
     """Apply one non-recursive replacement pass to included text words."""
     if not rules:
         return lines
@@ -1846,8 +2572,12 @@ def replace_copy_words(lines, rules):
     i = 0
     while i < len(keys):
         for pattern, new in substitutions:
+            if match_work is not None:
+                match_work.take(len(pattern))
             end = i + len(pattern)
             if tuple(keys[i:end]) == pattern:
+                if text_work is not None:
+                    text_work.take(len(new))
                 edits.append((words[i], words[end - 1], new))
                 i = end
                 break
@@ -1876,6 +2606,7 @@ class Card:
     site: Line
     deck: list[Line] = field(default_factory=list)
     last: Line | None = None
+    limited: bool = False
 
 
 def jcl_structure(text, quote='', depth=0):
@@ -1931,7 +2662,7 @@ def operands(text):
 def jcl_records(lines):
     """Classify records once by card state; consume delimiters before parsing JCL."""
     op = args = flavor = delimiter = ''
-    block = custom = in_deck = False
+    block = custom = in_deck = limited = False
     for line in lines:
         raw = line.text.rstrip()
         if (flavor and raw == delimiter) or (not flavor and raw in ('//', '/*', '/*EOF')):
@@ -1946,10 +2677,10 @@ def jcl_records(lines):
         statement = match is not None and match['op'].upper() in JCL_OPS
         quote = ''
         depth = 0
-        if op:
+        if op and not limited:
             _, _, quote, depth = deque(jcl_structure(args + ' '), maxlen=1)[0]
         fragment = text[2:].lstrip()
-        needs_continuation = (quote or depth or args.endswith(',')
+        needs_continuation = (limited or quote or depth or args.endswith(',')
                               and re.match(r'[\w@$#-]+\s*=', fragment))
         continuation = (op and not in_deck and text.startswith('//') and text[2:3].isspace()
                         and not statement and (not flavor or needs_continuation))
@@ -1972,13 +2703,21 @@ def jcl_records(lines):
         if statement:
             op = match['op'].upper()
             args = jcl_part(match['args'] or '', op)
+            limited = False
             yield 'card', replace(line, text=text), ((match['name'] or '').upper(), op, args.upper())
         elif continuation:
+            if limited:
+                yield 'limit', replace(line, text=text), None
+                continue
             part = jcl_part(fragment, op, quote, depth)
             # Some shipped continuations name DSN without a preceding comma.
             separator = ('' if quote else ', ' if re.match(r'DSN(?:AME)?\s*=', part, re.I)
                          and not args.endswith(',') and not depth else ' ')
             addition = separator + part
+            if len(args) + len(addition) > MAX_STATEMENT_CHARS:
+                limited = True
+                yield 'limit', replace(line, text=text), None
+                continue
             args += addition
             yield 'continue', replace(line, text=text), addition.upper()
         else:
@@ -1995,7 +2734,10 @@ def jcl_records(lines):
 
 
 def jcl_cards(lines):
-    """Yield operand-only JCL cards and decks, restoring non-counted blank records."""
+    """Yield Card objects with continuation operands folded into Card.args.
+
+    Instream records, including restored blanks, are attached to Card.deck.
+    """
     def with_blanks():
         for line in lines:
             yield line
@@ -2010,7 +2752,11 @@ def jcl_cards(lines):
         elif card and kind == 'continue':
             card.args += part
             card.last = line
-        elif card and kind == 'deck':
+        elif card and kind == 'limit':
+            card.limited = True
+            card.args = ''
+            card.last = line
+        elif card and kind == 'deck' and not card.limited:
             card.deck.append(line)
     if card:
         yield card
@@ -2022,9 +2768,10 @@ def params(text):
 
 
 def substitute(text, symbols):
+    work = WorkBudget(MAX_JCL_SYMBOL_WORK, 'jcl-symbol', 'JCL symbol substitution work limit')
+    pattern = re.compile(r'&([A-Z][A-Z0-9_]*)(\.)?')
     for _ in range(len(symbols) + 1):
-        updated = re.sub(r'&([A-Z][A-Z0-9_]*)(\.)?',
-                         lambda m: symbols.get(m[1], m[0]).strip("'\""), text)
+        updated = bounded_substitution(text, pattern, symbols.get, work)
         if updated == text:
             break
         text = updated
@@ -2038,16 +2785,45 @@ def execution(card):
     return 'exec-proc', first.removeprefix('PROC=').strip("'\"")
 
 
+CICS_RESOURCE_COMMAND = re.compile(r'(?<![\w-])(?:DEFINE|ALTER|DELETE|ADD|REMOVE)\s+[A-Z0-9-]+\s*\(')
+CICS_PROGRAM_TOKENS = re.compile(rf"{LITERAL}|[()'\"]|(?<![\w-])PROGRAM(?![\w-])")
+CICS_PROGRAM_VALUE = re.compile(rf"\s*\(\s*(?:({NAME})|'({NAME})'|\"({NAME})\")\s*\)(?=$|\s|[,;])")
+
+
+def program_operand(body):
+    """Return the unique complete top-level PROGRAM operand and its end offset."""
+    depth, operand = 0, None
+    for token in CICS_PROGRAM_TOKENS.finditer(body):
+        if token[0] == '(':
+            depth += 1
+        elif token[0] == ')':
+            depth -= 1
+        elif token[0] in ("'", '"'):
+            return '', 0  # An unmatched delimiter cannot supply a literal value.
+        elif token[0] == 'PROGRAM' and depth == 0:
+            if operand is not None:
+                return '', 0
+            operand = CICS_PROGRAM_VALUE.match(body, token.end())
+            if operand is None:
+                return '', 0
+    if operand is None:
+        return '', 0
+    return next(group for group in operand.groups() if group is not None), operand.end()
+
+
 def definitions(lines):
     text = logical(lines)
+    masked = strip_quoted(text)
     starts = list(re.finditer(rf'(?<![\w-])DEFINE\s+(?P<kind>TRANSACTION|PROGRAM|MAPSET|FILE|TDQUEUE)\s*\(\s*(?P<name>{NAME})\s*\)',
-                              strip_quoted(text)))
+                              masked))
     for i, match in enumerate(starts):
         end = starts[i + 1].start() if i + 1 < len(starts) else len(text)
+        if match['kind'] == 'TRANSACTION' and (command := CICS_RESOURCE_COMMAND.search(masked, match.end(), end)):
+            end = command.start()
         body = text[match.end():end]
         start_site = lines[text.count('\n', 0, match.start())]
-        operand_match = re.search(r'\bPROGRAM\s*\([^)]*\)', body) if match['kind'] == 'TRANSACTION' else None
-        end_site = lines[text.count('\n', 0, match.end() + operand_match.end() - 1)] if operand_match else start_site
+        _, operand_end = program_operand(body) if match['kind'] == 'TRANSACTION' else ('', 0)
+        end_site = lines[text.count('\n', 0, match.end() + operand_end - 1)] if operand_end else start_site
         yield match['kind'], match['name'], body, start_site, end_site
 
 
@@ -2135,11 +2911,13 @@ def deck_record(item, path):
 
 
 def generated_jobs(source, lines):
-    """Yield (declaration line, records) for JOB literals and their storage siblings.
+    """Yield (declaration_line, records) for JOB literals and their storage siblings.
 
-    Each record shares a DeckDeclaration (source, declaration line, enclosing
-    data-item chain). deck_kind identifies JCL, instream and framing records;
-    symbolic_fields gives zero-based columns, widths and declaration spans.
+    Each record carries the deck's DeckDeclaration: source path, JOB declaration
+    line and column, and enclosing data-item aliases. The column distinguishes
+    declarations on the same line. Line.deck_kind classifies the record;
+    Line.symbolic_fields holds zero-based record offsets, widths and source
+    declaration spans.
     """
     if not any(re.search(r"[\"']//[\w@$#.-]+\s+JOB\b", line.text, re.I) for line in lines):
         return
@@ -2220,7 +2998,11 @@ def job_command(line):
 
 
 def scheduler_definitions(lines, *, plain_comments=False):
-    """Yield a scheduled job, its definition and any separate product proof."""
+    """Yield (job_name, definition_line, schedule_header, product_proof_line).
+
+    The last two fields may be None. Product proof can be on the definition
+    itself or on the schedule header.
+    """
     header = product_header = None
     block = False
     for line in lines:
@@ -2248,10 +3030,21 @@ def has_name(value):
     return bool(re.fullmatch(NAME, value))
 
 
-def pregap(kind, *, source=None, name='', caller='', site=None, side='OUTSIDE'):
+def pregap(kind, *, source=None, name='', caller='', site=None, side=None):
     if name:
-        return f'KEY:{kind}:{source.key if source else side}:{name}'
+        scope = side if side is not None else source.key if source else 'OUTSIDE'
+        if kind == 'sql-table':
+            identity = publish_sql_name(name, source._protected if source else None)
+        elif source is None or kind.startswith('dataset'):
+            identity = encode_identity(name)
+        else:
+            identity = source.publish_name(name)
+        return f'KEY:{kind}:{scope}:{identity}'
     return f'KEY:{kind}:{caller}@{site.site}'
+
+
+def transaction_endpoint(source, name):
+    return f'TRAN:{source.path}:{source.publish_name(name)}'
 
 
 @dataclass
@@ -2324,10 +3117,12 @@ def manual_roots(source):
     lines = source.lines if source else []
     section, depth = '', 0
     for number, text in enumerate(lines, 1):
-        if heading := re.match(r'^(#{1,6})\s+(.+?)\s*#*\s*$', text):
-            name = headings.get(heading[2].lower(), '')
-            if name or len(heading[1]) <= depth:
-                section, depth = name, len(heading[1])
+        if heading := re.match(r'^(#{1,6})(?=\s)', text):
+            title = text[heading.end():].strip().rstrip('#').rstrip()
+            if title:
+                name = headings.get(title.lower(), '')
+                if name or len(heading[1]) <= depth:
+                    section, depth = name, len(heading[1])
         if section and re.fullmatch(r'\s*[-*+]\s+Execute the following JCLs in order\s*[:.]?\s*', text, re.I):
             sections[section].append(number)
     result, missing = {}, {}
@@ -2362,7 +3157,64 @@ COMPONENTS = {
 TRAN_COMPONENT = {name: group for group, names_ in COMPONENTS.items() for name in names_.split()}
 CALL = re.compile(rf'\bCALL\s+({LITERAL}|{NAME})', re.I)
 DSN_VALUE = r"[A-Z0-9&*@$#_.-]+(?:\([A-Z0-9@$#+-]+\))?"
-CATALOGUE = re.compile(rf'^\s*[01 -]*(?:NONVSAM|CLUSTER|DATA|INDEX|PATH|AIX|GDG|ALTERNATEINDEX|USERCATALOG)\s+-+\s+({DSN_VALUE})', re.M)
+CATALOGUE_KINDS = 'NONVSAM CLUSTER DATA INDEX PATH AIX GDG ALTERNATEINDEX USERCATALOG'
+CATALOGUE = re.compile(rf"(?:{'|'.join(CATALOGUE_KINDS.split())})\s+-+\s+({DSN_VALUE})")
+CATALOGUE_QUERY = ('Scan each catalogue record after removing leading whitespace and LISTCAT printer prefixes '
+                   f'(spaces, 0, 1, hyphens); match {CATALOGUE_KINDS} followed by a dash separator and a dataset name')
+MAX_STATEMENT_CHARS = 16_384
+
+
+class AnalysisLimit(Exception):
+    def __init__(self, kind, reason, site=None):
+        super().__init__(reason)
+        self.kind = kind
+        self.site = site
+
+
+MAX_COPY_DEPTH = 32
+MAX_COPY_LINES = 50_000
+MAX_COPY_CHARS = 2_000_000
+MAX_COPY_MATCH_WORK = 1_000_000
+MAX_PROC_DEPTH = 32
+MAX_JCL_WORK = 30_000
+MAX_JCL_SYMBOL_CHARS = 4_096
+MAX_JCL_SYMBOL_WORK = 100_000
+MAX_COBOL_NESTING = 64
+MAX_COBOL_TOKENS = 100_000
+MAX_COBOL_STATES = 160_000
+MAX_COBOL_TRANSITIONS = 400_000
+MAX_PERFORM_CYCLE_WORK = 100_000
+MAX_ESSENTIAL_WORK = 5_000_000
+MAX_ESSENTIAL_REGION_MEMBERS = 600_000
+
+REFERENCE_WORK_LIMITS = frozenset(('copy-expansion', 'jcl-expansion', 'jcl-symbol', 'cobol-nesting', 'cobol-flow'))
+ANALYSIS_LIMIT_REASONS = {
+    'copy-expansion': 'COPY expansion budget', 'jcl-expansion': 'JCL expansion budget',
+    'jcl-symbol': 'JCL symbol substitution budget', 'cobol-nesting': 'COBOL nesting budget',
+    'cobol-flow': 'COBOL flow budget', 'cobol-essential': 'COBOL essential-flow reduction budget',
+    'cobol-cycles': 'COBOL recursive PERFORM enumeration budget', 'batch-dataflow': 'COBOL batch CALL analysis budget',
+    'sql-statement': 'normalized SQL or DL/I statement length', 'catalogue-record': 'normalized catalogue record length',
+    'technology-statement': 'normalized technology-query statement length',
+}
+
+
+class WorkBudget:
+    def __init__(self, amount, kind, reason):
+        self.remaining = amount
+        self.kind = kind
+        self.reason = reason
+
+    def take(self, count=1, *, site=None):
+        self.remaining -= count
+        if self.remaining < 0:
+            raise AnalysisLimit(self.kind, self.reason, site)
+
+
+def catalogue_name(text):
+    match = CATALOGUE.match(text.lstrip().lstrip('01 -').upper())
+    return match[1] if match else ''
+
+
 DSNAME = re.compile(rf"\b(?:DSNAME|NAME)\s*\(\s*['\"]?({DSN_VALUE})")
 
 
@@ -2410,23 +3262,53 @@ def literal_name(token):
 SQL_STATEMENT = 'SQL-STATEMENT'
 SQL_IDENTIFIER = r'(?:"(?:[^"\n]|"")+"|[A-Z_@$#][A-Z0-9_@$#]*)'
 SQL_LEXEME = re.compile(rf"{LITERAL}|{SQL_IDENTIFIER}|\S")
-SQL_HIDDEN = re.compile(rf'{LITERAL}|--[^\n]*|/\*.*?\*/', re.S)
+SQL_MASK_START = re.compile(r"['\"]|--|/\*")
+SQL_QUOTE_END = {quote: re.compile(f'[{quote}\\n]') for quote in "'\""}
 DATABASE_BLOCK = re.compile(r'\bEXEC\s+(SQL|DLI)\b|\bEND-EXEC\b')
 SQL_CREATE = r'CREATE\s+(?:OR\s+REPLACE\s+)?(?:GLOBAL\s+TEMPORARY\s+|TEMPORARY\s+)?'
 SQL_INDIRECT_KIND = r'(?:MATERIALIZED\s+)?VIEW|SYNONYM|ALIAS'
 DATABASE_INDIRECTION = re.compile(rf'(?:{SQL_CREATE}|(?:ALTER|DROP|REFRESH|RENAME|COMMENT\s+ON)\s+)'
                                   rf'({SQL_INDIRECT_KIND})\b')
-DATABASE_DDL = re.compile(rf'(?m)^\s*(?:{SQL_CREATE}TABLE\b|DECLARE\s+[^\n;]+\s+TABLE\b|'
-                          rf'{DATABASE_INDIRECTION.pattern})')
+DATABASE_DDL = re.compile(rf'(?m)^[^\S\n]*(?:{SQL_CREATE}TABLE\b|DECLARE\b|{DATABASE_INDIRECTION.pattern})')
+DECLARE_TABLE = re.compile(r'\sTABLE\b')
 DATABASE_QUERY = ('database_facts: EXEC SQL … END-EXEC and SQL/DDL members; dynamic SQL including prepared-statement '
                   'DESCRIBE; CREATE/DECLARE TABLE and typed view, synonym or alias statements; '
                   'EXEC DLI … END-EXEC and IMS DBD, PSBGEN, PCB, SEGM, SENSEG statements')
 
 
-def sql_mask(text, *, comments_only=False):
+def sql_mask(text, *, comments_only=False, on_unclosed=None):
     """Blank SQL comments/literals without shifting physical statement locations."""
-    return SQL_HIDDEN.sub(lambda m: m[0] if comments_only and m[0][0] in "'\"" else
-                          re.sub(r'[^\n]', ' ', m[0]), text)
+    chunks = []
+    pos = 0
+    while match := SQL_MASK_START.search(text, pos):
+        start, end = match.span()
+        marker = match[0]
+        quoted = marker in SQL_QUOTE_END
+        if quoted:
+            while stop := SQL_QUOTE_END[marker].search(text, end):
+                end = stop.end()
+                if stop[0] == '\n':
+                    end -= 1
+                    break
+                if text[end:end+1] != marker:
+                    break
+                end += 1
+            else:
+                end = len(text)
+        elif marker == '--':
+            stop = text.find('\n', end)
+            end = len(text) if stop < 0 else stop
+        else:
+            stop = text.find('*/', end)
+            if stop < 0 and on_unclosed is not None:
+                on_unclosed(start)
+            end = len(text) if stop < 0 else stop + 2
+        hidden = text[start:end]
+        chunks.extend((text[pos:start], hidden if quoted and comments_only else
+                       re.sub(r'[^\n]+', lambda m: ' ' * len(m[0]), hidden)))
+        pos = end
+    chunks.append(text[pos:])
+    return ''.join(chunks)
 
 
 def sql_identifier(tokens, i):
@@ -2436,9 +3318,8 @@ def sql_identifier(tokens, i):
         token = tokens[i]
         if token.startswith('"'):
             token = token[1:-1].replace('""', '"')
-        # Preserve name components without introducing field delimiters or the SQL-STATEMENT tag.
-        names.append(''.join(c if c.isascii() and (c.isalnum() or c in '_$') else
-                             ''.join(f'%{byte:02X}' for byte in c.encode('utf-8')) for c in token))
+        # Keep each qualified component distinct from dots and the SQL-STATEMENT tag.
+        names.append(encode_identity(token, sql_component=True))
         i += 1
         if i + 1 >= len(tokens) or tokens[i] != '.' or not re.fullmatch(SQL_IDENTIFIER, tokens[i + 1]):
             break
@@ -2539,32 +3420,41 @@ def sql_statement(body):
     return relations, declarations, not dynamic
 
 
-def database_blocks(lines, *, standalone=False):
+def database_blocks(lines, *, standalone=False, on_unclosed=None):
     """Yield SQL and DL/I statements with stable, copy-aware identities."""
     text = logical(lines)
-    masked = sql_mask(text)
     offsets = [0, *(m.end() for m in re.finditer('\n', text))]
+    unclosed_offset = len(text)
+
+    def unclosed(offset):
+        nonlocal unclosed_offset
+        unclosed_offset = offset
+        if on_unclosed is not None:
+            on_unclosed(lines[bisect_right(offsets, offset) - 1])
+
+    masked = sql_mask(text, on_unclosed=unclosed if standalone else None)
     ordinal = Counter()
     occupied = []
 
-    def fact(kind, start, body, complete=True):
+    def fact(kind, start, body_start, end, complete=True):
         index = bisect_right(offsets, start) - 1
         line = lines[index]
         key = line.site, line.included_from
         ordinal[key] += 1
         site = '@'.join(filter(None, (f'{line.site}#{ordinal[key]}', line.included_from)))
-        return kind, site, line, body, complete
+        body = text[body_start:end] if end - body_start <= MAX_STATEMENT_CHARS else None
+        return kind, site, line, body, complete and end <= unclosed_offset
 
     current = None
     for match in DATABASE_BLOCK.finditer(masked):
         if current:
-            yield fact(current[1], current.start(), text[current.end():match.start()], not match[1])
+            yield fact(current[1], current.start(), current.end(), match.start(), not match[1])
             occupied.append((current.start(), match.end() if not match[1] else match.start()))
             current = None
         if match[1]:
             current = match
     if current:
-        yield fact(current[1], current.start(), text[current.end():], False)
+        yield fact(current[1], current.start(), current.end(), len(text), False)
         occupied.append((current.start(), len(text)))
 
     # DDL decks also occur as standalone evidence, without EXEC SQL delimiters.
@@ -2579,7 +3469,7 @@ def database_blocks(lines, *, standalone=False):
             first = re.search(r'\S', masked[start:end])
             if first:
                 offset = start + first.start()
-                yield fact('SQL', offset, text[offset:end])
+                yield fact('SQL', offset, offset, end)
             start = end + 1
     else:
         starts = list(DATABASE_DDL.finditer(masked))
@@ -2587,7 +3477,10 @@ def database_blocks(lines, *, standalone=False):
             start = match.start() + len(match[0]) - len(match[0].lstrip())
             limit = starts[i+1].start() if i+1 < len(starts) else len(text)
             end = masked.find(';', start, limit)
-            yield fact('SQL-DDL', start, text[start:limit if end < 0 else end])
+            stop = limit if end < 0 else end
+            if match[0].endswith('DECLARE') and not DECLARE_TABLE.search(masked, match.end(), stop):
+                continue
+            yield fact('SQL-DDL', start, start, stop)
 
 
 def ims_objects(lines):
@@ -2631,7 +3524,7 @@ class DatabaseFacts:
 def database_facts(model):
     facts = DatabaseFacts()
     for source in model.universe.sources:
-        if source.text is None:
+        if source.text is None or source.side == UNATTRIBUTED:
             continue
         facts.scopes[source.side] += 1
         lines = model.lines[source.path]
@@ -2640,7 +3533,15 @@ def database_facts(model):
             # An unclassified loose peer still follows its source format, including comments.
             lines = list(code_lines(replace(source, role=EXTENSIONS[suffix])))
         uses = facts.uses[source.side]
-        for kind, site, line, body, complete in database_blocks(lines, standalone=suffix in ('.sql', '.ddl', '.dclgen')):
+        def unclosed(line):
+            model.limit_analysis(source, AnalysisLimit('sql-statement', 'unterminated SQL block comment', line))
+
+        for kind, site, line, body, complete in database_blocks(
+            lines, standalone=suffix in ('.sql', '.ddl', '.dclgen'), on_unclosed=unclosed
+        ):
+            if body is None:
+                model.limit_analysis(source, AnalysisLimit('sql-statement', 'normalized SQL or DL/I statement length', line))
+                continue
             if not complete and kind == 'DLI':
                 continue
             if kind == 'DLI':
@@ -2652,8 +3553,9 @@ def database_facts(model):
             objects, definitions_, known = sql_statement(body)
             if indirect := DATABASE_INDIRECTION.match(sql_mask(body).lstrip()):
                 facts.open_sites[indirect[1].split()[-1].lower()].add(line.site)
-            for key in definitions_:
-                facts.definitions[key].add((source.path, line.site))
+            if complete:
+                for key in definitions_:
+                    facts.definitions[key].add((source.path, line.site))
             if complete and known:
                 for key in objects:
                     uses[key].add((source.path, line.site))
@@ -2720,6 +3622,10 @@ class Model:
     def __init__(self, universe):
         self.universe = universe
         self.sources = {s.path: s for s in universe.sources}
+        variant_archives = {source.path for source in universe.sources if source.role == 'variant archive'}
+        stores = [source for source in universe.sources if is_variant_only_store_module(source, variant_archives)]
+        self.variant_store_paths = frozenset(source.path for source in stores)
+        self.variant_store_names = frozenset(source.member_name for source in stores)
         self.lines = {s.path: list(code_lines(s)) for s in universe.sources if s.text is not None}
         self.index = defaultdict(list)
         self.program_ids = {}
@@ -2742,13 +3648,18 @@ class Model:
         self.archive_library_sites = defaultdict(list)
         self.archive_dsn_libraries = defaultdict(dict)
         self.datasets = defaultdict(set)
+        self.catalogue_names = set()
+        self.analysis_gaps = defaultdict(dict)
+        self.generated_analysis_gaps = defaultdict(dict)
         self.operations = defaultdict(set)
         self.peer_refs = defaultdict(dict)
         self.peer_sites = defaultdict(dict)
         self.setup, self.daily, self.manual_issues = manual_roots(self.sources.get('README.md'))
         for source in universe.sources:
+            if source.side == UNATTRIBUTED or source.path in self.variant_store_paths:
+                continue
             if source.role in LANGUAGES:
-                names_ = {source.name}
+                names_ = {source.member_name}
                 if source.role == 'program':
                     if name := declared_program_id(self.lines.get(source.path, ())):
                         self.program_ids[source.path] = name
@@ -2756,11 +3667,68 @@ class Model:
                 for name in names_:
                     self.index[source.role, name].append(source)
             elif source.role == 'binary module' and ('!' in source.path or '/loadlib/' in '/' + source.path.lower()):
-                self.index['program', source.name].append(source)
+                self.index['program', source.member_name].append(source)
         self.inventory()
         self.read_archive_libraries()
         self.read_definitions()
         self.database = database_facts(self)
+
+    def variant_store_endpoint(self, endpoint):
+        return endpoint.startswith('OUTSIDE:') and endpoint.removeprefix('OUTSIDE:') in self.variant_store_paths
+
+    def variant_store_gap(self, key):
+        if not key.startswith('KEY:'):
+            return False
+        _, _, scope = key.removeprefix('KEY:').partition(':')
+        # Named gaps use <endpoint>:<name>; site gaps use <endpoint>@<locator>.
+        return (self.variant_store_endpoint(scope.rpartition(':')[0])
+                or self.variant_store_endpoint(scope.rpartition('@')[0]))
+
+    def variant_store_gap_ids(self, gaps):
+        return {row['gap_id'] for row in gaps if self.variant_store_gap(row.get('gap_key', ''))}
+
+    def variant_store_edge(self, row, gap_ids):
+        return any(value in gap_ids or self.variant_store_endpoint(value) or self.variant_store_gap(value)
+                   for value in (row['from_unit'], row['to_unit']))
+
+    def limit_analysis(self, source, limit, *, unit=None):
+        unit = unit or self.by_id.get(self.ids.get(source.path))
+        by_kind = self.generated_analysis_gaps[unit.id] if unit and unit.host else self.analysis_gaps[source.path]
+        if limit.kind not in by_kind:
+            site = limit.site or Line(source.path, unit.start if unit else 1, '')
+            key = pregap(limit.kind, caller=unit.id if unit else source.key, site=site)
+            by_kind[limit.kind] = key, site.site, str(limit)
+            if unit:
+                unit.gaps.add(key)
+        return by_kind[limit.kind][0]
+
+    def unit_limits(self, unit):
+        if unit.host:
+            return self.generated_analysis_gaps.get(unit.id, {})
+        return self.analysis_gaps.get(unit.source.path, {})
+
+    def reference_limited(self, source, *, unit=None):
+        limits = self.unit_limits(unit) if unit is not None else self.analysis_gaps.get(source.path, {})
+        return bool(REFERENCE_WORK_LIMITS.intersection(limits))
+
+    def analysis_limits(self, kinds, *, side=None, gaps=()):
+        limits = {detail[0]: detail[2] for path, by_kind in self.analysis_gaps.items()
+                  if path not in self.variant_store_paths and (side is None or self.sources[path].side == side)
+                  for kind, detail in by_kind.items() if kind in kinds}
+        if side != 'OUTSIDE':
+            limits.update({detail[0]: detail[2] for by_kind in self.generated_analysis_gaps.values()
+                           for kind, detail in by_kind.items() if kind in kinds})
+        if gaps:
+            owners = {source.key for source in self.sources.values() if source.path not in self.variant_store_paths
+                      and (side is None or source.side == side)}
+            owners.update(unit.id for unit in self.units if side is None or unit.source.side == side)
+            for gap in gaps:
+                key = gap.get('gap_key', '')
+                kind, _, scope = key.removeprefix('KEY:').partition(':')
+                caller, _, site = scope.partition('@')
+                if key.startswith('KEY:') and kind in kinds and caller in owners and SITE_ID.fullmatch(site):
+                    limits.setdefault(key, ANALYSIS_LIMIT_REASONS[kind])
+        return limits
 
     def read_archive_libraries(self):
         for source in self.universe.sources:
@@ -2788,7 +3756,7 @@ class Model:
                     if not isinstance(location, str) or not safe_relative(location):
                         invalid.append(f'{section}/{key}')
                         continue
-                    self.archive_libraries[source.scope][role].append(encode_locator(location))
+                    self.archive_libraries[source.scope][role].append(self.universe.publish_path(location))
                     for line in self.lines[source.path]:
                         if f'"{key}"' in line.text:
                             self.archive_library_sites[source.scope, role].append(line.site)
@@ -2834,7 +3802,7 @@ class Model:
             if source.role not in UNITS:
                 continue
             lines = self.lines.get(source.path, [])
-            self.units.append(Unit(source, source.name, source.role, 1,
+            self.units.append(Unit(source, source.member_name, source.role, 1,
                                    len(source.lines) if source.text is not None else None, lines))
             if source.role == 'program':
                 for start, deck in generated_jobs(source, lines):
@@ -2855,9 +3823,14 @@ class Model:
         for source in self.universe.sources:
             if source.side != 'OUTSIDE' or source.role != 'program' or source.path not in self.lines:
                 continue
-            for start, deck in generated_jobs(source, self.lines[source.path]):
+            occurrences = Counter()
+            for _, deck in generated_jobs(source, self.lines[source.path]):
                 job = next(jcl_cards(deck))
-                path = f'{source.path}#job-{start}-{deck[0].deck.column}'
+                first, last = deck[0].number, deck[-1].end_number or deck[-1].number
+                occurrences[first, last] += 1
+                path = f'{source.path}#job-{first}-{last}'
+                if occurrences[first, last] > 1:
+                    path += f'-{occurrences[first, last]}'
                 member = replace(source, path=path, role='job', text=logical(deck))
                 self.sources[path] = member
                 self.decks[source.path].append((member, member.key, job.name, deck))
@@ -2870,7 +3843,13 @@ class Model:
         for source in self.universe.sources:
             lines = self.lines.get(source.path, [])
             if source.role == 'catalogue':
-                self.datasets[source.scope].update(CATALOGUE.findall(logical(lines)))
+                for line in lines:
+                    if len(line.text) > MAX_STATEMENT_CHARS:
+                        self.limit_analysis(source, AnalysisLimit('catalogue-record', 'normalized catalogue record length', line))
+                    elif name := catalogue_name(line.text):
+                        self.datasets[source.scope].add(name)
+                        if source.side == 'INSIDE' and (canonical := dataset_name(name)):
+                            self.catalogue_names.add(canonical)
             elif source.role == 'copybook':
                 for line in lines:
                     if group := layout_group.match(line.text.upper()):
@@ -2920,10 +3899,9 @@ class Model:
             for deck, installed in decks:
                 for kind, name, body, site, end in definitions(deck):
                     if kind == 'TRANSACTION':
-                        program = operand(body, 'PROGRAM').strip("'\"")
-                        if program:
-                            enabled = installed and 'STATUS(ENABLED)' in re.sub(r'\s+', '', body)
-                            self.trans[source.scope, name].append((source, program, site, end, enabled, installed))
+                        program, _ = program_operand(body)
+                        enabled = installed and 'STATUS(ENABLED)' in re.sub(r'\s+', '', body)
+                        self.trans[source.scope, name].append((source, program, site, end, enabled, installed))
                     elif kind == 'FILE':
                         labels = list(re.finditer(r'(?<![\w-])DSNAME(?![\w-])', strip_quoted(body)))
                         dsn = ''
@@ -3028,7 +4006,8 @@ class Model:
         proved, _ = self.library_selection(source, role, name, library)
         if proved:
             return proved, len(proved) != 1
-        return options, bool(options and (len(options) != 1 or options[0].scope != 'base'))
+        return options, bool(options and (len(options) != 1 or options[0].scope != 'base'
+                                          or (role, name) in self.universe.attribution_members))
 
     def batch_library(self, load):
         if not load:
@@ -3064,6 +4043,13 @@ class Model:
         refs[key] = refs.get(key, (False, False))[0] or present, False
         sites[occurrence] = sites.get(occurrence, True) and known
 
+    def link_unattributed(self, source, origin, kind, role, name, site, binding, scopes, *, end=None, related=()):
+        for scope in sorted(scopes):
+            gap = pregap(f'variant-{role}', source=source, side=scope, name=name)
+            self.record(origin, gap, kind, 'unknown', True, site, binding, 'candidate', gap,
+                        end=end, related=related)
+            self.edges[origin, gap, kind].gaps.add(pregap('variant-attribution', side=scope, name='package'))
+
     def link(self, source, origin, kind, name, site, resolution='literal', binding='static',
              *, end=None, related=(), library='', selection=None, declared=False, context=''):
         role = 'proc' if kind == 'exec-proc' else 'job' if kind == 'submit-jcl' else 'program'
@@ -3080,11 +4066,22 @@ class Model:
             self.record(origin, f'PLATFORM:{name}', kind, 'platform', False, site, binding, resolution,
                         end=end, related=related)
             return
+        scopes = self.universe.attribution_members.get((role, name), ())
+        if any(option in proved for option in options) or (inside and any(option.side == 'INSIDE' for option in options)):
+            scopes = ()  # A selected library or the base's own member proves the lookup scope.
+        if (role == 'program' and name in self.variant_store_names and not options and not scopes
+                and not self.index.get((role, name))):
+            return  # An inventoried variant-only store is not an unresolved base program.
+        competing |= bool(scopes)
         self.peer_transfer(source, role, name, site,
                            present=any(option.text is not None for option in options),
                            known=bool(name) and not competing and resolution != 'candidate')
+        self.link_unattributed(source, origin, kind, role, name, site, binding, scopes, end=end, related=related)
         if not options:
-            gap = pregap(role if name else kind, name=name, caller=origin, site=site, side=f'OUTSIDE:{source.scope}')
+            if scopes:
+                return
+            gap = pregap(role if name else kind, source=source, name=name, caller=origin, site=site,
+                         side=f'OUTSIDE:{source.scope}')
             self.record(origin, gap, kind, 'missing' if name else 'unknown', inside,
                         site, binding, resolution, gap, end=end, related=related)
             return
@@ -3106,14 +4103,23 @@ class Model:
             self.record(origin, identity, kind, state, crossing, site, binding, actual, gap,
                         end=end, related=(*related, *proof))
             if state == 'missing':
-                self.edges[origin, identity, kind].gaps.add(pregap('unreadable', source=target, name=target.name))
+                self.edges[origin, identity, kind].gaps.add(pregap('unreadable', source=target, name=target.member_name))
             if context and binding == 'static' and actual == 'literal':
                 self.exec_context[origin, identity, kind].add(context)
 
     def copies(self, unit, *, scoped=False):
         source = unit.source
+        if 'copy-expansion' in self.analysis_gaps.get(source.path, {}):
+            return False
+        line_work = WorkBudget(MAX_COPY_LINES, 'copy-expansion', 'COPY expanded line limit')
+        text_work = WorkBudget(MAX_COPY_CHARS, 'copy-expansion', 'COPY expanded text limit')
+        match_work = WorkBudget(MAX_COPY_MATCH_WORK, 'copy-expansion', 'COPY replacement work limit')
 
-        def expand(lines, stack, procedural=False):
+        def expand(lines, stack, procedural=False, *, site=None):
+            if len(stack) - 1 > MAX_COPY_DEPTH:
+                raise AnalysisLimit('copy-expansion', 'COPY expansion depth limit', site)
+            line_work.take(max(1, len(lines)), site=site)
+            text_work.take(sum(len(line.text) + 1 for line in lines), site=site)
             text = '\n'.join(line.text for line in lines)
             header = PROCEDURE.search(strip_quoted(text))
             procedure_start = (text.count('\n', 0, header.end()),
@@ -3125,6 +4131,7 @@ class Model:
                 line = lines[row]
                 fragment = line.text[start:end]
                 if fragment.strip():
+                    line_work.take(site=line)
                     result.append(replace(line, text=' ' * min(start, 4) + fragment))
 
             for (_, i, start, _), (_, j, _, end), name, rules in copy_directives(lines):
@@ -3137,7 +4144,9 @@ class Model:
                     if source.side == 'OUTSIDE' and name not in PLATFORM:
                         self.peer_refs[source.path]['copybook', name] = any(s.text is not None for s in options), False
                 target = options[0] if len(options) == 1 else None
-                unit.copies[name] = 'platform' if name in PLATFORM else 'resolved' if target and target.text is not None else 'missing'
+                scopes = self.universe.attribution_members.get(('copybook', name), ()) if not options else ()
+                unit.copies[name] = ('platform' if name in PLATFORM else 'resolved' if target and target.text is not None
+                                     else 'unknown' if scopes else 'missing')
                 if cursor < i:
                     if offset:
                         host_slice(cursor, offset)
@@ -3147,11 +4156,13 @@ class Model:
                 host_slice(i, offset, start)
                 if target and target.text is not None and target.path not in stack and not competing:
                     unit.support.add(target.path)
-                    copied = expand(self.lines[target.path], stack | {target.path}, in_procedure)
+                    copied = expand(self.lines[target.path], stack | {target.path}, in_procedure, site=lines[i])
                     if in_procedure or scoped:
                         call_site = lines[i].through(lines[j])
                         debug = scoped and any(line.debug for line in lines[i:j + 1])
-                        for line in replace_copy_words(copied, rules):
+                        line_work.take(len(copied), site=lines[i])
+                        for line in replace_copy_words(copied, rules, match_work=match_work, text_work=text_work):
+                            text_work.take(len(line.text) + len(call_site) + len(line.included_from), site=lines[i])
                             result.append(replace(line, debug=line.debug or debug,
                                                   included_from='@'.join(filter(None, (call_site, line.included_from)))))
                 elif name not in PLATFORM:
@@ -3159,9 +4170,11 @@ class Model:
                         for candidate in options:
                             kind = 'unreadable' if candidate.text is None else 'copybook'
                             unit.gaps.add(pregap(kind, source=candidate,
-                                                name=candidate.name if kind == 'unreadable' else name))
+                                                name=candidate.member_name if kind == 'unreadable' else name))
+                    elif scopes:
+                        unit.gaps.update(pregap('variant-attribution', side=scope, name='package') for scope in scopes)
                     else:
-                        unit.gaps.add(pregap('copybook', side=f'OUTSIDE:{lines[i].path}', name=name))
+                        unit.gaps.add(pregap('copybook', source=source, side=f'OUTSIDE:{lines[i].path}', name=name))
                 cursor, offset = j, end
             if offset:
                 host_slice(cursor, offset)
@@ -3169,7 +4182,17 @@ class Model:
             result.extend(lines[cursor:])
             return result
 
-        unit.expanded = expand(unit.lines, {source.path})
+        original_gaps = set(unit.gaps)
+        try:
+            unit.expanded = expand(unit.lines, {source.path})
+        except AnalysisLimit as limit:
+            unit.expanded = []
+            unit.copies.clear()
+            unit.support.clear()
+            unit.gaps.intersection_update(original_gaps)
+            self.limit_analysis(source, limit)
+            return False
+        return True
 
     def edge_rows(self):
         for edge in sorted(self.edges.values(), key=lambda e: (e.origin, e.target, e.kind)):
@@ -3187,17 +4210,27 @@ class Model:
             if not peer and edge.crossing:
                 peer = next((end.rsplit(':', 1)[0].removeprefix('TRAN:') for end in (edge.origin, edge.target)
                              if end.startswith('TRAN:') and self.sources[end.rsplit(':', 1)[0].removeprefix('TRAN:')].side == 'OUTSIDE'), '')
+            peer_limits = self.analysis_gaps.get(peer, {})
+            for kind in peer_limits.keys() & (REFERENCE_WORK_LIMITS | {'sql-statement', 'batch-dataflow'}):
+                key, _, reason = peer_limits[kind]
+                edge.gaps.add(key)
+                details.add(f'Peer analysis incomplete: {reason}')
+            readiness = self.peer_readiness(peer) if peer else ('unknown' if edge.crossing and edge.state != 'present' else '')
+            reasons = ['Static source binding; execution is not observed' if edge.established else
+                       'Scope or dynamic value cannot be closed', *sorted(details)]
+            if not readiness:
+                reasons.append('Peer readiness not applicable: no OUTSIDE application peer to assess')
             yield dict(from_unit=edge.origin, to_unit=edge.target, kind=edge.kind, target_state=edge.state,
-                       crosses_boundary=yes(edge.crossing), peer_readiness=self.peer_readiness(peer) if peer else ('unknown' if edge.crossing and edge.state != 'present' else ''),
+                       crosses_boundary=yes(edge.crossing), peer_readiness=readiness,
                        sites=joined(s[2] for s in sites), binding=joined(s[3] for s in sites), resolution=joined(s[4] for s in sites),
-                       method='script', label='INFERRED', label_reason='; '.join((
-                           'Static source binding; execution is not observed' if edge.established else
-                           'Scope or dynamic value cannot be closed', *sorted(details))),
+                       method='script', label='INFERRED', label_reason='; '.join(reasons),
                        evidence=joined(sorted(edge.evidence)), gap_id=joined(sorted(edge.gaps)))
 
     def peer_readiness(self, path):
         source = self.sources.get(path)
-        if not source or source.text is None:
+        if not source or source.text is None or self.reference_limited(source):
+            return 'unknown'
+        if self.analysis_gaps.get(path, {}).keys() & {'sql-statement', 'batch-dataflow'}:
             return 'unknown'
         refs = self.peer_refs.get(path, {})
         presence, static = {}, {}
@@ -3260,20 +4293,15 @@ class Model:
         lines = self.lines.get(path, [])
         resources = list(definitions(lines))
         line_index = {line.number: i for i, line in enumerate(lines)}
-        next_command = re.compile(r'\b(?:DEFINE|ALTER|DELETE|ADD|REMOVE)\s+[A-Z0-9-]+\s*\(')
         for i, (kind, name, body, site, _) in enumerate(resources):
             if kind == 'TRANSACTION':
-                # The general definition iterator returns only the relevant
-                # resource types; an intervening other resource is still a boundary.
-                if following := next_command.search(strip_quoted(body)):
-                    body = body[:following.start()]
-                program = field(body, 'PROGRAM')
+                program, _ = program_operand(body)
                 enabled = field(body, 'STATUS') == 'ENABLED'
                 first = line_index[site.number]
                 last = line_index[resources[i+1][3].number] - 1 if i + 1 < len(resources) else len(lines) - 1
                 end = lines[next((j - 1 for j in range(first + 1, last + 1)
-                                  if next_command.match(strip_quoted(lines[j].text.upper()).lstrip())), max(first, last))]
-                self.trans['base', name].append((source, program if has_name(program) else '', site, end, enabled, True))
+                                  if CICS_RESOURCE_COMMAND.match(strip_quoted(lines[j].text.upper()).lstrip())), max(first, last))]
+                self.trans['base', name].append((source, program, site, end, enabled, True))
 
     def return_edges(self, source, origin, site, end, candidates, *, literal, open_target, related=()):
         inside = source.side == 'INSIDE'
@@ -3284,18 +4312,22 @@ class Model:
             if not entries:
                 entries = [entry for (scope, tran), definitions_ in self.trans.items()
                            if scope != source.scope and tran == name for entry in definitions_]
+            scopes = self.universe.attribution_members.get(('transaction', name), ()) if not entries else ()
             self.peer_transfer(source, 'transaction', name, site, present=bool(entries),
-                               known=not open_target and (not entries or len(entries) == 1 and
+                               known=not open_target and not scopes and (not entries or len(entries) == 1 and
                                    entries[0][0].scope == source.scope and self.live_transaction(entries[0][0], entries[0][4])))
             for target, _, definition, _, enabled, _ in entries:
                 established = not open_target and target.scope == source.scope and self.live_transaction(target, enabled)
                 gap = '' if established else pregap('transaction-set', source=target, name=name)
-                self.record(origin, f'TRAN:{target.path}:{name}', 'return-transid', 'present',
+                self.record(origin, transaction_endpoint(target, name), 'return-transid', 'present',
                             inside != (target.side == 'INSIDE'), site, binding,
                             certain if established else 'candidate', gap, end=end,
                             related=(*related, definition.site))
-            if not entries:
-                gap = pregap('transaction', name=name, side=f'OUTSIDE:{source.scope}')
+            if scopes:
+                self.link_unattributed(source, origin, 'return-transid', 'transaction', name, site, binding, scopes,
+                                       end=end, related=related)
+            elif not entries:
+                gap = pregap('transaction', source=source, name=name, side=f'OUTSIDE:{source.scope}')
                 self.record(origin, gap, 'return-transid', 'missing', inside, site, binding,
                             'candidate' if open_target else certain, gap, end=end, related=related)
         if open_target:
@@ -3712,7 +4744,10 @@ class Model:
             return facts
         todo = deque([(0, (), ())])
         states = {todo[0]: seed}
+        state_work = WorkBudget(MAX_COBOL_STATES, 'cobol-flow', 'COBOL transfer state limit')
+        transitions = WorkBudget(MAX_COBOL_TRANSITIONS, 'cobol-flow', 'COBOL transfer transition limit')
         while todo:
+            transitions.take()
             context = todo.popleft()
             state = states[context]
             pc, frames, enabled = context
@@ -3774,10 +4809,12 @@ class Model:
             if event and event[0] == 'XCTL' and {'RESP', 'RESP2', 'NOHANDLE'} & event[-1].keys():
                 following.append((flow.skip[pc], frames, enabled))
             for successor in following:
+                transitions.take()
                 if not 0 <= successor[0] < len(flow.tokens):
                     continue
                 old = states.get(successor)
                 if old is None:
+                    state_work.take(1 + len(state) // 8)
                     states[successor] = state
                     todo.append(successor)
                 else:
@@ -3837,8 +4874,14 @@ class Model:
 
     def transfer_edges(self, programs):
         unknown = frozenset(), frozenset(), True
-        graphs = {path: self.transfer_flow(lines) for path, lines in programs.items()}
-        deck_seeds = {path: self.deck_seeds(self.decks[path], lines) for path, lines in programs.items()}
+        graphs, deck_seeds = {}, {}
+        for path, lines in programs.items():
+            try:
+                graphs[path] = self.transfer_flow(lines)
+            except AnalysisLimit as limit:
+                self.limit_analysis(self.sources[path], limit)
+                continue
+            deck_seeds[path] = self.deck_seeds(self.decks[path], lines)
         incoming, reached = defaultdict(lambda: unknown), {}
         pending = deque(graphs)
         queued = set(graphs)
@@ -3847,7 +4890,13 @@ class Model:
             queued.discard(path)
             source = self.sources[path]
             graph = graphs[path]
-            reached[path] = self.reaching_transfers(graph, incoming[path], deck_seeds[path])
+            try:
+                reached[path] = self.reaching_transfers(graph, incoming[path], deck_seeds[path])
+            except AnalysisLimit as limit:
+                self.limit_analysis(source, limit)
+                del graphs[path]
+                reached.pop(path, None)
+                continue
             for pc, (_, carried) in reached[path].items():
                 verb, token, area, site, end, _ = graph[-2][pc]
                 if not (verb == 'XCTL' and area and carried[0]):
@@ -3961,21 +5010,28 @@ class Model:
             if (source.path, selected) in visited or source.path not in programs:
                 continue
             visited.add((source.path, selected))
+            if self.reference_limited(source):
+                continue
             if source.path not in profiles:
                 lines = programs[source.path]
-                profile = BatchProgram(source, lines)
-                writes = tuple(profile.native_writes(lines))
-                facts = {}
-                if writes and self.decks[source.path]:
-                    seeds = self.deck_seeds(self.decks[source.path], lines, include_single_record=True)
-                    minimums = {identity: len(records[0].text.rstrip())
-                                for _, identity, _, records in self.decks[source.path]}
-                    events = {pc: ('WRITE', value, '', site, end, {}) for pc, _, value, site, end in writes}
-                    graph = self.transfer_flow(lines, flow=profile.flow, write_events=events, deck_fields=seeds)
-                    facts = self.reaching_transfers(graph, (frozenset(), frozenset(), True), seeds,
-                                                    deck_minimum=minimums)
-                profiles[source.path] = profile, writes, facts
-            profile, writes, facts = profiles[source.path]
+                try:
+                    profile = BatchProgram(source, lines)
+                    writes = tuple(profile.native_writes(lines))
+                    facts = {}
+                    if writes and self.decks[source.path]:
+                        seeds = self.deck_seeds(self.decks[source.path], lines, include_single_record=True)
+                        minimums = {identity: len(records[0].text.rstrip())
+                                    for _, identity, _, records in self.decks[source.path]}
+                        events = {pc: ('WRITE', value, '', site, end, {}) for pc, _, value, site, end in writes}
+                        graph = self.transfer_flow(lines, flow=profile.flow, write_events=events, deck_fields=seeds)
+                        facts = self.reaching_transfers(graph, (frozenset(), frozenset(), True), seeds,
+                                                        deck_minimum=minimums)
+                    reachable = profile.flow.reachable()
+                except AnalysisLimit as limit:
+                    self.limit_analysis(source, limit)
+                    continue
+                profiles[source.path] = profile, writes, facts, reachable
+            profile, writes, facts, reachable = profiles[source.path]
             decks = {identity: (name, records) for _, identity, name, records in self.decks[source.path]}
             for pc, dd, _, site, end in writes:
                 reader, dd_sites = self.native_reader_dd(invocation, dd)
@@ -4002,7 +5058,6 @@ class Model:
                 if not possible or open_:
                     self.native_submissions.append(NativeSubmission(context, source, '', '', site, end, False,
                                                                     tuple(sorted(evidence))))
-            reachable = profile.flow.reachable()
             for pc, (name, _) in profile.calls.items():
                 if pc not in reachable or not name or name in PLATFORM:
                     continue
@@ -4016,7 +5071,9 @@ class Model:
         profiles = {}
 
         def expand(source, origin, lines):
-            graph = self.expanded_jcl(source, jcl_cards(lines))
+            graph = self.job_graph(source, lines, unit=self.by_id.get(origin))
+            if graph is None:
+                return
             for invocation in graph.invocations:
                 member, card = invocation.source, invocation.card
                 caller = origin if source.path == member.path else self.ids.get(member.path, member.key)
@@ -4065,14 +5122,15 @@ class Model:
         for source in self.universe.sources:
             if source.role != 'program' or source.path not in self.lines:
                 continue
-            if unit_id := self.ids.get(source.path):
-                self.copies(self.by_id[unit_id])
+            if (unit_id := self.ids.get(source.path)) and not self.copies(self.by_id[unit_id]):
+                continue
             program = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
-            self.copies(program, scoped=True)
+            if not self.copies(program, scoped=True):
+                continue
             support = program.support
             if source.side == 'OUTSIDE':
                 support = {path for path in support if any(target.path == path for target in
-                           self.library_selection(source, 'copybook', self.sources[path].name, '')[0])}
+                           self.library_selection(source, 'copybook', self.sources[path].member_name, '')[0])}
             programs[source.path] = [line for line in program.expanded if line.path == source.path or line.path in support]
         graphs, reached = self.transfer_edges(programs)
         self.deck_submissions(graphs, reached)
@@ -4082,7 +5140,7 @@ class Model:
                 canonical = source.side == 'INSIDE' and source.path == 'app/csd/CARDDEMO.CSD'
                 if canonical and not enabled:
                     continue  # Disabled or unspecified status is not a live entry.
-                origin = f'TRAN:{source.path}:{tran}'
+                origin = transaction_endpoint(source, tran)
                 live = self.live_transaction(source, enabled)
                 selection = None
                 if canonical:
@@ -4141,8 +5199,8 @@ class Model:
         submit = re.compile(rf'^(?:TSO\s+)?SUBMIT\s+(?:\(?\s*)[\'\"]?(?:[A-Z0-9@$#_.-]+\(({NAME})\)|(?:[A-Z0-9_.-]+/)*({NAME})(?:\.JCL)?)(?=[\'\"\s,;)]|$)')
         for path, lines in self.lines.items():
             source = self.sources[path]
-            if source.role in ('lead', 'governance'):
-                continue  # Documentation names are leads, not installed schedules or commands.
+            if source.side == UNATTRIBUTED or source.role in ('lead', 'governance'):
+                continue  # Unattributed packages and documents cannot prove installed schedules or commands.
             for name, line, header, _ in scheduler_definitions(lines):
                 if unit := by_name.get(name):
                     unit.root_sites.add(line.site)
@@ -4308,7 +5366,8 @@ class Model:
     def cics_bindings(self, source, unit):
         # Keep the provenance analysis and same-build COPY lookup independent of transfer edges.
         program = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
-        self.copies(program, scoped=True)
+        if not self.copies(program, scoped=True):
+            return
         origin = unit.id if unit else source.key
         unresolved_counts = Counter()
 
@@ -4367,6 +5426,17 @@ class Model:
                 else:
                     unresolved('cics-map', site, 'MAP/MAPSET operand not proved')
 
+    def job_graph(self, source, lines, *, unit=None):
+        if self.reference_limited(source, unit=unit):
+            return None
+        try:
+            return self.expanded_jcl(source, jcl_cards(lines))
+        except AnalysisLimit as limit:
+            if limit.site is None and lines:
+                limit = AnalysisLimit(limit.kind, str(limit), lines[0])
+            self.limit_analysis(source, limit, unit=unit)
+            return None
+
     def expanded_jcl(self, source, cards):
         """Return a JclGraph for one entry job/proc, with EXECs in invocation order.
 
@@ -4376,16 +5446,24 @@ class Model:
         invocations when deciding what an entry job can activate. The graph's
         nodes are entry (0), exit (1), gates, PGM executions and opaque proc calls.
         """
+        work = WorkBudget(MAX_JCL_WORK, 'jcl-expansion', 'JCL expanded card and graph work limit')
+        symbol_work = WorkBudget(MAX_JCL_SYMBOL_WORK, 'jcl-symbol', 'JCL symbol substitution work limit')
         graph = JclGraph()
-        cards = list(cards)
+        root_cards = []
+        for card in cards:
+            work.take(site=card.site)
+            root_cards.append(card)
+        cards = root_cards
         inline = {}
         entry = []
+        ends = [i for i, card in enumerate(cards) if card.op == 'PEND']
         i = 0
         while i < len(cards):
             card = cards[i]
             if card.op == 'PROC' and entry and entry[0].op == 'JOB':
-                end = next((j for j in range(i + 1, len(cards)) if cards[j].op == 'PEND'), None)
-                if end is not None:
+                index = bisect_right(ends, i)
+                if index < len(ends):
+                    end = ends[index]
                     inline.setdefault(card.name, []).append(cards[i:end])
                     i = end + 1
                     continue
@@ -4394,31 +5472,48 @@ class Model:
 
         job_exits = []
 
+        def add(frontier, value):
+            work.take(1 + len(frontier))
+            return graph.add(frontier, value)
+
         def expand(member, local, inherited, supplied, exec_overrides, dd_overrides, path, callers,
                    seen, frontier, gates, jcllib=None, joblib=None, job_gate=None):
+            if len(callers) > MAX_PROC_DEPTH:
+                raise AnalysisLimit('jcl-expansion', 'JCL PROC expansion depth limit', callers[-1])
+            work.take(1 + len(inherited) + len(supplied) + len(gates))
             symbols = inherited | supplied
             events = []
             dd = None
             last_dd = ''
+            dd_ordinals = Counter()
             for raw in local:
+                work.take(1 + len(raw.deck), site=raw.site)
+                if raw.limited or len(raw.args) > MAX_STATEMENT_CHARS:
+                    raise AnalysisLimit('jcl-expansion', 'normalized JCL statement length limit', raw.site)
                 if raw.op == 'PROC':
                     defaults = params(raw.args)
-                    symbols = jcl_defaults(defaults, {k: v for k, v in symbols.items() if k not in defaults} | supplied)
+                    work.take(len(symbols) + len(defaults), site=raw.site)
+                    symbols = jcl_defaults(defaults, {k: v for k, v in symbols.items() if k not in defaults} | supplied,
+                                           symbol_work, raw.site)
                 elif raw.op == 'SET':
-                    symbols.update(params(jcl_symbols(raw.args, symbols.get)))
+                    values = params(bounded_substitution(raw.args, JCL_SYMBOL, symbols.get, symbol_work, site=raw.site))
+                    symbols.update(jcl_symbol_values(values, raw.site))
                 else:
-                    card = replace(raw, args=jcl_symbols(raw.args, symbols.get))
+                    card = replace(raw, args=bounded_substitution(raw.args, JCL_SYMBOL, symbols.get, symbol_work, site=raw.site))
                     if card.op == 'JCLLIB':
                         jcllib = card
                     elif card.op in ('JOB', 'IF', 'ELSE', 'ENDIF', 'EXEC'):
                         dd = {} if card.op == 'EXEC' else None
                         last_dd = ''
+                        dd_ordinals.clear()
+                        work.take(len(symbols), site=card.site)
                         events.append((card, dd, symbols.copy(), jcllib, joblib))
                     elif card.op == 'DD':
                         if card.name == 'JOBLIB' and dd is None:
                             joblib = (card,)
                             last_dd = 'JOBLIB'
                         elif not card.name and dd is None and last_dd == 'JOBLIB':
+                            work.take(len(joblib), site=card.site)
                             joblib = (*joblib, card)
                         elif dd is None:
                             last_dd = ''
@@ -4427,9 +5522,11 @@ class Model:
                                 last_dd = card.name
                                 dd[last_dd] = card
                             elif last_dd:
-                                ordinal = 2
+                                ordinal = max(2, dd_ordinals[last_dd] + 1)
                                 while f'{last_dd}#{ordinal}' in dd:
+                                    work.take(site=card.site)
                                     ordinal += 1
+                                dd_ordinals[last_dd] = ordinal
                                 dd[f'{last_dd}#{ordinal}'] = card
 
             stack = []
@@ -4437,8 +5534,10 @@ class Model:
             for card, dd, symbols, jcllib, joblib in events:
                 depth = sum(gate.kind == 'IF' for gate, _ in gates)
                 if card.op == 'IF':
+                    if depth >= MAX_PROC_DEPTH:
+                        raise AnalysisLimit('jcl-expansion', 'JCL IF nesting limit', card.site)
                     gate = JclGate('IF', card.site, card.args, depth)
-                    node = graph.add(frontier, gate)
+                    node = add(frontier, gate)
                     stack.append((node, gate, None))
                     gates.append((gate, 'true'))
                     frontier = [(node, 'true')]
@@ -4456,6 +5555,7 @@ class Model:
                         job_gate = JclGate('COND', card.site, condition, depth)
                 elif card.op == 'EXEC':
                     marker = card.name or f'@{card.site.number}'
+                    work.take(len(exec_overrides) + len(dd_overrides) + len(dd), site=card.site)
                     step_overrides = {key: (value, site) for (step, key), (value, site) in exec_overrides.items()
                                       if step == marker}
                     original = tuple(operands(card.args))
@@ -4467,6 +5567,8 @@ class Model:
                         else:
                             options[key] = value
                     effective = replace(card, args=','.join((first, *(f'{k}={v}' for k, v in options.items()))))
+                    if len(effective.args) > MAX_STATEMENT_CHARS:
+                        raise AnalysisLimit('jcl-expansion', 'effective JCL EXEC statement length limit', card.site)
                     kind, name = execution(effective)
                     related = [site for _, site in step_overrides.values()]
                     dd_sites = {key: (entry.site,) for key, entry in dd.items()}
@@ -4477,14 +5579,17 @@ class Model:
                         if kind == 'exec-pgm' and '.' in selector:
                             graph.unbound_dd.append((member, override))
                             continue
-                        dd[selector] = jcl_override_dd(dd.get(selector), override)
+                        effective_dd = jcl_override_dd(dd.get(selector), override)
+                        if len(effective_dd.args) > MAX_STATEMENT_CHARS:
+                            raise AnalysisLimit('jcl-expansion', 'effective JCL DD statement length limit', override.site)
+                        dd[selector] = effective_dd
                         dd_sites[selector] = tuple(dict.fromkeys((*dd_sites.get(selector, ()), *evidence)))
                     step_gates = tuple(gates)
                     bypass = []
                     if 'COND' in options and options['COND']:
                         site = step_overrides.get('COND', ('', card.site))[1]
                         gate = JclGate('COND', site, options['COND'], depth)
-                        node = graph.add(frontier, gate)
+                        node = add(frontier, gate)
                         frontier, bypass = [(node, 'run')], [(node, 'bypass')]
                         step_gates += ((gate, 'run'),)
                     if kind == 'exec-pgm':
@@ -4526,18 +5631,19 @@ class Model:
                         prefix = marker + '.'
                         scoped_exec.update({(step[len(prefix):], param): value for (step, param), value in exec_overrides.items()
                                             if step.startswith(prefix)})
+                        jcl_symbol_values(proc_symbols, card.site)
                         frontier = expand(proc, child, symbols, proc_symbols, scoped_exec,
                                           {k: (v, dd_sites[k]) for k, v in dd.items()}, invocation.path,
                                           (*callers, card.site), seen | {key}, frontier, step_gates, jcllib, joblib, job_gate)
                     else:
                         if role == 'program':
                             graph.unbound_dd.extend((member, entry) for k, entry in dd.items() if '.' in k)
-                        node = graph.add(frontier, invocation)
+                        node = add(frontier, invocation)
                         frontier = [(node, 'next')]
                         if job_gate:
                             # A JOB condition can terminate the rest of the job
                             # after a step returns. It is one authored condition.
-                            test = graph.add(frontier, job_gate)
+                            test = add(frontier, job_gate)
                             job_exits.append((test, 'end-job'))
                             frontier = [(test, 'continue-job')]
                     frontier += bypass
@@ -4549,12 +5655,16 @@ class Model:
             return frontier
 
         frontier = expand(source, entry, {}, {}, {}, {}, (), (), {(source.path, '')}, [(0, 'next')], ())
+        work.take(len(frontier) + len(job_exits))
         graph.connect(frontier + job_exits, 1)
         return graph
 
     def database_bindings(self, source, unit, lines):
         statements, objects = {}, set()
         for kind, site, line, body, complete in database_blocks(lines):
+            if body is None:
+                self.limit_analysis(source, AnalysisLimit('sql-statement', 'normalized SQL or DL/I statement length', line))
+                continue
             if kind != 'SQL':
                 continue
             names_, _, known = sql_statement(body)
@@ -4575,7 +5685,7 @@ class Model:
             for kind, name in objects:
                 present = self.database.present((kind, name))
                 state = 'resolved' if present else 'missing'
-                unit.db.add(f'{name}={state}:literal')
+                unit.db.add(f'{publish_sql_name(name, source._protected)}={state}:literal')
                 if not present:
                     unit.gaps.add(pregap('sql-table', source=source, name=name))
 
@@ -4595,17 +5705,22 @@ class Model:
                 lines = unit.expanded
             else:
                 candidate = Unit(source, source.name, 'program', 1, len(source.lines), self.lines[source.path])
-                self.copies(candidate, scoped=True)
+                if not self.copies(candidate, scoped=True):
+                    continue
                 lines = candidate.expanded
             program_lines[source.path] = lines
             self.cics_bindings(source, unit)
             self.database_bindings(source, unit, lines)
 
         def profile(source):
-            if source.path not in program_lines:
+            if source.path not in program_lines or self.reference_limited(source):
                 return None
             if source.path not in profiles:
-                profiles[source.path] = BatchProgram(source, program_lines[source.path])
+                try:
+                    profiles[source.path] = BatchProgram(source, program_lines[source.path])
+                except AnalysisLimit as limit:
+                    self.limit_analysis(source, limit)
+                    return None
             return profiles[source.path]
 
         def resolve(source, name):
@@ -4614,17 +5729,28 @@ class Model:
             targets, competing = self.lookup(source, 'program', name)
             return profile(targets[0]) if len(targets) == 1 and not competing else None
 
-        def program_ops(program, inputs, callers, seen):
+        def program_ops(program, inputs, callers, seen, work, entry_site):
+            site = callers[-1] if callers else entry_site
+            if len(callers) > MAX_COBOL_NESTING:
+                raise AnalysisLimit('batch-dataflow', 'COBOL batch CALL expansion depth limit', site)
+            work.take(1 + len(inputs), site=site)
+            if self.reference_limited(program.source):
+                return [], [(program.source, site)]
             key = program.source.path, tuple(sorted(inputs.items()))
             if key not in traces:
-                traces[key] = program.trace(inputs, resolve)
+                try:
+                    traces[key] = program.trace(inputs, resolve)
+                except AnalysisLimit as limit:
+                    self.limit_analysis(program.source, limit)
+                    return [], [(program.source, site)]
             native, calls, open_dispatch = traces[key]
             if open_dispatch:
-                return [], [(program.source, callers[-1])]
+                return [], [(program.source, site)]
             # A top-level SELECT/FD binds its own syntactic I/O sites to the
             # step. Only called uses need the caller's path and dispatch proof.
             if not callers:
                 native = [use for items in program.uses.values() for use in items]
+            work.take(len(native) + len(calls), site=site)
             uses = [replace(use, callers=callers) for use in native]
             unresolved = []
             for pc, values in calls.items():
@@ -4641,7 +5767,8 @@ class Model:
                     unresolved.append((program.source, site))
                     continue
                 supplied = {formal: values[actual] for formal, actual in mapping.items() if actual in values}
-                nested, gaps = program_ops(callee, supplied, (*callers, site), seen | {callee.source.path})
+                nested, gaps = program_ops(callee, supplied, (*callers, site), seen | {callee.source.path}, work, entry_site)
+                work.take(len(nested) + len(gaps), site=site)
                 uses.extend(nested)
                 unresolved.extend(gaps)
             return uses, unresolved
@@ -4650,7 +5777,10 @@ class Model:
             return self.by_id.get(self.ids.get(source.path))
 
         def run_job(root, root_unit, lines):
-            graph = self.expanded_jcl(root, jcl_cards(lines))
+            graph = self.job_graph(root, lines, unit=root_unit)
+            if graph is None:
+                return
+            call_work = WorkBudget(MAX_JCL_WORK, 'batch-dataflow', 'COBOL batch CALL expansion work limit')
             for _, override in graph.unbound_dd:
                 self.add_dataset(root_unit, root, '', set(), override.site, detail=override.name)
             for invocation in graph.invocations:
@@ -4735,7 +5865,11 @@ class Model:
                         if match := re.search(rf'(?m)^\s*(?:{verb})\b', text):
                             control_use('DFHCSD', action, match.start())
                 elif not invocation.competing and len(invocation.targets) == 1 and (program := profile(invocation.targets[0])):
-                    uses, uncertain = program_ops(program, {}, (), {program.source.path})
+                    try:
+                        uses, uncertain = program_ops(program, {}, (), {program.source.path}, call_work, card.site)
+                    except AnalysisLimit as limit:
+                        self.limit_analysis(root, limit, unit=root_unit)
+                        uses, uncertain = (), ()
                     for use in uses:
                         use_by_dd[use.dd].append(use)
                     for caller, site in uncertain:
@@ -4798,12 +5932,13 @@ class Model:
     def reconcile_dataset_samples(self):
         """Corroborate names from the EBCDIC inventory, without treating data as source definitions."""
         defined = {name for item in self.datasets['base'] if (name := dataset_name(item))}
-        referenced = {name for unit in self.units for item in unit.dsns if (name := dataset_name(item))}
+        referenced = {name for unit in self.units for item, (_, binding) in unit.dsns.items()
+                      if binding == 'literal' and (name := dataset_name(unquote(item)))}
         self.dataset_samples = {}
         for sample in self.universe.sources:
             if sample.side != 'INSIDE' or sample.role != 'data' or not sample.path.startswith('app/data/EBCDIC/'):
                 continue
-            name = dataset_name(unquote(PurePosixPath(sample.path).name))
+            name = dataset_name(PurePosixPath(sample.private_member).name)
             if not name:
                 continue
             self.dataset_samples[sample.path] = name, name in defined, name in referenced
@@ -4827,12 +5962,15 @@ class Model:
             self.dataset_gap(binding, unit, source, site, 'Not a countable persistent dataset',
                              name=normalized, origin=origin)
             return
+        published_detail = source.publish_name(detail)
+        reference_name = encode_identity(normalized) if normalized else (
+            site.site + (f'#{published_detail}' if published_detail else ''))
         if not normalized:
-            normalized = f'{site.site}' + (f'#{detail}' if detail else '')
+            normalized = reference_name
         if binding == 'symbolic':
             state = 'unknown'
-            self.dataset_gap('dataset-binding', unit, source, site, f'Unproved dataset operand for {detail or "reference"}',
-                             origin=origin)
+            self.dataset_gap('dataset-binding', unit, source, site,
+                             f'Unproved dataset operand for {published_detail or "reference"}', origin=origin)
         elif allocation_known or 'create' in directions or any(normalized in names_ for names_ in self.datasets.values()):
             state = 'resolved'
         else:
@@ -4840,12 +5978,12 @@ class Model:
             self.dataset_gap('dataset', unit, source, site, 'No definition or catalogue entry', name=normalized,
                              origin=origin)
         if not directions:
-            self.dataset_gap('dataset-direction', unit, source, site, f'No proved record operation for {detail or "reference"}',
-                             origin=origin)
+            self.dataset_gap('dataset-direction', unit, source, site,
+                             f'No proved record operation for {published_detail or "reference"}', origin=origin)
         if unit:
-            old = unit.dsns.get(normalized)
+            old = unit.dsns.get(reference_name)
             if not old or old[0] != 'resolved':
-                unit.dsns[normalized] = state, binding
+                unit.dsns[reference_name] = state, binding
         elif source.side == 'OUTSIDE':
             reference = 'dataset', normalized
             present, known = self.peer_refs[source.path].get(reference, (False, False))
@@ -5355,6 +6493,8 @@ class CobolFlow:
         section = ''
 
         def token(value, line, boundary=''):
+            if len(self.tokens) >= MAX_COBOL_TOKENS:
+                raise AnalysisLimit('cobol-flow', 'COBOL flow token limit', line)
             self.tokens.append(Token(value, line, boundary))
             self.paragraph_at.append(current)
 
@@ -5418,6 +6558,8 @@ class CobolFlow:
     def action(self, site, kind):
         """Add a synthetic graph node with the statement's original source location."""
         pc = len(self.tokens)
+        if pc >= MAX_COBOL_TOKENS:
+            raise AnalysisLimit('cobol-flow', 'COBOL flow token limit', self.tokens[site].line)
         if kind != 'stop':
             self.anchors[pc] = site
         self.tokens.append(Token('', self.tokens[site].line, kind))
@@ -5547,6 +6689,8 @@ class CobolFlow:
         i = 0
 
         def open_region(kind):
+            if len(scope) >= MAX_COBOL_NESTING:
+                raise AnalysisLimit('cobol-nesting', 'COBOL statement nesting limit', self.tokens[i].line)
             region = Region(kind, i, self.stop, depth=depth)
             self.regions.append(region)
             regions_at[i] = region
@@ -5895,7 +7039,7 @@ class CobolFlow:
             yield target, state, tuple(next_progress)
 
     def successor_steps(self, pc, frames=(), enabled=()):
-        """Yield (token, PERFORM frames, CICS handlers) for context-sensitive dataflow.
+        """Yield (token_index, PERFORM frames, enabled CICS handlers) for each modeled successor.
 
         Start at (0, (), ()). Frames carry local loop counters as well as range returns.
         Consumers interpreting values across recursion must summarize recursive calls
@@ -5903,6 +7047,8 @@ class CobolFlow:
         """
         if not 0 <= pc < len(self.tokens):
             return
+        if len(frames) > MAX_COBOL_NESTING:
+            raise AnalysisLimit('cobol-flow', 'COBOL contextual frame depth limit', self.tokens[pc].line)
         loop_frame = bool(frames and isinstance(frames[-1], LoopProgress))
         parent = frames[:-1] if loop_frame else frames
         progress = frames[-1].remaining if loop_frame else ()
@@ -5925,38 +7071,52 @@ class CobolFlow:
 
     def walk_reachable(self, *, widen):
         reached = set()
-        pending = [((0, -1, ()), 0, (), ())] if self.tokens else []
-        visited = set()
+        pending = []
+        enqueued = set()
         waiters = defaultdict(set)
         returned = defaultdict(set)
+        states = WorkBudget(MAX_COBOL_STATES, 'cobol-flow', 'COBOL contextual state limit')
+        transitions = WorkBudget(MAX_COBOL_TRANSITIONS, 'cobol-flow', 'COBOL contextual transition limit')
+
+        def enqueue(context, pc, enabled, progress):
+            transitions.take()
+            state = context, pc, enabled, progress
+            if state not in enqueued:
+                states.take()
+                enqueued.add(state)
+                pending.append(state)
+
+        if self.tokens:
+            enqueue((0, -1, ()), 0, (), ())
         while pending:
-            context, pc, enabled, progress = state = pending.pop()
-            if state in visited:
-                continue
-            visited.add(state)
+            context, pc, enabled, progress = pending.pop()
             reached.add(pc)
             if pc == context[1]:
                 # Tabulate returns by range and entry handler state. The waiting caller
                 # keeps its loop counters; a new invocation starts with none of its own.
                 returned[context].add(enabled)
-                pending.extend((caller, continuation, enabled, saved) for caller, continuation, saved in waiters[context])
+                for caller, continuation, saved in waiters[context]:
+                    enqueue(caller, continuation, enabled, saved)
             elif pc in self.calls:
                 start, end, continuation = self.calls[pc]
                 callee = start, end, enabled
                 waiters[callee].add((context, continuation, progress))
-                pending.append((callee, start, enabled, ()))
-                pending.extend((context, continuation, state, progress) for state in returned[callee])
+                enqueue(callee, start, enabled, ())
+                for state in returned[callee]:
+                    enqueue(context, continuation, state, progress)
             else:
                 ordinary = self.local_successors(pc)
                 for target, state, counters in self.loop_successors(pc, enabled, progress, widen=widen):
                     if target not in ordinary:
                         self._exception_edges[pc].add(target)
-                    pending.append((context, target, state, counters))
+                    enqueue(context, target, state, counters)
         return reached
 
     def essential(self):
         """Reduce single-entry, single-exit regions of the statement graph, innermost first."""
         self.reachable()  # Populate the graph's enabled-handler transfers.
+        work = WorkBudget(MAX_ESSENTIAL_WORK, 'cobol-essential', 'COBOL essential-flow reduction work limit')
+        members = WorkBudget(MAX_ESSENTIAL_REGION_MEMBERS, 'cobol-essential', 'COBOL essential-flow region size limit')
         graph = {pc: self.local_successors(pc) | set(self.handlers.get(pc, ())) | self._exception_edges.get(pc, set())
                  for pc in range(len(self.tokens))}
         invocation_entries = defaultdict(set)
@@ -5968,7 +7128,12 @@ class CobolFlow:
                              for region in self.regions if region.kind in ('IF', 'EVALUATE', 'PERFORM')}
 
         def interval(head, tail):
+            work.take(tail - head + len(self.anchors))
             return set(range(head, tail)) | {pc for pc, anchor in self.anchors.items() if head <= anchor < tail}
+
+        def region_members(nodes):
+            members.take(len(nodes))
+            return frozenset(nodes)
 
         def walk(links, start, allowed):
             seen = set()
@@ -5977,6 +7142,7 @@ class CobolFlow:
                 node = pending.pop()
                 if node in allowed and node not in seen:
                     seen.add(node)
+                    work.take(len(links[node]) + 1)
                     pending.extend(links[node])
             return seen
 
@@ -5984,13 +7150,14 @@ class CobolFlow:
         for pc, edges in graph.items():
             for target in edges:
                 predecessors[target].add(pc)
-        regions = {(head, tail, frozenset(interval(head, tail))) for head, tail in statement_regions}
+        regions = {(head, tail, region_members(interval(head, tail))) for head, tail in statement_regions}
         for site, targets in self.jumps.items():
             if self.words[site] != 'GO':
                 continue
             for target in targets:
                 if target > site:
                     continue
+                work.take(len(statement_regions) + 1)
                 enclosing = {(head, end) for head, end in statement_regions if target <= head <= site < end}
                 tail = max((end for _, end in enclosing), default=max(self.resume.get(site, ()), default=site + 1))
                 allowed = interval(target, tail)
@@ -6002,9 +7169,11 @@ class CobolFlow:
                 for head, end in enclosing:
                     if head in cycle:
                         cycle.update(interval(head, end))
-                regions.add((target, tail, frozenset(cycle)))
+                regions.add((target, tail, region_members(cycle)))
         uncertain = {site for site, _, _ in self.unresolved}
-        # The AAP retains jumps to the performed range's last paragraph as unstructured.
+        # Treat a jump to the last paragraph of its own performed range as
+        # unstructured. This can overstate ev(G), so the estimate sets no rating floor.
+        work.take(len(self.jumps) * len(self.perform_sites))
         range_end_jumps = {site for site, targets in self.jumps.items()
                            if any(start is not None and end is not None and start <= site <= end
                                   and self.paragraph_at[end].first in targets
@@ -6013,11 +7182,19 @@ class CobolFlow:
         residual = self.decisions.keys() & (scoped | self.jumps.keys() | self.handlers.keys())
         represented = {}  # A contracted head may not be split by an overlapping region.
         ordered = sorted(regions, key=lambda region: (len(region[2]), -region[0], region[1], sorted(region[2])))
+        unstructured = uncertain | range_end_jumps
         for head, tail, nodes in ordered:
+            work.take(len(nodes))
             member = nodes & graph.keys()
-            if head not in member or (uncertain | range_end_jumps) & member:
+            if head not in member or unstructured & member:
                 continue
-            if any(part & nodes and not part <= nodes for part in represented.values()):
+            for part in represented.values():
+                work.take(min(len(part), len(nodes)) + 1)
+                if part & nodes and not part <= nodes:
+                    break
+            else:
+                part = None
+            if part is not None:
                 continue
             incoming = {pc for pc in member if predecessors[pc] - member or invocation_entries[pc] - nodes}
             outgoing = {target for pc in member for target in graph[pc] if target not in member}
@@ -6040,12 +7217,13 @@ class CobolFlow:
         for site, (entry, _, _) in self.calls.items():
             recursive[self.paragraph_at[site].first].add(entry)
         count = 0
+        work = WorkBudget(MAX_PERFORM_CYCLE_WORK, 'cobol-cycles', 'COBOL recursive PERFORM cycle enumeration limit')
         for group in components((src, dest) for src, targets in recursive.items() for dest in targets):
             for root in sorted(group):
-                allowed = {node for node in group if node >= root}
                 path = {root}
-                stack = [(root, iter(recursive[root] & allowed))]
+                stack = [(root, iter(recursive[root]))]
                 while stack:
+                    work.take()
                     current, links = stack[-1]
                     neighbor = next(links, None)
                     if neighbor is None:
@@ -6053,12 +7231,12 @@ class CobolFlow:
                         stack.pop()
                     elif neighbor == root:
                         count += 1
-                    elif neighbor not in path:
+                    elif neighbor > root and neighbor in group and neighbor not in path:
                         path.add(neighbor)
-                        stack.append((neighbor, iter(recursive[neighbor] & allowed)))
+                        stack.append((neighbor, iter(recursive[neighbor])))
         return count
 
-    def values(self):
+    def values(self, *, on_limit=None):
         if not self.has_procedure:
             return {}
         live = self.reachable()
@@ -6066,10 +7244,18 @@ class CobolFlow:
             live = self.walk_reachable(widen=False)
         floor = len(self.floor_sites & live)
         floor += sum(head in live for head, _ in self.floor_branches)
-        return dict(vg=1 + sum(self.decisions.values()), vg_floor=1 + floor,
-                    evg=self.essential(), cognitive=self.cognitive + self.recursive_cycles(),
-                    max_nesting=max(self.nestings, default=0), avg_nesting=f'{sum(self.nestings) / len(self.nestings):.2f}' if self.nestings else '0.00',
-                    **{'fr_' + key: value for key, value in self.friction.items()})
+        values = dict(vg=1 + sum(self.decisions.values()), vg_floor=1 + floor,
+                      max_nesting=max(self.nestings, default=0),
+                      avg_nesting=f'{sum(self.nestings) / len(self.nestings):.2f}' if self.nestings else '0.00',
+                      **{'fr_' + key: value for key, value in self.friction.items()})
+        for column, measure in (('evg', self.essential), ('cognitive', lambda: self.cognitive + self.recursive_cycles())):
+            try:
+                values[column] = measure()
+            except AnalysisLimit as limit:
+                if on_limit is None or limit.kind in REFERENCE_WORK_LIMITS:
+                    raise
+                on_limit(limit)
+        return values
 
 
 def components(edges):
@@ -6153,27 +7339,47 @@ class JclGraph:
         return node
 
 
-def jcl_symbols(text, lookup):
-    # Substituted values were evaluated in the namespace that supplied them.
-    # In particular, never reinterpret a caller's unresolved symbol in a proc.
-    def resolve(match):
-        name = match[1]
-        value = lookup(name)
-        return match[0] if value is None else value.strip("'\"")
-
-    return re.sub(r'&&[A-Z0-9@$#_.-]*|&([A-Z][A-Z0-9_@$#]*)\.?',
-                  lambda match: resolve(match) if match[1] else match[0], text)
+JCL_SYMBOL = re.compile(r'&&[A-Z0-9@$#_.-]*|&([A-Z][A-Z0-9_@$#]*)\.?')
 
 
-def jcl_defaults(defaults, inherited):
+def bounded_substitution(text, pattern, lookup, work, *, site=None):
+    work.take(len(text) + 1, site=site)
+    chunks = []
+    length = len(text)
+    end = 0
+    for match in pattern.finditer(text):
+        value = lookup(match[1]) if match[1] else None
+        replacement = match[0] if value is None else value.strip("'\"")
+        if value is not None and len(replacement) > MAX_JCL_SYMBOL_CHARS:
+            raise AnalysisLimit('jcl-symbol', 'JCL symbol length limit', site)
+        work.take(len(replacement), site=site)
+        length += len(replacement) - len(match[0])
+        if length > MAX_STATEMENT_CHARS:
+            raise AnalysisLimit('jcl-symbol', 'JCL substituted statement length limit', site)
+        chunks.extend((text[end:match.start()], replacement))
+        end = match.end()
+    if length > MAX_STATEMENT_CHARS:
+        raise AnalysisLimit('jcl-symbol', 'JCL substituted statement length limit', site)
+    return ''.join((*chunks, text[end:]))
+
+
+def jcl_symbol_values(values, site):
+    if any(len(value) > MAX_JCL_SYMBOL_CHARS for value in values.values()):
+        raise AnalysisLimit('jcl-symbol', 'JCL symbol length limit', site)
+    return values
+
+
+def jcl_defaults(defaults, inherited, work, site):
     def value(name, stack):
         if name in inherited:
             return inherited[name]
         if name not in defaults or name in stack:
             return None
-        return jcl_symbols(defaults[name], lambda other: value(other, stack | {name}))
+        if len(stack) >= MAX_PROC_DEPTH:
+            raise AnalysisLimit('jcl-symbol', 'JCL symbol dependency depth limit', site)
+        return bounded_substitution(defaults[name], JCL_SYMBOL, lambda other: value(other, stack | {name}), work, site=site)
 
-    return {name: value(name, set()) for name in defaults} | inherited
+    return jcl_symbol_values({name: value(name, set()) for name in defaults}, site) | inherited
 
 
 def jcl_override_dd(original, override):
@@ -6416,7 +7622,12 @@ class BatchProgram:
         return width
 
     def native_writes(self, lines):
-        """Yield reachable native WRITEs, with their distinct SELECT/FD allocation."""
+        """Yield each possibly reachable native WRITE and its binding, if known.
+
+        Each result is (token_index, dd_name, source_operands, first_line, last_line).
+        The DD name is empty unless the WRITE resolves through one FD and one
+        static SELECT assignment. The source operands are a tuple of tokens.
+        """
         text = logical(lines)
         procedure = PROCEDURE.search(strip_quoted(text))
         if not procedure:
@@ -6519,8 +7730,11 @@ class BatchProgram:
     def trace(self, inputs, resolve):
         values_at = {(0, ()): {k: v for k, v in (self.initial | inputs).items() if k in self.tracked}}
         pending = deque(values_at)
+        states = WorkBudget(MAX_COBOL_STATES, 'cobol-flow', 'COBOL batch dataflow state limit')
+        transitions = WorkBudget(MAX_COBOL_TRANSITIONS, 'cobol-flow', 'COBOL batch dataflow transition limit')
         open_dispatch = False
         while pending:
+            transitions.take()
             pc, frames = state = pending.popleft()
             if pc >= len(self.flow.words):
                 continue
@@ -6554,7 +7768,10 @@ class BatchProgram:
                 else:
                     successors = [successor for successor in successors if successor[0] in allowed]
             for successor in successors:
+                transitions.take()
                 old = values_at.get(successor)
+                if old is None:
+                    states.take(1 + len(outgoing) // 8)
                 merged = outgoing if old is None else {k: v for k, v in old.items() if outgoing.get(k) == v}
                 if old != merged:
                     values_at[successor] = merged
@@ -6599,7 +7816,7 @@ def paragraph_rows(unit, flow):
         reason = 'Fixed-format paragraph and keyword analysis'
         if not includes:
             reason += '; no procedure COPY origin applies to this paragraph'
-        yield dict(unit_id=unit.id, paragraph=paragraph.name, path=primary.path,
+        yield dict(unit_id=unit.id, paragraph=unit.source.publish_name(paragraph.name), path=primary.path,
                    line_start=primary.number, line_end=last.end_number or last.number, included_from=joined(includes),
                    vg=1 + paragraph.decisions, nesting=paragraph.nesting, lines=line_count,
                    flag_vg=yes(paragraph.decisions >= 10), flag_lines=yes(line_count > 100),
@@ -6608,6 +7825,7 @@ def paragraph_rows(unit, flow):
 
 
 def collect_metrics(model):
+    technology(model, limits_only=True)
     model.source_edges()
     scenarios = model.activation()
     model.data_bindings()
@@ -6625,23 +7843,30 @@ def collect_metrics(model):
         reason = 'Keyword-based COBOL analysis; not compiler control flow' if unit.kind == 'program' else 'Static JCL statement analysis; execution is not observed'
         if unit.end is not None:
             length = 0 if unit.host else len(unit.lines)
-            if unit.kind == 'program':
-                flow = CobolFlow(unit.expanded)
-                metrics = flow.values()
-                if not flow.has_procedure:
+            if model.reference_limited(unit.source, unit=unit):
+                reason = 'Analysis limit leaves complexity, references and ranks incomplete'
+            elif unit.kind == 'program':
+                flow = None
+                try:
+                    flow = CobolFlow(unit.expanded)
+                    metrics = flow.values(on_limit=lambda limit: model.limit_analysis(unit.source, limit))
+                except AnalysisLimit as limit:
+                    model.limit_analysis(unit.source, limit)
+                    flow = None
+                if flow is not None and not flow.has_procedure:
                     label = 'REQUIRES-SME'
                     reason = 'No recognizable COBOL PROCEDURE DIVISION; complexity, friction and ranks are unknown'
                     unit.gaps.add(pregap('cobol-adapter', source=unit.source, name=unit.name))
                     warn(f'COBOL PROCEDURE DIVISION not recognized: {unit.source.path}')
-                elif metrics['vg'] > 10:
+                elif flow is not None and metrics['vg'] > 10:
                     paragraphs.extend(paragraph_rows(unit, flow))
-                if flow.widened_loops:
+                if flow is not None and flow.widened_loops:
                     reason += f'; TIMES counts above {flow.EXACT_TIMES_LIMIT} use a conservative tail; vg_floor excludes decisions reached only through it'
                     for pc in sorted(flow.widened_loops):
                         line = flow.tokens[pc].line
                         unit.gaps.add(pregap('procedure-loop-count', caller=unit.id, site=line))
                         evidence.extend((line.site, *line.copy_sites))
-                if flow.unresolved:
+                if flow is not None and flow.unresolved:
                     locations = []
                     for pc, name, state in sorted(flow.unresolved):
                         line = flow.tokens[pc].line
@@ -6649,14 +7874,22 @@ def collect_metrics(model):
                         evidence.extend((line.site, *line.copy_sites))
                         locations.append(f'{state} at {line.site}')
                     reason += '; incomplete procedure target binding (' + ', '.join(dict.fromkeys(locations)) + ')'
-            else:
-                metrics = jcl_metrics(model.expanded_jcl(unit.source, jcl_cards(unit.lines)))
+            elif (graph := model.job_graph(unit.source, unit.lines, unit=unit)) is not None:
+                metrics = jcl_metrics(graph)
             if metrics:
                 metrics.update(density=f'{100 * metrics["vg"] / length:.4f}' if length else '',
                                tier=tier(metrics['vg']), friction_sum=sum(metrics['fr_' + key] for key in FRICTION),
-                               flag_nesting=yes(metrics['max_nesting'] > 4), flag_cognitive=yes(metrics['cognitive'] > 15),
+                               flag_nesting=yes(metrics['max_nesting'] > 4),
                                fan_in=len(fan_in[unit.id]), fan_out=len(fan_out[unit.id]))
+                if 'cognitive' in metrics:
+                    metrics['flag_cognitive'] = yes(metrics['cognitive'] > 15)
             metrics['active_lines'] = length
+        limits = model.unit_limits(unit)
+        reference_open = model.reference_limited(unit.source, unit=unit)
+        if limits:
+            label = 'REQUIRES-SME'
+            reason += '; analysis incomplete: ' + ', '.join(sorted({detail[2] for detail in limits.values()}))
+            evidence.extend(sorted({detail[1] for detail in limits.values()}))
         if unit.host:
             reason += '; source lines belong to the generating program, so density is not applicable'
         if unit.end is None:
@@ -6664,13 +7897,16 @@ def collect_metrics(model):
             reason = 'Member could not be read; measures and ranks are unknown'
         if unit.root_note:
             reason = f'{reason}; {unit.root_note}'
-        rows.append(dict(unit_id=unit.id, name=unit.name, unit_type=unit.kind,
+        rows.append(dict(unit_id=unit.id, name=unit.source.publish_name(unit.name), unit_type=unit.kind,
                          language='COBOL' if unit.kind == 'program' else 'JCL', path=unit.source.path,
                          line_start=unit.start, line_end=unit.end, component=unit.component, active=yes(unit.id in active),
                          root_evidence=joined(sorted(unit.roots)), dead_class='', lines_counted_in=unit.host,
-                         copy_refs=joined(f'{name}={state}' for name, state in sorted(unit.copies.items())),
-                         dsn_refs=joined(f'{name}={state}:{binding}' for name, (state, binding) in sorted(unit.dsns.items())),
-                         db_refs=joined(sorted(unit.db)), method='script', label=label,
+                         copy_refs=joined(f'{unit.source.publish_name(name)}={state}'
+                                          for name, state in sorted(unit.copies.items())),
+                         dsn_refs='' if reference_open or 'batch-dataflow' in limits else joined(
+                             f'{name}={state}:{binding}' for name, (state, binding) in sorted(unit.dsns.items())),
+                         db_refs='' if 'copy-expansion' in limits or 'sql-statement' in limits else joined(sorted(unit.db)),
+                         method='script', label=label,
                          label_reason=reason, evidence=joined(dict.fromkeys(evidence)), gap_id=joined(sorted(unit.gaps)), **metrics))
     for column in ('vg', 'cognitive', 'density'):
         def rank_value(row):
@@ -6686,12 +7922,12 @@ def collect_metrics(model):
 def gap_location(key, fallback=''):
     """Recover a source locator for diagnostics without printing an interim key."""
     _, _, scope = key.removeprefix('KEY:').partition(':')
-    _, at, site = scope.partition('@')
-    if at and SITE_ID.fullmatch(site):
+    _, site = gap_site_parts(scope)
+    if site:
         return site
     qualifier, _, _ = scope.rpartition(':')
     side, _, location = qualifier.partition(':')
-    if side in ('INSIDE', 'OUTSIDE') and location and location not in ('base', 'checkout'):
+    if side in ('INSIDE', 'OUTSIDE', UNATTRIBUTED) and location and location not in ('base', 'checkout'):
         return location
     return fallback or 'source location unavailable'
 
@@ -6713,6 +7949,19 @@ def map_gaps(rows, index):
         for kind, location in sorted(missing):
             warn(f'Unmapped {kind} gap at {location}')
         raise AssessmentError('gaps.csv has no GAP ID for one or more required mappings')
+
+
+def report_analysis_gaps(model, index=None):
+    for key, locator in sorted(model.universe.attribution_gaps.items()):
+        identity = key if index is None else index.get(key, 'no registered GAP ID')
+        warn(f'{VARIANT_ATTRIBUTION_LIMIT}: {locator}: {identity}')
+    scopes = (*model.analysis_gaps.values(), *model.generated_analysis_gaps.values())
+    missing = False
+    for key, site, reason in sorted(detail for limits in scopes for detail in limits.values()):
+        identity = key if index is None else index.get(key)
+        missing |= identity is None
+        warn(f'Analysis limit at {site} ({reason}): {identity or "no registered GAP ID"}')
+    return missing
 
 
 def _cics_gap_diagnostics(model):
@@ -6749,17 +7998,23 @@ def annotations(gaps):
     return index
 
 
-def annotate_dead_classes(model, units):
+def annotate_dead_classes(model, units, gap_ids):
+    """Import joined whole-unit findings and signal any rejected GAP join."""
     roster = {row['unit_id']: row for row in units}
     basis = {(row['language'], row['unit_type']) for row in units}
     basis.update((LANGUAGES[source.role], source.role) for source in model.universe.inside()
                  if source.role in LANGUAGES and source.role not in UNITS)
     findings = defaultdict(list)
+    incomplete = False
     for row in read_register('dead-code.csv', dead_basis=basis):
         if row['class'].strip().lower() not in DEAD_WHOLE_RULES or row['unit_class'] not in UNITS:
             continue
         unit_id = row['unit_id']
         location = f'dead-code.csv: {row["dead_id"]}, {unit_id}'
+        if missing_gaps := set(fields(row['gap_id'])) - gap_ids:
+            warn(f'{location}: gap_id: not in the admitted gaps.csv roster: {joined(sorted(missing_gaps))}')
+            incomplete = True
+            continue
         unit = roster.get(unit_id)
         if unit is None:
             warn(f'{location}: UNIT ID is not in the measured roster')
@@ -6777,14 +8032,23 @@ def annotate_dead_classes(model, units):
             for problem in problems:
                 warn(f'{location}: {problem}')
             continue
-        findings[unit_id].append((row['dead_id'], row['classification']))
+        if not REFERENCE_WORK_LIMITS.intersection(model.unit_limits(model.by_id[unit_id])):
+            findings[unit_id].append(row)
     for unit_id, entries in findings.items():
-        classifications = {classification for _, classification in entries}
+        classifications = {entry['classification'] for entry in entries}
         if len(classifications) == 1:
-            roster[unit_id]['dead_class'] = entries[0][1]
+            unit = roster[unit_id]
+            lineage = joined(sorted(entry['dead_id'] for entry in entries))
+            gaps = set(fields(unit['gap_id']))
+            for entry in entries:
+                gaps.update(fields(entry['gap_id']))
+            unit.update(dead_class=entries[0]['classification'], label=weakest_label((unit, *entries)),
+                        label_reason=f'{unit["label_reason"]}; dead_class lineage (dead-code.csv): {lineage}',
+                        gap_id=joined(sorted(gaps)))
         else:
-            details = ', '.join(f'{dead_id} ({classification})' for dead_id, classification in entries)
+            details = ', '.join(f'{entry["dead_id"]} ({entry["classification"]})' for entry in entries)
             warn(f'dead-code.csv: {unit_id}: conflicting whole-unit classifications: {details}')
+    return incomplete
 
 
 QUERIES = {
@@ -6915,20 +8179,30 @@ def technology_statements(source, lines):
         yield from ([line] for line in lines)
 
 
-def technology(model):
+def technology_scope(source):
+    if source.side == 'INSIDE':
+        if source.role in LANGUAGES:
+            return 'source'
+        if source.path == 'app/catlg/LISTCAT.txt':
+            return 'catalogue'
+    return 'outside'
+
+
+def technology(model, *, limits_only=False):
     hits = {key: dict(source=0, catalogue=0, outside=0) for key in QUERIES}
     examples = {}
     patterns = {key: re.compile(pattern, re.I) for key, pattern in QUERIES.items()}
     for source in model.universe.sources:
-        if source.text is None:
+        if source.text is None or source.side == UNATTRIBUTED:
             continue
-        if source.side == 'INSIDE' and source.role in LANGUAGES:
-            scope = 'source'
-        elif source.side == 'INSIDE' and source.path == 'app/catlg/LISTCAT.txt':
-            scope = 'catalogue'
-        else:
-            scope = 'outside'
+        scope = technology_scope(source)
         for statement in technology_statements(source, model.lines[source.path]):
+            if source.role != 'data' and sum(len(line.text) + 1 for line in statement) - 1 > MAX_STATEMENT_CHARS:
+                model.limit_analysis(source, AnalysisLimit('technology-statement', 'normalized technology-query statement length',
+                                                          statement[0]))
+                continue
+            if limits_only:
+                continue
             text = '\n'.join(line.text for line in statement)
             for key, pattern in patterns.items():
                 for match in pattern.finditer(text):
@@ -7275,7 +8549,7 @@ def scheduled_successor_sites(model, registered_jobs):
     jobs = {unit.name: unit for unit in model.units if unit.id in registered_jobs and not unit.host}
     sites = defaultdict(set)
     for source in model.universe.sources:
-        if source.role not in ('control member', 'job', 'proc', 'unattributed'):
+        if source.side == UNATTRIBUTED or source.role not in ('control member', 'job', 'proc', 'unattributed'):
             continue
         lines = model.lines.get(source.path)
         if not lines:
@@ -7445,32 +8719,83 @@ def workflow_counts(rows, *, scheduled_jobs=(), schedule_sites=None, edges=(), c
     return groups, unrepresented
 
 
+def citation_chain(value, separator):
+    """Split after line ranges, not on separator characters inside paths."""
+    parts = re.split(r'(:[1-9][0-9]*(?:-[1-9][0-9]*)?(?:#[1-9][0-9]*)?)' + re.escape(separator), value)
+    return [*(parts[i] + parts[i + 1] for i in range(0, len(parts) - 1, 2)), parts[-1]]
+
+
+def register_citations(row, resolve):
+    """Yield physical citations only; split a verified COPY site chain into its spans."""
+    for column in ('evidence', 'sites'):
+        for value in fields(row.get(column, '')):
+            value = value.strip()
+            if value.startswith('[') and value.endswith(']'):
+                value = value[1:-1]
+            chain = [resolve(part) for part in citation_chain(value, '@')]
+            if all(chain):
+                yield from chain
+
+
 def rate(model, registers, *, coverage='standalone'):
     rows = []
+    resolve = model.universe.evidence_locator
+    endpoints = lineage_endpoints(model, registers.get('gaps.csv', ()))
     units = registers.get('units.csv', [])
     unit_register = 'units.csv' in registers
     unavailable = getattr(registers, 'unavailable', {})
-    edges = [row for row in registers.get('call-edges.csv', ())
-             if not score_field_issues(registers, 'call-edges.csv', EDGE_MEASURES, row)]
     gaps = non_input_gap_rows(registers)
+    store_gaps = model.variant_store_gap_ids(gaps)
+    edges = [row for row in registers.get('call-edges.csv', ())
+             if not model.variant_store_edge(row, store_gaps)
+             and not score_field_issues(registers, 'call-edges.csv', EDGE_MEASURES, row)]
     input_gaps = input_gap_rows(registers, diagnose=True)
     integrations = registers.get('integrations.csv', [])
     hits, examples = technology(model)
+    incomplete_technology = {technology_scope(model.sources[path]) for path, limits in model.analysis_gaps.items()
+                             if 'technology-statement' in limits}
+    def limited(kinds, side=None):
+        return model.analysis_limits(kinds, side=side, gaps=gaps)
+
+    inside_graph_limits = limited(REFERENCE_WORK_LIMITS, 'INSIDE')
+    inside_graph_units = {key.split(':', 2)[2].partition('@')[0] for key in inside_graph_limits} & model.by_id.keys()
+    catalogue_limits = limited(('catalogue-record',))
+    source_query_limits = limited(('technology-statement',), 'INSIDE') if 'source' in incomplete_technology else {}
+    dataset_union_limits = inside_graph_limits | limited(('catalogue-record', 'batch-dataflow'), 'INSIDE')
+    query_limits = {
+        1: inside_graph_limits,
+        2: inside_graph_limits | limited(('cobol-essential',), 'INSIDE'),
+        3: source_query_limits | limited(('sql-statement',), 'INSIDE'),
+        4: inside_graph_limits,
+        5: limited(('technology-statement',)),
+        6: limited(('jcl-expansion', 'jcl-symbol'), 'INSIDE'),
+        7: inside_graph_limits,
+        8: limited(REFERENCE_WORK_LIMITS),
+        9: limited(('sql-statement', 'copy-expansion')) | source_query_limits,
+        10: catalogue_limits | limited(REFERENCE_WORK_LIMITS | {'batch-dataflow'}),
+    }
     works = registers.get('workflows.csv', [])
+    def rating_gap(gap, dimension):
+        return dimension != 8 or gap['gap_id'] not in store_gaps
+
     inside_sources = {source.path: source for source in model.universe.inside()}
-    inside_gaps = [gap for gap in gaps if gap.get('gap_key', '').startswith('KEY:unreadable:INSIDE:')]
+    inside_gaps = [gap for gap in gaps if unreadable_gap_path(gap) in inside_sources]
     unread_paths = inside_sources.keys() & model.universe.unreadable
-    unread_paths = unread_paths | {path for gap in inside_gaps if (path := gap_location(gap['gap_key'], fallback=''))
-                                   != 'source location unavailable'}
+    unread_paths |= {inside_sources[unreadable_gap_path(gap)].path for gap in inside_gaps}
     no_base = not any(source.text is not None for source in inside_sources.values())
-    inside_unreadable = bool(unread_paths) or no_base
+    unknown_inventory = model.universe.unknown_inventory_entries
+    attribution_gaps = model.universe.attribution_gaps
+    attribution_sites = {site for locator in attribution_gaps.values() if (site := model.universe.evidence_locator(locator))}
+    inventory_open = bool(unknown_inventory or attribution_gaps)
+    inside_unreadable = bool(unread_paths) or no_base or bool(unknown_inventory)
+    inside_incomplete = inside_unreadable or bool(attribution_gaps)
 
     # Model's inventory gives expected identities only. Score neither constructs nor runs the source graph.
     expected = {unit.id: (unit.source.path, unit.kind, unit.start) for unit in model.units}
     matched = [row for row in units if expected.get(row['unit_id']) ==
                (row['path'], row['unit_type'], number(row, 'line_start'))]
     identities_complete = unit_register and len(matched) == len(units) == len(expected)
-    unknown_units = (inside_unreadable or not identities_complete
+    unknown_units = (inside_incomplete or not identities_complete
                      or any(number(row, 'active_lines') is None for row in matched))
     live = {row['unit_id'] for row in matched if row['active'] == 'yes'}
     edge_register = 'call-edges.csv' in registers
@@ -7489,8 +8814,8 @@ def rate(model, registers, *, coverage='standalone'):
                 continue  # Only invocations outside the base established this edge.
             contexts = set(details[0].split()) if len(details) == 1 else set()
             if not contexts or not contexts <= jcl_units:
-                # Old registers keep lexical dependencies but cannot distinguish
-                # the PROC defaults and overrides selected by different callers.
+                # Without valid invocation roots, a lexical PROC edge cannot
+                # show which entry selected its defaults and overrides.
                 unscoped_proc_invocations.add(caller)
                 continue
             for context in contexts:
@@ -7554,18 +8879,44 @@ def rate(model, registers, *, coverage='standalone'):
         9: ('integrations.csv', 'call-edges.csv', 'units.csv'), 10: ('integrations.csv', 'units.csv'),
     }
 
-    def result(n, low, high, raw, reason, evidence, *, basis=None, needs=None, detail_inputs=(), limitations=(), causes=()):
+    def result(n, low, high, raw, reason, query_evidence, *, label_basis, source_sites=(), basis=None, needs=None,
+               detail_inputs=(), limitations=(), causes=()):
         name, weight = DIMENSIONS[n - 1]
         contributors = basis_for(n) if basis is None else list(basis)
         known_limits = set(limit for row in contributors for limit in fields(row.get('gap_id', '')))
+        analysis_open = query_limits.get(n, {})
+        if n in (1, 2, 4, 7, 8, 9, 10):
+            analysis_open = analysis_open | model.analysis_limits(('copy-expansion',), side=None if n >= 8 else 'INSIDE')
+        if analysis_open:
+            if n != 1 and (n != 5 or source_query_limits):
+                high = 4
+            limitations = [*limitations, *(gap for gap in gaps if gap.get('gap_key') in analysis_open)]
+            causes = (*causes, *(f'Incomplete analysis: {reason}' for reason in sorted(set(analysis_open.values()))))
+            affected_counts = {
+                6: [key for key in raw if key.endswith(('_units', '_steps', '_gates', '_conditional_steps'))],
+                7: ('confirmed_endpoints', 'candidate_endpoints'),
+                8: ('neighbours', 'established_crossings', 'crossing_cycles',
+                    'possible_crossings', 'possible_crossing_cycles'),
+                9: ('shared_database_objects',),
+                10: ('shared_dataset_names',),
+            }
+            for key in affected_counts.get(n, ()):
+                count = raw.get(key)
+                if isinstance(count, int) and not key.startswith(('candidate_', 'possible_', 'definition_only_')):
+                    raw[f'{key}_floor'] = count
+                if key in raw:
+                    raw[key] = 'unknown'
+            if n == 9 and 'source' in incomplete_technology:
+                for key in ('relational_sql_source_hits', 'ims_source_hits'):
+                    raw[f'{key}_floor'], raw[key] = raw[key], 'unknown'
         known_limits.update(limit for row in limitations for limit in fields(row.get('gap_id', '')))
         missing = missing_score_inputs(registers, dependencies[n] if needs is None else needs)
         malformed = rating_field_issues(registers, n)
         gap_faults = [(gap, issues) for gap, issues in score_gap_limit_faults(registers, dimension=n, linked=known_limits)
-                      if not is_input_gap(gap)]
+                      if not is_input_gap(gap) and rating_gap(gap, n)]
         if gap_faults:
             malformed['gaps.csv'] = sorted({issue for _, issues in gap_faults for issue in issues})
-        if missing or malformed or no_base or n == 10 and inside_unreadable:
+        if missing or malformed or no_base or inventory_open or n == 10 and inside_unreadable:
             high = 4
         if n == 10 and inside_unreadable:
             known_limits.update(gap['gap_id'] for gap in inside_gaps)
@@ -7573,11 +8924,16 @@ def rate(model, registers, *, coverage='standalone'):
         reasons.extend(cause for issues in malformed.values() for cause in issues)
         if no_base:
             reasons.append('No readable INSIDE evidence in the inventory')
+        if unknown_inventory:
+            reasons.append(INVENTORY_LIMIT)
+        if attribution_gaps:
+            reasons.append(VARIANT_ATTRIBUTION_LIMIT)
+        if no_base or inventory_open:
             for key, value in raw.items():
                 if not key.endswith('_floor') and value in (0, '0.0', 'none', 'no', 'not applicable'):
                     raw[key] = 'unknown'
             raw['evidence_coverage'] = 'unknown'
-        elif n == 10 and inside_unreadable:
+        if n == 10 and unread_paths:
             reasons.append('Unreadable INSIDE evidence may conceal dataset references')
         if low != high:
             if reason:
@@ -7586,11 +8942,11 @@ def rate(model, registers, *, coverage='standalone'):
         reasons.extend(missing.values())
 
         applicable = [gap for name, gap in input_gaps.items() if name in missing or name in detail_inputs]
-        applicable.extend(gap for gap in gaps if GAP_ID.fullmatch(gap['gap_id']) and (
+        applicable.extend(gap for gap in gaps if rating_gap(gap, n) and GAP_ID.fullmatch(gap['gap_id']) and (
             any(gap is row for row, _ in gap_faults)
             or gap['gap_id'] in known_limits and (contains_dimension(gap, n) or gap in limitations
                                                   or n == 10 and gap in inside_gaps)
-            or low != high and contains_dimension(gap, n)))
+            or low != high and (gap.get('gap_key') in attribution_gaps or contains_dimension(gap, n))))
         gap_ids = sorted({gap['gap_id'] for gap in applicable})
         reason_text = '; '.join(dict.fromkeys(reasons))
         if low != high and not gap_ids:
@@ -7598,24 +8954,36 @@ def rate(model, registers, *, coverage='standalone'):
         if low == high and reason_text:
             raw['basis_limitation'] = reason_text.replace('; ', ' / ')
         label = weakest_label((*contributors, *applicable))
-        if missing or no_base or low != high and not low:
+        if analysis_open or missing or no_base or inventory_open or low != high and not low:
             label = 'REQUIRES-SME'
         elif n == 2 and label == 'CONFIRMED':
             label = 'INFERRED'
-        locators = {item for row in (*contributors, *applicable) for column in ('evidence', 'sites')
-                    for item in fields(row.get(column, '')) if SITE_ID.fullmatch(item)}
-        keys = {register_row_key(row) for row in contributors} - {''}
-        citations = [evidence, *sorted(locators)]
+        if label == 'REQUIRES-SME':
+            if no_base or inventory_open:
+                label_basis += '; the source inventory does not establish complete coverage'
+            elif missing or malformed:
+                label_basis += '; required register coverage is unavailable or unresolved'
+            elif analysis_open:
+                label_basis += '; static analysis could not complete the required checks'
+            elif low != high:
+                label_basis += '; the remaining uncertainty needs source or SME confirmation'
+            else:
+                label_basis += '; some contributing details still need verification'
+        elif label == 'ASSUMED':
+            label_basis += '; a contributing assumption is not backed by source'
+        locators = {site for row in (*contributors, *applicable) for site in register_citations(row, resolve)}
+        locators.update(site for value in source_sites if (site := resolve(value)))
+        keys = {register_row_key(row, endpoints) for row in contributors} - {''}
+        citations = [query_evidence, *sorted(locators | attribution_sites)]
         if keys:
             citations.append('Register lineage: ' + joined(sorted(keys)))
         rows.append(dict(number=n, name=name, weight=weight, rating_low=low, rating_high=high,
                          raw_metric=raw_pairs(raw), range_reason=reason_text if high != low else '',
-                         method='script', label=label,
-                         label_reason='Static observations and computed bounds; retains the weakest contributing evidence label',
+                         method='script', label=label, label_reason=label_basis,
                          evidence=joined(filter(None, citations)), gap_id=joined(gap_ids)))
 
     def dim_gaps(n):
-        return any(contains_dimension(gap, n) for gap in gaps)
+        return any(rating_gap(gap, n) and contains_dimension(gap, n) for gap in gaps)
 
     def sum_lines(selected):
         return sum(number(row, 'active_lines') or 0 for row in selected)
@@ -7639,9 +9007,8 @@ def rate(model, registers, *, coverage='standalone'):
             registered_out[row['from_unit']].add(row['to_unit'])
     incomplete_origins = {row['unit_id'] for row in matched if (number(row, 'fan_out') or 0)
                           > len(registered_out[row['unit_id']])}
-    omitted_paths = unread_paths - inside_sources.keys()
-    missing_unit_source = any(attribute(path)[1] in UNITS for path in omitted_paths)
-    scenario_complete = {name: identities_complete and not no_base and not missing_unit_source
+    scenario_complete = {name: identities_complete and not no_base and not inventory_open
+                         and not ids & inside_graph_units
                          and (name == 'documented' or edge_register and not ids & (incomplete_origins | unscoped_proc_invocations))
                          for name, ids in scenarios.items()}
     unscoped_scenarios = {name: ids & unscoped_proc_invocations for name, ids in scenarios.items()
@@ -7673,15 +9040,13 @@ def rate(model, registers, *, coverage='standalone'):
     def add_cited_support(basis, roles):
         used = []
         for row in basis:
-            paths = set()
-            for column in ('evidence', 'sites'):
-                for locator in fields(row.get(column, '')):
-                    if SITE_ID.fullmatch(locator):
-                        path = locator.rsplit(':', 1)[0]
-                        if path in inside_sources and inside_sources[path].role in roles:
-                            support_at(path, locator)
-                            paths.add(path)
-            if paths:
+            cites_support = False
+            for locator in register_citations(row, resolve):
+                path = locator.rsplit(':', 1)[0]
+                if path in inside_sources and inside_sources[path].role in roles:
+                    support_at(path, locator)
+                    cites_support = True
+            if cites_support:
                 used.append(row)
         return used
 
@@ -7699,7 +9064,9 @@ def rate(model, registers, *, coverage='standalone'):
             # Expand only the COPYs of this active program to identify supporting members.
             # This is not activation, graph generation, or a data-operation binding pass.
             program = Unit(source, row['name'], 'program', 1, len(source.lines), model.lines[source.path])
-            model.copies(program, scoped=True)
+            if not model.copies(program, scoped=True):
+                support_scan_omissions.append(source.path)
+                continue
             for path in program.support:
                 support_at(path)
             for verb, names_, site in cics_data_operands(program.expanded, complete=not program.gaps):
@@ -7734,15 +9101,16 @@ def rate(model, registers, *, coverage='standalone'):
                     if len(candidates) == 1:
                         support_at(candidates[0].path, card.site.site)
 
-    attributed = {source.path: source.side for source in model.universe.sources if '!' not in source.path}
-    attributed.update((path, 'INSIDE') for path in omitted_paths if '!' not in path)
+    unverified_paths = model.universe.unverified_inventory_paths
+    unverified_sides = {model.sources[path].side for path in unverified_paths}
+    attributed = {source.path: source.side for source in model.universe.sources
+                  if '!' not in source.path and source.path not in unverified_paths}
     attribution = Counter(attributed.values())
-    unattributed = sorted({source.path for source in model.universe.sources if source.role == 'unattributed' and '!' not in source.path}
-                          | {path for path in omitted_paths if '!' not in path and attribute(path)[1] == 'unattributed'})
+    unattributed = model.universe.unattributed_paths
     support_roles = ('copybook', 'map', 'CICS definition', 'control member')
     read_support = [source for source in inside_sources.values() if source.role in support_roles]
-    unknown_support_paths = {path for path in omitted_paths if attribute(path)[1] in support_roles}
-    support_complete = (scenario_complete['documented'] and not unknown_support_paths
+    support_complete = (scenario_complete['documented']
+                        and not model.analysis_limits(('copy-expansion',), side='INSIDE')
                         and all(inside_sources[row['path']].text is not None for row in documented_rows)
                         and (not transaction_roots or edge_register))
     control_usage_known = ('workflows.csv' in registers or not any(row['unit_type'] == 'proc' for row in documented_rows)
@@ -7762,9 +9130,12 @@ def rate(model, registers, *, coverage='standalone'):
     documented_lines = scenario_lines['documented']
     total_support = sum(len(model.lines[path]) for path in support_sites if path in model.lines)
     doc_and_support_complete = scenario_line_complete['documented'] and support_lines_complete
-    raw = {'inside_files': show_total(attribution['INSIDE'], not no_base),
-           'outside_files': show_total(attribution['OUTSIDE'], bool(attributed)),
-           'unattributed_files': show_total(len(unattributed), bool(attributed)),
+    raw = {'inside_files': show_total(attribution['INSIDE'], not no_base and not inventory_open
+                                      and 'INSIDE' not in unverified_sides),
+           'outside_files': show_total(attribution['OUTSIDE'], bool(attributed) and not inventory_open
+                                       and 'OUTSIDE' not in unverified_sides),
+           'unattributed_files': show_total(len(set(unattributed) & attributed.keys()), bool(attributed)
+                                            and not unknown_inventory and not unverified_paths),
            'unattributed_paths': unattributed,
            'unreadable_inside': len(unread_paths),
            'all_unit_lines': show_total(upper_lines, not unknown_units, bool(matched)),
@@ -7773,6 +9144,8 @@ def rate(model, registers, *, coverage='standalone'):
                                                        bool(documented_rows or support_sites)),
            'documented_unit_band': band(documented_lines, VOLUME_BANDS) if scenario_line_complete['documented'] else 'unknown',
            'documented_with_support_band': band(documented_lines + total_support, VOLUME_BANDS) if doc_and_support_complete else 'unknown'}
+    if unknown_inventory:
+        raw['unknown_inventory_entries'] = unknown_inventory
     for index, omission in enumerate(support_scan_omissions, 1):
         raw[f'support_scan_omission_{index}'] = omission
     for scenario in scenarios:
@@ -7786,7 +9159,7 @@ def rate(model, registers, *, coverage='standalone'):
         for state in ('active', 'inactive'):
             selected = [source for source in members if (source.path in support_sites) == (state == 'active')]
             membership_known = (support_complete and (role != 'control member' or control_usage_known)
-                                or not members and not no_base and not unknown_support_paths)
+                                or not members and not no_base)
             lines_known = membership_known and all(source.path in model.lines for source in selected)
             count = sum(len(model.lines[source.path]) for source in selected if source.path in model.lines)
             prefix = f'{state}_support_{tag}'
@@ -7804,9 +9177,9 @@ def rate(model, registers, *, coverage='standalone'):
     high = low if not unknown_units and band(upper_lines, VOLUME_BANDS) == low else 4
     result(1, low, high, raw, 'Confirmed-root floor and all-unit cap do not establish one volume band',
            joined(filter(None, ['compute_metrics.py rate: count distinct fixed-format support and attributed inventory paths',
-                                'Sum units.csv active_lines by registered root and activity' if unit_register else '',
-                                *sorted(support_citations)])),
-           basis=[*matched, *closure_edges, *used_support_rows],
+                                'Sum units.csv active_lines by registered root and activity' if unit_register else ''])),
+           label_basis='Confirmed roots and all measured units bound volume; documented runs indicate activity, not execution',
+           source_sites=support_citations, basis=[*matched, *closure_edges, *used_support_rows],
            limitations=inside_gaps, causes=(*inventory_causes, *graph_causes, *scenario_causes, *support_causes),
            needs=('units.csv',) if high == low else ('units.csv', 'call-edges.csv'), detail_inputs=support_inputs)
 
@@ -7825,15 +9198,34 @@ def rate(model, registers, *, coverage='standalone'):
     result(2, band(b_floor / 2, FLOW_BANDS), 4, raw, 'No adequate compiler control-flow graph; essential complexity is an estimate',
            joined(filter(None, ['compute_metrics.py rate: confirmed roots and literal register closure; all INSIDE unit lines as upper denominator',
                                 'units.csv vg, vg_floor, evg and active_lines' if unit_register else ''])),
+           label_basis='Keyword and graph-reduction estimates describe control flow; only proven decision sites support the floor',
            basis=[*matched, *closure_edges], limitations=inside_gaps,
            causes=(*inventory_causes, *graph_causes, *scenario_causes))
 
     layout_citations = set()
     low, raw = representation(model, hits, citations=layout_citations)
-    result(3, low, 4 if inside_unreadable else low, raw, 'Some INSIDE source could not be read',
-           joined([f'compute_metrics.py representation: INSIDE fixed-format declarations, EBCDIC paths and SORT operands; '
-                   f'regexes {QUERIES["vsam"]} / {QUERIES["relational_sql"]} / {QUERIES["ims"]}', *sorted(layout_citations)]),
-           limitations=inside_gaps, causes=tuple(cause for cause in inventory_causes if cause.startswith('Unreadable INSIDE')))
+    if raw['code_page_evidence'] != 'none':
+        raw['code_page_evidence'] = [site for value in raw['code_page_evidence'] if (site := resolve(value))] or 'not available'
+    for key in ('indexed_file_layouts', 'alternate_index_layouts'):
+        if raw[key] == 'none':
+            continue
+        verified_layouts = []
+        for entry in raw[key]:
+            detail, separator, spans = entry.rpartition('|evidence=')
+            sites = [site for value in citation_chain(spans.removesuffix(')'), '|') if (site := resolve(value))]
+            verified_layouts.append(f'{detail}{separator}{"|".join(sites) or "not available"})')
+        raw[key] = verified_layouts
+    if query_limits[3]:
+        for key in ('store_count', 'flag_count', 'tables'):
+            raw[f'{key}_floor'], raw[key] = raw[key], 'unknown'
+        raw['stores'] = raw['stores'] if raw['stores'] != 'none' else 'unknown'
+        raw['flags'] = raw['flags'] if raw['flags'] != 'none' else 'unknown'
+    result(3, low, 4 if inside_unreadable else low, raw, 'Some INSIDE source could not be read' if inside_unreadable else '',
+           'compute_metrics.py representation: INSIDE fixed-format declarations, EBCDIC paths and SORT operands; '
+           f'regexes {QUERIES["vsam"]} / {QUERIES["relational_sql"]} / {QUERIES["ims"]}',
+           label_basis='Source declarations and control operands indicate data stores and representation flags, not deployed encoding',
+           source_sites=layout_citations, limitations=inside_gaps,
+           causes=tuple(cause for cause in inventory_causes if cause.startswith('Unreadable INSIDE')))
 
     # Follow only registered online paths. Submission is a transition to batch, even within an ONLINE component.
     handlers = transaction_roots & live
@@ -7907,8 +9299,8 @@ def rate(model, registers, *, coverage='standalone'):
                    or any(row['from_unit'] not in entry_targets for row in entry_edges)
                    or any(row['target_state'] in ('missing', 'unknown') or 'candidate' in fields(row['resolution'])
                           for row in online_edges) or bool(online_paths & incomplete_origins))
-    online_complete = not (inside_unreadable or online_open or not identities_complete)
-    # A legacy row without area information does not prove a stateless return.
+    online_complete = not (inside_incomplete or online_open or not identities_complete)
+    # A RETURN site without explicit stateless evidence leaves state transfer unresolved.
     stateful_open = not stateful and any(
         {STATELESS_RETURN_SITE + site for site in fields(row['sites'])}
         - {text.strip() for text in fields(row['label_reason'])} for row in returns)
@@ -7922,14 +9314,14 @@ def rate(model, registers, *, coverage='standalone'):
         expanded_online = len(set(entry_targets.values())) > 1 or any(start != target for start, target in transfers)
         low = 2 if expanded_online else 1
     else:
-        low = 3 if identities_complete and not inside_unreadable else 1
+        low = 3 if identities_complete and not inside_incomplete else 1
     classification_known = (online_complete and not stateful_open and not menu_open
                             and bool(handlers or operating_batch or batch_steps))
     online = [row for row in documented_rows if row['unit_id'] in online_paths]
     batch = [row for row in documented_rows if row['unit_id'] not in online_paths]
     # Shares describe established paths among registered active units, not hypothetical
     # runtime targets. Their denominator still needs all local unit rows and lines.
-    population_known = (edge_register and not inside_unreadable and scenario_complete['documented']
+    population_known = (edge_register and not inside_incomplete and scenario_complete['documented']
                         and not (online_paths & incomplete_origins) and not (handlers - set(entry_targets.values()))
                         and (bool(handlers) or not entry_edges))
     lines_known = population_known and scenario_line_complete['documented']
@@ -7955,10 +9347,18 @@ def rate(model, registers, *, coverage='standalone'):
     if low < 4 and menu_open:
         d4_causes.append('Registered XCTL targets may be alternatives, but a common screen or menu lookup is unproved')
     d4_needs = (*dependencies[4], 'workflows.csv') if low < 4 and (stateful_open or menu_open) else dependencies[4]
+    execution_shape = []
+    if stateful:
+        execution_shape.append('handler RETURN with COMMAREA shows state transfer')
+    if multiple_paths:
+        execution_shape.append('registered XCTL alternatives show branching')
+    if not execution_shape:
+        execution_shape.append('online entries and batch roots indicate execution shape, without proving additional state or paths')
     result(4, low, low if classification_known else 4, raw,
            'Online or batch leadership, or the upper execution shape, is not established',
            'compute_metrics.py rate: registered enabled base entries, handler RETURN with TRANSID and COMMAREA, '
            'same-screen or common menu-table XCTL alternatives, and daily or scheduled job roots',
+           label_basis='Static execution model: ' + ' and '.join(execution_shape),
            basis=[*matched, *batch_steps, *entry_edges, *online_edges, *stateful_rows, *menu_transitions],
            needs=d4_needs, limitations=[*inside_gaps, *d4_limits], causes=d4_causes)
 
@@ -7967,6 +9367,7 @@ def rate(model, registers, *, coverage='standalone'):
     if product_sites:
         confirmed_layers.append('scheduler_product')
     vendor_calls = defaultdict(set)
+    vendor_names = {}
     program_definitions = set()
     vendor_name = re.compile(r'CEE[A-Z0-9]+')
     program_declaration = re.compile(rf'PROGRAM-ID\s*\.\s*({LITERAL}|{NAME})(?=\s|\.|$)')
@@ -7988,25 +9389,28 @@ def rate(model, registers, *, coverage='standalone'):
                 name_ = literal_name(call[1])
                 if vendor_name.fullmatch(name_):
                     vendor_calls[name_].add(statement[0].through(statement[-1]))
+                    vendor_names[name_] = source.publish_name(name_)
     source_less = vendor_calls.keys() - program_definitions
     low = band(len(confirmed_layers), (0, 1, 2, 4))
     high = 4 if inside_unreadable else band(len(confirmed_layers) + bool(source_less), (0, 1, 2, 4))
     raw = {'confirmed_layers': ','.join(confirmed_layers), 'vendor_runtime_or_layer': yes(bool(source_less)),
            'source_less_vendor_routines': len(source_less)}
     for i, name_ in enumerate(sorted(source_less), 1):
-        raw[f'source_less_vendor_routine_{i}'] = name_
+        raw[f'source_less_vendor_routine_{i}'] = vendor_names[name_]
     for key, scope_counts in hits.items():
         for scope, count in scope_counts.items():
-            raw[f'{key}_{scope}_hits'] = count
-            if (key, scope) in examples:
-                raw[f'{key}_{scope}_example'] = examples[key, scope]
+            raw[f'{key}_{scope}_hits'] = (show_total(count, False, bool(count)) if scope in incomplete_technology else count)
+            if site := resolve(examples.get((key, scope), '')):
+                raw[f'{key}_{scope}_example'] = site
         raw[f'{key}_query'] = QUERIES[key]
     layer_sites = product_sites.union(examples.values(), *(vendor_calls[name_] for name_ in source_less))
     result(5, low, high, raw, 'Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage',
-           joined(['Python technology regexes in raw_metric over readable source, catalogue and OUTSIDE evidence; '
-                   'scheduler_definitions checks explicit product markers on definitions that bind to base jobs; '
-                   'literal CEE CALL operands matched to complete COBOL PROGRAM-ID names across both sides, including archives',
-                   *sorted(layer_sites)]), limitations=inside_gaps)
+           'Python technology regexes in raw_metric over readable source, catalogue and OUTSIDE evidence; '
+           'scheduler_definitions checks explicit product markers on definitions that bind to base jobs; '
+           'literal CEE CALL operands matched to complete COBOL PROGRAM-ID names across both sides, including archives',
+           label_basis=('Source shows platform use, but source-less vendor calls may belong to the base runtime'
+                        if source_less else 'Platform layers are counted only when commands or definitions show use'),
+           source_sites=layer_sites, limitations=inside_gaps)
 
     workflow_rows = [row for row in works if row['wf_kind'] in ('documented-batch', 'submitted-batch', 'single-job')]
     scheduled_jobs = scheduled_roots & job_ids
@@ -8056,18 +9460,24 @@ def rate(model, registers, *, coverage='standalone'):
            f'Python regex {QUERIES["scheduler_product"]} over readable evidence, including archives; '
            'registered confirmed-scheduler jobs, expanded batch steps, gate keys by occurrence, '
            'cited SCHEDULE JOB definitions with explicit OCCURRENCE and SUCCESSOR operands for scheduled day links, '
-           'and literal INSIDE CALL closure', basis=work_basis, causes=work_reasons)
+           'and literal INSIDE CALL closure',
+           label_basis=('Verified scheduler roots and expanded executions support the schedule measure' if scheduled else
+                        'Manual run lists and generated submissions do not establish a confirmed schedule'),
+           basis=work_basis, causes=work_reasons)
 
-    endpoints = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'confirmed'}
-    candidates = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'candidate'} - endpoints
+    confirmed_endpoints = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'confirmed'}
+    candidates = {r['endpoint'] for r in integrations if r['type'] in ENDPOINT_TYPES and r['d7_scope'] == 'candidate'} - confirmed_endpoints
     found = 'integrations.csv' in registers
-    low = band(len(endpoints), (1, 5, 15, 50))
+    low = band(len(confirmed_endpoints), (1, 5, 15, 50))
     result(7, low, 4 if not found or 'gaps.csv' not in registers or source_missing or dim_gaps(7) else low,
-           dict(confirmed_endpoints=len(endpoints) if found else 'unknown', candidate_endpoints=len(candidates) if found else 'unknown'),
+           dict(confirmed_endpoints=len(confirmed_endpoints) if found else 'unknown',
+                candidate_endpoints=len(candidates) if found else 'unknown'),
            'A missing integration input, source, or dataset producer/consumer can hide further endpoints',
            joined(filter(None, ['compute_metrics.py rate: count distinct allowed endpoint types with d7_scope=confirmed',
                                 'Endpoint rows from integrations.csv' if found else '',
-                                'D7 limitations from gaps.csv' if 'gaps.csv' in registers else ''])))
+                                'D7 limitations from gaps.csv' if 'gaps.csv' in registers else ''])),
+           label_basis=('Definitions support the endpoint floor; candidate targets lack a confirmed kind or owner' if candidates else
+                        'Only definition-backed external endpoints enter the count; dataset gaps are not endpoints'))
 
     crossing = set()
     possible = set()
@@ -8116,13 +9526,13 @@ def rate(model, registers, *, coverage='standalone'):
     low = max(band(len(peers), (0, 1, 3, 6)), band(len(crossing), (0, 1, 5, 15)), 4 if cycle_count else 0)
     found_edges = 'call-edges.csv' in registers
     unknown_peers = any(row['peer_readiness'] == 'unknown' for row in boundary_rows)
-    outside_gaps = [gap for gap in gaps if unreadable_gap_path(gap, 'OUTSIDE')]
-    opaque_paths = {path for path in model.universe.unreadable
-                    if path not in model.sources or model.sources[path].side == 'OUTSIDE'}
-    opaque_paths.update(source.path for source in model.universe.sources
-                        if source.side == 'OUTSIDE' and source.text is None
+    outside_sources = {source.path: source for source in model.universe.sources
+                       if source.side == 'OUTSIDE' and source.path not in model.variant_store_paths}
+    outside_gaps = [gap for gap in gaps if unreadable_gap_path(gap, 'OUTSIDE') in outside_sources]
+    opaque_paths = outside_sources.keys() & model.universe.unreadable
+    opaque_paths.update(source.path for source in outside_sources.values() if source.text is None
                         and (source.role == 'binary module' or is_compiled_module(source.path.rsplit('!', 1)[-1])))
-    opaque_paths.update(unreadable_gap_path(gap, 'OUTSIDE') for gap in outside_gaps)
+    opaque_paths.update(outside_sources[unreadable_gap_path(gap, 'OUTSIDE')].path for gap in outside_gaps)
     result(8, low, 4 if (partial or not found_edges or 'gaps.csv' not in registers or source_missing or unknown_peers
                          or inside_unreadable or opaque_paths or possible or dim_gaps(8)) else low,
            dict(neighbours=len(peers) if found_edges else 'unknown', established_crossings=len(crossing) if found_edges else 'unknown',
@@ -8132,6 +9542,7 @@ def rate(model, registers, *, coverage='standalone'):
            'Missing or ambiguous peer source, a possible crossing, or incomplete estate coverage can change the band',
            'Python directed-pair and strongly-connected-component tests over registered non-platform edges, including returns; '
            'peer attribution and opaque-module checks over inventoried OUTSIDE files and ZIP members',
+           label_basis='Established source bindings count as OUTSIDE crossings; possible bindings and opaque peers do not prove additional edges',
            basis=graph_rows, limitations=[*outside_gaps, *inside_gaps],
            causes=[f'Opaque OUTSIDE evidence: {path}' for path in sorted(opaque_paths)])
 
@@ -8165,22 +9576,29 @@ def rate(model, registers, *, coverage='standalone'):
     db_units = [row for row in units if row['db_refs']]
     open_db_units = [row for row in db_units if any(binding == 'symbolic' or state in ('missing', 'unknown')
                      for _, state, binding, _ in parse_refs(row['db_refs']))]
-    db_sites = model.database.open_sites
-    db_causes = [f'Unresolved {kind} at {joined(sorted(sites))}' for kind, sites in sorted(db_sites.items()) if sites]
+    db_sites = {kind: sites for kind, sites in model.database.open_sites.items() if sites}
+    db_coverage_open = bool(db_sites or open_db_units or unresolved_db_rows)
+    db_causes = [f'Unresolved {kind} in readable source' for kind in sorted(db_sites)]
     db_causes.extend(sorted({issue for row in db_rows for issue in score_field_issues(
         registers, 'integrations.csv', ('endpoint', 'object_kind', 'other_side_missing', 'owning_unit', 'outside_peers', 'gap_id'), row)}))
     if open_db_units:
-        db_causes.append('Registered symbolic or missing database references: ' + joined(row['unit_id'] for row in open_db_units))
+        db_causes.append('Registered symbolic or missing database references: ' + ', '.join(row['unit_id'] for row in open_db_units))
     if unresolved_db_rows:
-        db_causes.append('Unresolved database object coverage: ' + joined(row['int_id'] for row in unresolved_db_rows))
+        db_causes.append('Unresolved database object coverage: ' + ', '.join(row['int_id'] for row in unresolved_db_rows))
     low = band(len(shared_db), SHARED_BANDS)
+    # Generic missing source opens the rating, but does not invalidate the observed count.
+    db_raw = dict(shared_database_objects=len(shared_db) if found and not db_coverage_open else 'unknown',
+                  relational_sql_source_hits=hits['relational_sql']['source'], ims_source_hits=hits['ims']['source'],
+                  relational_sql_query=QUERIES['relational_sql'], ims_query=QUERIES['ims'])
+    if db_coverage_open:
+        db_raw['shared_database_objects_floor'] = len(shared_db)
     result(9, low, 4 if (partial or not found or 'gaps.csv' not in registers or source_missing
                          or inside_unreadable or db_causes or dim_gaps(9)) else low,
-           dict(shared_database_objects=len(shared_db) if found else 'unknown', relational_sql_source_hits=hits['relational_sql']['source'],
-                ims_source_hits=hits['ims']['source'], relational_sql_query=QUERIES['relational_sql'], ims_query=QUERIES['ims']),
+           db_raw,
            'Missing source or unresolved database objects can change the band',
-           joined((model.database.evidence, *sorted(shared_db_sites))),
-           basis=[*db_rows, *db_units, *live_missing_edges],
+           model.database.evidence,
+           label_basis='Only database uses verified on both sides enter the shared-object measure; missing source can hide other uses',
+           source_sites=shared_db_sites.union(*db_sites.values()), basis=[*db_rows, *db_units, *live_missing_edges],
            limitations=[*inside_gaps, *integration_reference_gaps(gaps, unresolved_db_rows)], causes=db_causes)
 
     dataset_rows = [row for row in integrations if row['type'] == 'shared-dataset']
@@ -8205,10 +9623,8 @@ def rate(model, registers, *, coverage='standalone'):
 
     dsn_units = [row for row in units if row['dsn_refs']]
     unit_dsn = {canonical for row in dsn_units for name_, _, binding, _ in parse_refs(row['dsn_refs'])
-                if binding == 'literal' and (canonical := dataset_name(name_))}
-    catalogue = {canonical for source in model.universe.inside() if source.role == 'catalogue'
-                 for line in model.lines.get(source.path, ()) for raw_name in CATALOGUE.findall(line.text.upper())
-                 if (canonical := dataset_name(raw_name))}
+                if binding == 'literal' and (canonical := dataset_name(unquote(name_)))}
+    catalogue = model.catalogue_names
     cics = {canonical for files in model.file_defs.values() for raw_name, source, _ in files
             if source.side == 'INSIDE' and source.role in ('CICS definition', 'job') and (canonical := dataset_name(raw_name))}
     references_only = sorted((catalogue | cics) - unit_dsn)
@@ -8217,7 +9633,12 @@ def rate(model, registers, *, coverage='standalone'):
                unit_dataset_names=len(unit_dsn) if has_unit_dsns else 'unknown',
                definition_only_names=len(references_only) if has_unit_dsns else 'unknown',
                dataset_names=len(catalogue | cics | unit_dsn) if has_unit_dsns else 'unknown', fragile_handoff=handoff)
-    if has_unit_dsns:
+    if dataset_union_limits or model.analysis_limits(('copy-expansion',), side='INSIDE'):
+        raw['dataset_names_floor'] = len(catalogue | cics | unit_dsn)
+        raw['dataset_names'] = raw['definition_only_names'] = 'unknown'
+        if inside_graph_limits or limited(('batch-dataflow',), 'INSIDE'):
+            raw['unit_dataset_names_floor'], raw['unit_dataset_names'] = len(unit_dsn), 'unknown'
+    elif has_unit_dsns:
         raw.update((f'definition_only_literal_{i}', name_) for i, name_ in enumerate(references_only, 1))
         if unknown_units:
             raw['dataset_count_basis'] = ('Known union only',
@@ -8226,7 +9647,7 @@ def rate(model, registers, *, coverage='standalone'):
         raw.update((f'{state}_handoff_{i}', id_) for i, id_ in enumerate(ids, 1))
     low = max(band(len(names_), SHARED_BANDS), 3 if proved else 0)
     # Each contributor retains its ID and gaps without duplicating every use's locator from integrations.csv.
-    dsn_basis = [dict(row, evidence=next((site for site in fields(row.get('evidence', '')) if SITE_ID.fullmatch(site)), ''))
+    dsn_basis = [dict(row, evidence=next(register_citations(row, resolve), ''))
                  for row in (*shared_dsn, *dsn_units)]
     dsn_causes = sorted({issue for issues in dsn_join_issues.values() for issue in issues})
     if unproved:
@@ -8234,9 +9655,10 @@ def rate(model, registers, *, coverage='standalone'):
     result(10, low, 4 if (partial or not found or 'gaps.csv' not in registers or inside_unreadable
                           or incomplete_peers or dsn_causes or dim_gaps(10)) else low,
            raw, 'Unresolved hand-off, dataset definition, or other side can change the band',
-           f'Python catalogue entry regex {CATALOGUE.pattern} over readable INSIDE catalogue members; '
+           f'{CATALOGUE_QUERY} over readable INSIDE catalogue members; '
            'DEFINE FILE DSNAME operands from INSIDE CICS definitions and instream CICS decks; '
            'registered literal unit dsn_refs and shared-dataset integrations, normalized to the GDG base',
+           label_basis='Matching literal dataset references indicate sharing, not observed runtime use',
            basis=dsn_basis, limitations=[*inside_gaps, *integration_reference_gaps(gaps, incomplete_peers)],
            causes=dsn_causes)
     return rows
@@ -8279,7 +9701,8 @@ def backlog_measure(backlog, category, *, database_present=False):
         if artifact:
             matched &= mandatory
         elif not matched and item:
-            # The plan sets a minimum for platform decisions, not a closed list.
+            # Readiness 6 includes recorded project-specific platform decisions
+            # in addition to the required minimum topics.
             matched = {' '.join(item.casefold().split())}
         if matched:
             contributors.append(row)
@@ -8360,18 +9783,38 @@ def weakest_label(rows, *, default='INFERRED'):
                key=LABEL_STRENGTH.index, default=default)
 
 
-def register_row_key(row):
+def lineage_endpoints(model, gaps):
+    """Return public endpoint identities established by source or the admitted gap roster."""
+    return (set(model.by_id)
+            | {source.key for source in model.sources.values()
+               if source.side == 'OUTSIDE' and source.path not in model.variant_store_paths}
+            | {transaction_endpoint(source, name) for (_, name), entries in model.trans.items()
+               for source, *_ in entries}
+            | {f'PLATFORM:{name}' for name in PLATFORM}
+            | {row['gap_id'] for row in gaps
+               if GAP_ID.fullmatch(row['gap_id']) and not model.variant_store_gap(row.get('gap_key', ''))})
+
+
+def register_row_key(row, endpoints):
     if 'number' in row:
-        return f'D{row["number"]}'
+        return f'D{row["number"]}' if row['number'] in range(1, len(DIMENSIONS) + 1) else ''
     if 'from_unit' in row:
-        return f'edge({row["from_unit"]} -> {row["to_unit"]} / {row["kind"]})'
+        origin, target, kind = row['from_unit'], row['to_unit'], row['kind']
+        if (origin in endpoints and target in endpoints and kind in
+                ('call', 'xctl', 'entry', 'exec-pgm', 'exec-proc', 'submit-jcl', 'return-transid')):
+            return f'edge({origin} -> {target} / {kind})'
+        return ''
     if 'wf_id' in row:
-        return f'{row["wf_id"]}/{row["step_order"]}'
-    return next((row[key] for key in ('int_id', 'bl_id', 'dead_id', 'unit_id', 'gap_id') if row.get(key)), '')
+        workflow, step = row['wf_id'], row['step_order']
+        return f'{workflow}/{step}' if WORKFLOW_ID.fullmatch(workflow) and re.fullmatch(STEP_ID, step) else ''
+    for key, prefix in (('int_id', 'INT'), ('bl_id', 'BL'), ('dead_id', 'DEAD'), ('unit_id', 'UNIT'), ('gap_id', 'GAP')):
+        if re.fullmatch(rf'{prefix}-[0-9]{{4,}}', row.get(key, '')):
+            return row[key]
+    return ''
 
 
-def register_lineage(name, rows):
-    keys = sorted({register_row_key(row) for row in rows} - {''})
+def register_lineage(name, rows, endpoints):
+    keys = sorted({register_row_key(row, endpoints) for row in rows} - {''})
     return f'Register lineage ({name}): {joined(keys)}' if keys else ''
 
 
@@ -8604,16 +10047,32 @@ def readiness(registers, model):
                     ('backlog.csv', *confidence_registers), visibility_inputs, ('backlog.csv',))
     values = (presence.values(), static.values(), required.values(), confidence, visibility, decisions.values())
     missing_topics = {3: (absent_artifacts, ARTIFACT_TOPICS), 6: (absent_decisions, DECISION_TOPICS)}
+    attribution_gaps = model.universe.attribution_gaps
+    attribution_limits = {gap['gap_id']: gap for gap in gaps if gap.get('gap_key') in attribution_gaps}
     for index, (measure, needed) in enumerate(zip(values, dependencies, strict=True), 1):
         missing = missing_score_inputs(registers, needed)
         bad_fields = invalid[index]
         blockers = [*missing.values(), *(cause for causes in bad_fields.values() for cause in sorted(causes))]
+        if model.universe.unknown_inventory_entries:
+            blockers.append(INVENTORY_LIMIT)
         limits = {input_gaps[name]['gap_id']: input_gaps[name] for name in missing if name in input_gaps}
+        if attribution_gaps and index <= 5:
+            blockers.append(VARIANT_ATTRIBUTION_LIMIT)
+            limits.update(attribution_limits)
         for gap, issues in score_gap_limit_faults(registers, category=index):
             if is_input_gap(gap):
                 continue
             limits[gap['gap_id']] = gap
             blockers.extend(cause for cause in issues if cause not in blockers)
+        analysis_kinds = {1: REFERENCE_WORK_LIMITS | {'sql-statement', 'catalogue-record', 'batch-dataflow'},
+                          2: REFERENCE_WORK_LIMITS | {'sql-statement', 'batch-dataflow'},
+                          3: ('sql-statement', 'copy-expansion'),
+                          5: REFERENCE_WORK_LIMITS | {'sql-statement', 'catalogue-record', 'batch-dataflow'}}
+        analysis_limits = model.analysis_limits(analysis_kinds.get(index, ()),
+                                                side=None if index == 5 else 'INSIDE', gaps=gaps)
+        if analysis_limits:
+            blockers.extend(f'Incomplete analysis: {reason}' for reason in sorted(set(analysis_limits.values())))
+            limits.update((gap['gap_id'], gap) for gap in gaps if gap.get('gap_key') in analysis_limits)
         if index in (1, 2):
             blockers.extend(ref_blockers)
             for gap in gaps:
@@ -8646,7 +10105,7 @@ def readiness(registers, model):
     return result
 
 
-def score_row(dimensions, readiness_counts, gaps, snapshot, run_date, *, coverage='standalone'):
+def score_row(dimensions, readiness_counts, gaps, snapshot, run_date, *, model, coverage='standalone'):
     low = sum(row['weight'] * row['rating_low'] for row in dimensions) / 4
     high = sum(row['weight'] * row['rating_high'] for row in dimensions) / 4
     exact = sum(row['weight'] for row in dimensions if row['rating_low'] == row['rating_high'])
@@ -8669,22 +10128,27 @@ def score_row(dimensions, readiness_counts, gaps, snapshot, run_date, *, coverag
     gap_ids = {ident for dimension in dimensions if dimension['rating_low'] != dimension['rating_high']
                for ident in fields(dimension['gap_id']) if GAP_ID.fullmatch(ident)}
     basis = defaultdict(list, {name: list(rows) for name, rows in getattr(readiness_counts, 'basis', {}).items()})
-    blockers = getattr(readiness_counts, 'blockers', {})
     limits = getattr(readiness_counts, 'limits', {})
-    reasons = ['Weighted rating bounds and minimum known readiness; retains the weakest contributing label']
+    reasons = ['Weighted rating bounds and minimum known readiness from the cited register rows']
+    unknown_bases = ('source and definition references', 'call sites, SQL statements, and dataset names',
+                     'required artifacts', 'labelled findings and signal types',
+                     'shared objects and their owners', 'required platform decisions')
     for index in unknown:
-        cause = '; '.join(blockers.get(index, ('reference or item inventory incomplete',)))
-        reasons.append(f'Readiness {index} ({READINESS[index - 1]}) unknown: {cause}')
-        matching = limits.get(index, ())
-        if not matching:
+        matching = [gap for gap in limits.get(index, ()) if GAP_ID.fullmatch(gap['gap_id'])]
+        ids = sorted({gap['gap_id'] for gap in matching})
+        cause = f'coverage of applicable {unknown_bases[index - 1]} could not be established'
+        reasons.append(f'Readiness {index} ({READINESS[index - 1]}) unknown: {cause}'
+                       + (f' ({", ".join(ids)})' if ids else ''))
+        if not ids:
             warn(f'Readiness {index}: no registered GAP ID for unknown denominator ({cause})')
-        gap_ids.update(gap['gap_id'] for gap in matching)
+        gap_ids.update(ids)
         basis['gaps.csv'].extend(matching)
     basis['gaps.csv'].extend(gap for gap in gaps if gap['gap_id'] in gap_ids)
     basis['dimensions.csv'] = dimensions
     label = ('REQUIRES-SME' if unknown else weakest_label(row for rows in basis.values() for row in rows))
+    endpoints = lineage_endpoints(model, gaps)
     evidence = ['compute_metrics.py score: weighted dimension bounds and minimum known readiness']
-    evidence.extend(register_lineage(name, rows) for name, rows in sorted(basis.items()))
+    evidence.extend(register_lineage(name, rows, endpoints) for name, rows in sorted(basis.items()))
     row.update(headline=f'{headline:.1f}' if headline is not None else 'unknown',
                headline_status='PROVISIONAL' if unknown else 'FINAL' if headline is not None else 'unknown',
                band=readiness_band, snapshot_id=snapshot, run_date=run_date, method='script',
@@ -8806,9 +10270,12 @@ def empty_register_reason(name, model, admitted):
             return 'other registers establish calls or step invocations'
     if name == 'integrations.csv' and any(scope == 'base' for scope, _ in model.queue_defs):
         return 'an installed base queue establishes an endpoint'
-    if name == 'gaps.csv' and (model.universe.unreadable or any(
-            row.get('gap_id') for register in admitted if register != name for row in admitted[register])):
-        return 'unreadable evidence or a register already establishes gaps'
+    if name == 'gaps.csv':
+        if model.universe.attribution_gaps:
+            return 'application-like packages have unresolved attribution'
+        if model.universe.unreadable or any(row.get('gap_id') for register in admitted if register != name
+                                           for row in admitted[register]):
+            return 'unreadable evidence or a register already establishes gaps'
     if name == 'backlog.csv' and model.units:
         return 'required artifact and platform decision rows are absent'
     return ''
@@ -8856,7 +10323,7 @@ def score_register_joins(admitted, problems, model):
     ids = {kind: {row[f'{kind.lower()}_id'] for row in admitted[name]} if name in admitted else None
            for kind, name in roster_names.items()}
     transactions = (None if model is None else
-                    {f'TRAN:{source.path}:{name}' for (_, name), entries in model.trans.items()
+                    {transaction_endpoint(source, name) for (_, name), entries in model.trans.items()
                      for source, *_ in entries})
 
     def report(name, position, row, column, reason, *, shared_cause='', missing_roster=''):
@@ -9011,7 +10478,7 @@ def load_score_inputs(requested, model=None, *, universe=None):
     admitted, problems = {}, {}
     evidence = universe if universe is not None else getattr(model, 'universe', None)
 
-    @cache
+    @lru_cache(maxsize=MAX_REGISTER_ROWS)
     def evidence_line_count(path):
         source = evidence.by.get(path)
         return len(source.lines) if source is not None else 0
@@ -9029,8 +10496,18 @@ def load_score_inputs(requested, model=None, *, universe=None):
             registers.unavailable[name] = str(exc)
     gaps = admitted.get('gaps.csv', ())
     if universe is not None:
-        universe.restore_unreadable(gaps)
+        if 'gaps.csv' in admitted:
+            gaps = admitted['gaps.csv'] = universe.restore_unreadable(gaps)
         model = registers.model = Model(universe)
+    if model is not None and 'call-edges.csv' in admitted:
+        # Older registers may still name variant-only stores. Exclude those rows
+        # before reference checks so their field issues cannot limit a rating.
+        name = 'call-edges.csv'
+        store_gaps = model.variant_store_gap_ids(gaps)
+        excluded = {id(row) for row in admitted[name] if model.variant_store_edge(row, store_gaps)}
+        if excluded:
+            admitted[name] = [row for row in admitted[name] if id(row) not in excluded]
+            problems[name] = [issue for issue in problems[name] if id(issue.row) not in excluded]
     empty_reasons = {name: empty_register_reason(name, model, admitted)
                      for name, rows in admitted.items() if not rows}
     for name, reason in empty_reasons.items():
@@ -9056,36 +10533,39 @@ def load_score_inputs(requested, model=None, *, universe=None):
 
 
 def run(args):
+    """Publish authorized registers; callers serialize ownership and receipts on OUT/tools."""
     require_safe_filesystem()
+    require_safe_publication()
     selected = args.write
     with ExitStack() as stack:
         try:
             directory = stack.enter_context(open_directory(OUT))
         except (AssessmentError, OSError) as exc:
             raise AssessmentError(f'Output directory blocked for {joined(selected)}: {OUT} ({type(exc).__name__})') from None
-        previous = {}
+        targets = {}
         for name in selected:
             try:
-                previous[name] = output_entry(directory, name)
+                targets[name] = stack.enter_context(output_target(directory, name))
             except AssessmentError as exc:
                 warn(str(exc))
             except OSError as exc:
-                warn(f'{name}: cannot check destination ({type(exc).__name__})')
-        if not previous:
+                warn(f'{name}: cannot open destination for writing ({type(exc).__name__})')
+        if not targets:
             return 1
-        outputs, incomplete = prepare_outputs(args, tuple(previous))
+        outputs, incomplete = prepare_outputs(args, tuple(targets))
         published = 0
-        for name, entry in previous.items():
+        for name, target in targets.items():
             if name not in outputs:
                 continue
             try:
-                publish_register(directory, name, entry, outputs[name])
+                cleaned = publish_register(directory, name, target, outputs[name])
             except AssessmentError as exc:
                 warn(str(exc))
             except (OSError, UnicodeError, csv.Error, ValueError) as exc:
                 cause = getattr(exc, 'strerror', None) or type(exc).__name__
                 warn(f'{name}: publication failed ({cause})')
             else:
+                incomplete |= not cleaned
                 print(f'published\t{name}', flush=True)
                 published += 1
     return int(incomplete or published != len(selected))
@@ -9097,13 +10577,14 @@ def prepare_outputs(args, selected):
     if args.mode == 'metrics':
         gap_map = None
         if args.pass_number == 2:
-            gaps = read_register('gaps.csv')
+            gaps = universe.restore_unreadable(read_register('gaps.csv'))
             gap_map = annotations(gaps)
-            universe.restore_unreadable(gaps)
         model = Model(universe)
         outputs = collect_metrics(model)
+        incomplete = report_analysis_gaps(model, gap_map)
         if gap_map is not None:
-            annotate_dead_classes(model, outputs['units.csv'])
+            gap_ids = {row['gap_id'] for row in gaps}
+            incomplete |= annotate_dead_classes(model, outputs['units.csv'], gap_ids)
         try:
             report_cics_gaps(model, gap_map)
         except AssessmentError as exc:
@@ -9124,17 +10605,60 @@ def prepare_outputs(args, selected):
         registers = load_score_inputs(args.read, universe=universe)
         model = registers.model
         dimensions = rate(model, registers)
+        report_analysis_gaps(model, {gap['gap_key']: gap['gap_id'] for gap in registers.get('gaps.csv', ())})
         outputs = {'dimensions.csv': dimensions}
         if 'score.csv' in selected:
             outputs['score.csv'] = [score_row(dimensions, readiness(registers, model),
-                                              registers.get('gaps.csv', []), args.snapshot, args.run_date)]
+                                              registers.get('gaps.csv', []), args.snapshot, args.run_date, model=model)]
     return outputs, incomplete
 
 
-def main():
-    args, unknown = cli().parse_known_args()
+def parse_cli(argv):
+    parser = cli()
+    options = {'--evidence', '--write'} | ({'--pass'} if argv[:1] == ['metrics']
+                                           else {'--read', '--snapshot', '--run-date'})
+    positions = defaultdict(list)
+    unrecognized = []
+    arguments = iter(enumerate(argv[1:], 2))
+    for position, token in arguments:
+        option, equals, _ = token.partition('=')
+        if option not in options:
+            unrecognized.append(position)
+            continue
+        positions[option].append(position)
+        # Long options may take a separate value, including a negative number.
+        if not equals and position < len(argv):
+            value = argv[position]
+            if not value.startswith('--') and value not in ('-h',):
+                next(arguments)
+    try:
+        args, unknown = parser.parse_known_args(argv)
+    except argparse.ArgumentError as exc:
+        option = exc.argument_name
+        if option in options:
+            slots = ', '.join(map(str, positions[option]))
+            cause = exc.__context__
+            if isinstance(cause, argparse.ArgumentTypeError):
+                reason = str(cause)  # Only the fixed validators for these options use this exception.
+            elif exc.message == 'expected one argument':
+                reason = 'missing value'
+            else:
+                reason = 'invalid value'
+            parser.reject(f'{option} (argument {slots}): {reason}')
+        required = 'the following arguments are required: '
+        if exc.message.startswith(required):
+            missing = [name for name in exc.message[len(required):].split(', ') if name in options]
+            if missing:
+                parser.reject('missing required option: ' + ', '.join(missing))
+        parser.reject('command (argument 1): expected metrics or score')
     if unknown:
-        args.command_parser.error('unrecognized arguments: ' + ' '.join(unknown))
+        position = unrecognized[0] if unrecognized else 2
+        args.command_parser.reject(f'argument {position}: unrecognized option or extra argument')
+    return args
+
+
+def main():
+    args = parse_cli(sys.argv[1:])
     try:
         return run(args)
     except AssessmentError as exc:

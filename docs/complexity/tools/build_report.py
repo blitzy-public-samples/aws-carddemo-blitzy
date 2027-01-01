@@ -2,17 +2,16 @@
 """Build the deterministic, offline CardDemo assessment report using Python 3.
 
 Run ``python3 docs/complexity/tools/build_report.py --read units.csv,score.csv``
-(or pass an empty list). Only named registers are opened; unavailable inputs
-leave their views visibly incomplete. Use the assessment's guarded ``build``
-helper to check ``can_write`` and ``have`` before invoking Python and call
-``made`` only after success. When builds may overlap in one checkout, every
-caller must run the unchanged helper under this lock:
+with exact comma-separated basenames of completed registers. Use ``--read ''``
+for an intentionally empty list; omitting ``--read`` is invalid. Only named
+registers are opened; unavailable inputs leave their views visibly incomplete.
 
-    ( flock -x 9 && build ) 9< "$OUT/tools"
-
-This serializes the ownership check, publication and recording together. Lock
-``$OUT/tools``, not ``$OUT``: the builder locks the report directory itself when
-replacing an existing report.
+For a guarded build, run ``build`` directly as defined in part 12 of
+``assessment.md``. The helper locks ``$OUT/tools`` itself across the ownership
+check, build and recording; do not acquire that lock around the helper, which
+would then wait forever. To do more under the same lock, pass
+``with_output_lock`` one function that calls ``build_locked``. Do not lock
+``$OUT``: the builder locks the report directory itself for publication.
 
 This builder stages and publishes only report.html beside the registers, never
 through links. Builds need POSIX descriptor-relative no-follow I/O, hard links,
@@ -34,7 +33,7 @@ from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from html import escape
-from itertools import count
+from io import StringIO
 from pathlib import Path
 
 try:
@@ -130,11 +129,6 @@ def missing_header(columns):
     return 'malformed CSV: missing header(s): ' + ', '.join(columns)
 
 
-def safe_name(value, pattern):
-    """Show short lowercase identifiers, not arbitrary command-line text."""
-    return f' {value!r}' if len(value) <= 32 and re.fullmatch(pattern, value) else ''
-
-
 class ReportParser(argparse.ArgumentParser):
     def reject(self, reason):
         self.print_usage(sys.stderr)
@@ -143,15 +137,13 @@ class ReportParser(argparse.ArgumentParser):
     def read_list(self, value):
         names = []
         for name in value.split(',') if value else ():
+            if name not in REGISTERS:
+                if name != name.strip():
+                    self.reject('--read: CSV basename has surrounding whitespace')
+                self.reject('--read: unknown CSV basename')
             if name in names:
-                reason = 'duplicate CSV basename'
-            elif name not in REGISTERS:
-                reason = 'CSV basename has surrounding whitespace' if name != name.strip() else 'unknown CSV basename'
-            else:
-                names.append(name)
-                continue
-            label = safe_name(name.strip(' '), r'[a-z]{1,12}(?:-[a-z]{1,12})*\.csv')
-            self.reject(f'--read: {reason}{label}')
+                self.reject(f'--read: duplicate CSV basename {name!r}')
+            names.append(name)
         return names
 
     def parse_read(self, argv):
@@ -165,8 +157,7 @@ class ReportParser(argparse.ArgumentParser):
             option, separator, value = argument.partition('=')
             if option != '--read':
                 if option.startswith('-'):
-                    label = safe_name(option, r'--?[a-z]{1,12}(?:-[a-z]{1,12})*')
-                    self.reject(f'unrecognized option{label}; expected --read')
+                    self.reject('unrecognized option; expected --read')
                 self.reject('unexpected argument; expected --read')
             if requested is not None:
                 self.reject('--read may be specified only once')
@@ -186,9 +177,10 @@ def supports_report_io():
     dir_fd = getattr(os, 'supports_dir_fd', ())
     nofollow = getattr(os, 'supports_follow_symlinks', ())
     return (all(getattr(os, flag, 0) for flag in ('O_DIRECTORY', 'O_NOFOLLOW', 'O_NONBLOCK'))
-            and all(getattr(os, name, None) in dir_fd for name in ('open', 'stat', 'link', 'rename', 'unlink'))
+            and all(getattr(os, name, None) in dir_fd
+                    for name in ('open', 'stat', 'link', 'rename', 'unlink', 'mkdir', 'rmdir'))
             and all(getattr(os, name, None) in nofollow for name in ('stat', 'link'))
-            and all(hasattr(os, name) for name in ('fchmod', 'fchown', 'fsync'))
+            and all(hasattr(os, name) for name in ('fchmod', 'fchown', 'fsync', 'geteuid'))
             and all(hasattr(fcntl, name) for name in ('flock', 'LOCK_EX', 'LOCK_UN')))
 
 
@@ -202,7 +194,7 @@ def report_directory():
     if '..' in Path(__file__).parts:
         raise ValueError('parent traversal in script path')
     script = Path(os.path.abspath(__file__))
-    if script.parent.name != 'tools' or script.parent.parent.name != 'complexity':
+    if script.parts[-4:] != ('docs', 'complexity', 'tools', 'build_report.py'):
         raise ValueError('invalid script placement')
     out = script.parent.parent
     directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -223,8 +215,66 @@ def report_directory():
         os.close(directory)
 
 
+# Leave headroom above the largest delivered register and its wide provenance fields.
+REGISTER_MAX_BYTES = 1 << 20
+REGISTER_MAX_FIELD_CHARS = 1 << 17
+REGISTER_MAX_COLUMNS = 64
+REGISTER_MAX_ROWS = 1024
+REGISTER_LIMIT_REASON = 'CSV exceeds register limits'
+
+
 class RegisterError(ValueError):
     """An unusable CSV with a diagnostic that contains no source data."""
+
+
+def read_register_text(source):
+    # The descriptor is unbuffered. Include at most one byte beyond the budget to detect growth.
+    contents = bytearray()
+    while len(contents) <= REGISTER_MAX_BYTES:
+        chunk = source.read(REGISTER_MAX_BYTES + 1 - len(contents))
+        if not chunk:
+            return contents.decode('utf-8')
+        contents.extend(chunk)
+    raise RegisterError(REGISTER_LIMIT_REASON)
+
+
+def parse_register(source, name):
+    previous_limit = csv.field_size_limit(REGISTER_MAX_FIELD_CHARS)
+    try:
+        reader = csv.reader(source, strict=True)
+        fields = next(reader, [])
+        if len(fields) > REGISTER_MAX_COLUMNS:
+            raise RegisterError(REGISTER_LIMIT_REASON)
+        indices = {column: i for i, column in enumerate(fields)}
+        missing_columns = tuple(column for column in REGISTERS[name] if column not in indices)
+        if len(fields) != len(indices) or '' in indices:
+            detail = 'malformed CSV: blank or duplicate header'
+            if missing_columns:
+                detail += '; ' + missing_header(missing_columns)
+            raise RegisterError(detail)
+        if not fields or (name in ('gaps.csv', 'units.csv') and REGISTERS[name][0] in missing_columns):
+            raise RegisterError(missing_header(missing_columns))
+        register = RegisterRows(name, missing_columns)
+        selected = tuple((column, indices.get(column)) for column in REGISTERS[name])
+        for values in reader:
+            if not values:
+                continue
+            if len(values) > REGISTER_MAX_COLUMNS or len(register) == REGISTER_MAX_ROWS:
+                raise RegisterError(REGISTER_LIMIT_REASON)
+            if len(values) != len(fields):
+                raise RegisterError('malformed CSV: row does not match header')
+            register.append(RegisterRow({column: values[i] if i is not None else ''
+                                         for column, i in selected}, len(register) + 2))
+    except csv.Error as error:
+        if str(error).startswith('field larger than field limit'):
+            raise RegisterError(REGISTER_LIMIT_REASON) from error
+        raise RegisterError('malformed CSV: invalid quoting or syntax') from error
+    finally:
+        csv.field_size_limit(previous_limit)
+    if name == 'score.csv' and len(register) > 1:
+        raise RegisterError('malformed CSV: expected at most one score row')
+    admit_register(register)
+    return register
 
 
 def read_csv(directory, name):
@@ -234,40 +284,19 @@ def read_csv(directory, name):
     entry = os.stat(name, dir_fd=directory, follow_symlinks=False)
     if not stat.S_ISREG(entry.st_mode):
         raise RegisterError('unsafe input: not a regular file')
+    if entry.st_nlink != 1:
+        raise RegisterError('unsafe input: not a singly linked file')
     fd = open_report_file(directory, name, os.O_RDONLY)
-    with os.fdopen(fd, encoding='utf-8', newline='') as source:
+    with os.fdopen(fd, 'rb', buffering=0) as source:
         opened = os.fstat(source.fileno())
-        if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(entry, opened):
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                or not os.path.samestat(entry, opened)):
             raise RegisterError('unsafe input: file changed during open')
-        # A field cannot have more decoded characters than the completed file has bytes.
-        previous_limit = csv.field_size_limit(min(opened.st_size, sys.maxsize))
-        try:
-            reader = csv.DictReader(source, strict=True)
-            fields = reader.fieldnames or []
-            missing_columns = tuple(column for column in REGISTERS[name] if column not in fields)
-            if len(fields) != len(set(fields)) or '' in fields:
-                detail = 'malformed CSV: blank or duplicate header'
-                if missing_columns:
-                    detail += '; ' + missing_header(missing_columns)
-                raise RegisterError(detail)
-            if not fields or (name in ('gaps.csv', 'units.csv') and REGISTERS[name][0] in missing_columns):
-                raise RegisterError(missing_header(missing_columns))
-            rows = list(reader)
-        except csv.Error as error:
-            if str(error).startswith('field larger than field limit'):
-                raise RegisterError('CSV field exceeds the size limit') from error
-            raise RegisterError('malformed CSV: invalid quoting or syntax') from error
-        finally:
-            csv.field_size_limit(previous_limit)
-        if any(None in row or None in row.values() for row in rows):
-            raise RegisterError('malformed CSV: row does not match header')
-        if name == 'score.csv' and len(rows) > 1:
-            raise RegisterError('malformed CSV: expected at most one score row')
-        register = RegisterRows(name, missing_columns)
-        for line, values in enumerate(rows, 2):
-            register.append(RegisterRow({column: values.get(column, '') for column in REGISTERS[name]}, line))
-        admit_register(register)
-        return register
+        if opened.st_size > REGISTER_MAX_BYTES:
+            raise RegisterError(REGISTER_LIMIT_REASON)
+        contents = read_register_text(source)
+    with StringIO(contents, newline='') as source:
+        return parse_register(source, name)
 
 
 def check_field(register, row, column, predicate, reason, *, optional=False):
@@ -291,6 +320,9 @@ def check_integer(register, row, column, low=0, high=2**53 - 1, *, optional=True
 def check_provenance(register, row):
     check_enum(register, row, 'method', {'parser', 'cfg', 'script', 'manual'})
     check_enum(register, row, 'label', {'CONFIRMED', 'INFERRED', 'ASSUMED', 'REQUIRES-SME'})
+    first_pass = register.name in {'units.csv', 'call-edges.csv'}
+    check_list(register, row, 'gap_id', lambda part: GAP_ID.fullmatch(part)
+               or (first_pass and FIRST_PASS_KEY.fullmatch(part)))
 
 
 def discard_fields(row, columns, state):
@@ -511,7 +543,6 @@ def admit_units(register):
             check_field(register, row, column, lambda value: decimal_value(value, high=2**53 - 1) is not None,
                         'expected a nonnegative decimal', optional=True)
         check_field(register, row, 'lines_counted_in', UNIT_ID.fullmatch, 'expected a UNIT ID', optional=True)
-        check_list(register, row, 'gap_id', lambda part: GAP_ID.fullmatch(part) or FIRST_PASS_KEY.fullmatch(part))
         for column in ('copy_refs', 'dsn_refs', 'db_refs'):
             check_list(register, row, column, lambda part: unit_reference_value(column, part))
         if row['unit_id'] and 'unit_id' not in row.issues:
@@ -755,7 +786,6 @@ def admit_workflows(register):
             by_step[key].append(row)
         check_provenance(register, row)
         check_enum(register, row, 'wf_kind', BATCH_KINDS | {'online'})
-        check_list(register, row, 'gap_id', GAP_ID.fullmatch)
         check_enum(register, row, 'restart_point', {'yes', 'no'}, optional=True)
         check_field(register, row, 'day_offset', lambda value: re.fullmatch(r'[+-]?[0-9]{1,8}', value),
                     'expected an integer day offset', optional=True)
@@ -776,7 +806,33 @@ def admit_workflows(register):
     register[:] = [row for row in register if not row.issues]
 
 
+INTEGRATION_MAX_USES = 2048
+INTEGRATION_MAX_RENDER_WORK = 2 * 1024 * 1024
+
+
+def check_integration_budget(register):
+    """Budget aligned slots and estimated markup before splitting or rendering uses."""
+    uses = work = 0
+    detail_fields = ('int_id', 'endpoint', 'type', 'd7_scope', 'method', 'label', 'label_reason', 'gap_id')
+    for row in register:
+        # Count the widest list, including misaligned rows that can expand into diagnostics.
+        slots = 1 + max(row[field].count(';') for field in USE_FIELDS)
+        uses += slots
+        # Allow for chart and table structure as well as escaped text, including omissions.
+        work += 1024 + 256 * slots
+        if row['type'] in ENDPOINT_TYPES:
+            repeated = slots * sum(len(row[field]) for field in detail_fields)
+            per_use = sum(len(row[field]) for field in USE_FIELDS)
+            chart = 2 * len(row['endpoint']) + 3 * len(row['mechanism'])
+            work += 6 * (repeated + per_use + chart)
+        else:
+            work += 6 * sum(len(row[field]) for field in ('int_id', 'label_reason', 'gap_id'))
+        if uses > INTEGRATION_MAX_USES or work > INTEGRATION_MAX_RENDER_WORK:
+            raise RegisterError(REGISTER_LIMIT_REASON)
+
+
 def admit_integrations(register):
+    check_integration_budget(register)
     shared_types = {'shared-dataset', 'shared-database-object'}
     optional = {'direction', 'layout_or_dataset', 'outside_peers', 'peer_readiness', 'schedule'}
     for row in register:
@@ -784,7 +840,6 @@ def admit_integrations(register):
         check_field(register, row, 'int_id', lambda value: re.fullmatch(r'INT-[0-9]{4,}', value), 'expected an INT ID')
         check_field(register, row, 'endpoint', str.strip, 'expected a nonblank endpoint name')
         check_enum(register, row, 'type', ENDPOINT_TYPES | shared_types)
-        check_list(register, row, 'gap_id', GAP_ID.fullmatch)
         shared = row['type'] in shared_types
         if shared or row['type'] in ENDPOINT_TYPES:
             check_enum(register, row, 'd7_scope', {'-'} if shared else {'confirmed', 'candidate'})
@@ -868,87 +923,190 @@ def load_registers(directory, requested):
     return data, unavailable
 
 
-def target_state(info):
-    # Reads can change atime; only identity, contents and write-relevant metadata matter.
+class ReportRecoveryError(OSError):
+    """Private staging could not be safely cleaned or restored."""
+
+
+def target_state(info, *, moved=False):
+    # Reads can change atime; only a deliberate rename excuses a ctime change.
     return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_uid, info.st_gid,
-            info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            info.st_size, info.st_mtime_ns, None if moved else info.st_ctime_ns)
 
 
 @contextmanager
 def report_target(directory):
-    """Snapshot the authorized target and keep its inode pinned until publication."""
+    """Lock, snapshot and pin the authorized target until publication is finished."""
+    fcntl.flock(directory, fcntl.LOCK_EX)
     try:
-        entry = os.stat('report.html', dir_fd=directory, follow_symlinks=False)
-    except FileNotFoundError:
-        entry = None
-    if entry is None:
-        yield None
-        return
-    if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
-        raise ValueError('not a regular, singly linked target')
-    # Require write access to the existing file, not just to its directory.
-    fd = open_report_file(directory, 'report.html', os.O_WRONLY)
-    try:
-        if target_state(entry) != target_state(os.fstat(fd)):
-            raise ValueError('target changed during open')
-        yield entry
-    finally:
-        os.close(fd)
-
-
-def stage_report(fd, page, original):
-    """Complete the staging file (including permissions) before publication."""
-    try:
-        pending = memoryview(page.encode('utf-8'))
-        while pending:
-            written = os.write(fd, pending)
-            if not written:
-                raise OSError('short write')
-            pending = pending[written:]
-        if original is not None:
-            staged = os.fstat(fd)
-            if (staged.st_uid, staged.st_gid) != (original.st_uid, original.st_gid):
-                os.fchown(fd, original.st_uid, original.st_gid)
-            mode = stat.S_IMODE(original.st_mode)
-            os.fchmod(fd, mode)
-            if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
-                raise ValueError('target permissions could not be preserved')
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-
-
-def write_report(directory, page, original):
-    """Publish a complete page without clobbering a newly occupied path."""
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    mode = 0o666 if original is None else 0o600
-    for sequence in count():
-        temporary = f'.report.html.{os.getpid()}.{sequence}.tmp'
         try:
-            fd = open_report_file(directory, temporary, flags, mode)
+            entry = os.stat('report.html', dir_fd=directory, follow_symlinks=False)
+        except FileNotFoundError:
+            yield None, None
+            return
+        if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+            raise ValueError('not a regular, singly linked target')
+        # Require actual write access without changing the existing file.
+        fd = open_report_file(directory, 'report.html', os.O_WRONLY)
+        try:
+            if target_state(entry) != target_state(os.fstat(fd)):
+                raise ValueError('target changed during open')
+            yield entry, fd
+        finally:
+            os.close(fd)
+    finally:
+        fcntl.flock(directory, fcntl.LOCK_UN)
+
+
+@contextmanager
+def report_stage(directory):
+    """Create a private directory and keep all staged operations relative to its descriptor."""
+    for sequence in range(32):
+        name = f'.report.html.{os.getpid()}.{sequence}.tmp'
+        try:
+            os.mkdir(name, 0o700, dir_fd=directory)
         except FileExistsError:
             continue
         break
+    else:
+        raise ValueError('no private report staging directory available')
+    entry = os.stat(name, dir_fd=directory, follow_symlinks=False)
+    if not stat.S_ISDIR(entry.st_mode) or entry.st_uid != os.geteuid() or entry.st_mode & 0o077:
+        raise ReportRecoveryError('staging directory changed during creation')
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    stage = None
+    retain = False
     try:
-        stage_report(fd, page, original)
-        if original is None:
-            # Linking is atomic and fails if another publisher acquired the free name.
-            os.link(temporary, 'report.html', src_dir_fd=directory, dst_dir_fd=directory,
-                    follow_symlinks=False)
-        else:
-            # Serialize verifiers and replacements made by builders in this directory.
-            fcntl.flock(directory, fcntl.LOCK_EX)
-            try:
-                current = os.stat('report.html', dir_fd=directory, follow_symlinks=False)
-                if target_state(original) != target_state(current):
-                    raise ValueError('target changed during build')
-                os.rename(temporary, 'report.html', src_dir_fd=directory, dst_dir_fd=directory)
-                temporary = None
-            finally:
-                fcntl.flock(directory, fcntl.LOCK_UN)
+        stage = os.open(name, flags, dir_fd=directory)
+        opened = os.fstat(stage)
+        if target_state(entry) != target_state(opened):
+            raise ReportRecoveryError('staging directory changed during open')
+        if stat.S_IMODE(opened.st_mode) != 0o700:
+            os.fchmod(stage, 0o700)
+            if stat.S_IMODE(os.fstat(stage).st_mode) != 0o700:
+                raise ValueError('staging directory permissions could not be secured')
+        yield stage
+    except ReportRecoveryError:
+        retain = True
+        raise
     finally:
-        if temporary is not None:
-            os.unlink(temporary, dir_fd=directory)
+        try:
+            if not retain:
+                try:
+                    current = os.stat(name, dir_fd=directory, follow_symlinks=False)
+                    if not os.path.samestat(entry, current):
+                        raise ValueError('staging directory changed during build')
+                    os.rmdir(name, dir_fd=directory)
+                except (OSError, ValueError) as error:
+                    raise ReportRecoveryError('staging directory could not be safely removed') from error
+        finally:
+            if stage is not None:
+                os.close(stage)
+
+
+def stage_report(fd, page, original):
+    """Complete the staging file (including permissions) without closing its descriptor."""
+    pending = memoryview(page.encode('utf-8'))
+    while pending:
+        written = os.write(fd, pending)
+        if not written:
+            raise OSError('short write')
+        pending = pending[written:]
+    if original is not None:
+        staged = os.fstat(fd)
+        if (staged.st_uid, staged.st_gid) != (original.st_uid, original.st_gid):
+            os.fchown(fd, original.st_uid, original.st_gid)
+        os.fchmod(fd, stat.S_IMODE(original.st_mode))
+    os.fsync(fd)
+    staged = os.fstat(fd)
+    if not stat.S_ISREG(staged.st_mode) or staged.st_nlink != 1:
+        raise ValueError('not a regular, singly linked staging file')
+    if original is not None and (staged.st_uid, staged.st_gid, stat.S_IMODE(staged.st_mode)) != (
+            original.st_uid, original.st_gid, stat.S_IMODE(original.st_mode)):
+        raise ValueError('target ownership or permissions could not be preserved')
+    return staged
+
+
+def remove_staged_entry(stage, name, expected):
+    try:
+        entry = os.stat(name, dir_fd=stage, follow_symlinks=False)
+        if not os.path.samestat(expected, entry):
+            raise ValueError('staging entry changed during build')
+        os.unlink(name, dir_fd=stage)
+    except (OSError, ValueError) as error:
+        raise ReportRecoveryError('staging entry could not be safely removed') from error
+
+
+def link_report(directory, stage, fd, staged):
+    entry = os.stat('next', dir_fd=stage, follow_symlinks=False)
+    if target_state(staged) != target_state(entry) or target_state(staged) != target_state(os.fstat(fd)):
+        raise ValueError('staged report changed during build')
+    # The source is verified within the private directory; the link cannot replace a destination.
+    os.link('next', 'report.html', src_dir_fd=stage, dst_dir_fd=directory, follow_symlinks=False)
+    published = os.stat('report.html', dir_fd=directory, follow_symlinks=False)
+    if not os.path.samestat(staged, published) or published.st_nlink != 2:
+        raise ValueError('published report changed during build')
+
+
+def restore_report(directory, stage, previous):
+    try:
+        try:
+            entry = os.stat('previous', dir_fd=stage, follow_symlinks=False)
+        except FileNotFoundError:
+            if previous is None:
+                return  # No entry was moved into quarantine.
+            raise
+        if previous is not None and not os.path.samestat(previous, entry):
+            raise ValueError('quarantined entry changed during build')
+        os.link('previous', 'report.html', src_dir_fd=stage, dst_dir_fd=directory, follow_symlinks=False)
+    except (OSError, ValueError) as error:
+        raise ReportRecoveryError('quarantined entry could not be safely restored') from error
+    remove_staged_entry(stage, 'previous', entry)
+
+
+def replace_report(directory, stage, fd, staged, original, target):
+    entry = os.stat('report.html', dir_fd=directory, follow_symlinks=False)
+    if target_state(original) != target_state(entry) or target_state(original) != target_state(os.fstat(target)):
+        raise ValueError('target changed during build')
+    # The public name can change even under our advisory lock. Move the candidate
+    # into private staging before verifying it, never rename over the public name.
+    previous = None
+    try:
+        os.rename('report.html', 'previous', src_dir_fd=directory, dst_dir_fd=stage)
+        previous = os.stat('previous', dir_fd=stage, follow_symlinks=False)
+        if (target_state(original, moved=True) != target_state(previous, moved=True)
+                or target_state(original, moved=True) != target_state(os.fstat(target), moved=True)):
+            raise ValueError('quarantined target changed during build')
+        link_report(directory, stage, fd, staged)
+    except (OSError, ValueError, KeyboardInterrupt):
+        restore_report(directory, stage, previous)
+        raise
+    remove_staged_entry(stage, 'previous', previous)
+
+
+def write_report(directory, page, original, target):
+    """Publish a complete page without clobbering a newly occupied path."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    mode = 0o666 if original is None else 0o600
+    with report_stage(directory) as stage:
+        fd = open_report_file(stage, 'next', flags, mode)
+        try:
+            staged = stage_report(fd, page, original)
+            if original is None:
+                link_report(directory, stage, fd, staged)
+            else:
+                # The replacement must be writable even if it did not inherit an ACL.
+                writable = open_report_file(stage, 'next', os.O_WRONLY)
+                try:
+                    if target_state(staged) != target_state(os.fstat(writable)):
+                        raise ValueError('staged report changed during open')
+                finally:
+                    os.close(writable)
+                replace_report(directory, stage, fd, staged, original, target)
+        finally:
+            try:
+                remove_staged_entry(stage, 'next', os.fstat(fd))
+            finally:
+                os.close(fd)
 
 
 def integer(row, field, low=0, high=2**53 - 1):
@@ -1005,9 +1163,13 @@ def main(argv=None):
     try:
         with report_directory() as directory:
             try:
-                with report_target(directory) as original:
+                with report_target(directory) as (original, target):
                     data, unavailable = load_registers(directory, requested)
-                    write_report(directory, build_page(data, unavailable), original)
+                    write_report(directory, build_page(data, unavailable), original, target)
+            except ReportRecoveryError:
+                print('Write refused: report.html publication or cleanup was blocked; '
+                      'check private .report.html.*.tmp directories for a saved previous entry.', file=sys.stderr)
+                return 1
             except (OSError, ValueError):
                 print('Write refused: report.html is not a safe, writable target.', file=sys.stderr)
                 return 1
@@ -1018,6 +1180,8 @@ def main(argv=None):
     return 0
 
 
+# In forced-colors mode, explicitly repaint SVG strokes and fills with system colors.
+# Use system ink and paper to keep forced colors from stripping the dead-share gradients.
 CSS = '''
 :root { color-scheme:light; --ink:#16283b; --muted:#4b5b6d; --rule:#ced8e0;
   --surface:#fff; --accent:#155069; --wash:#f2f6f8; }
@@ -1130,7 +1294,6 @@ footer { padding:.5rem 0 2rem; font-size:.85rem; }
   body { background:Canvas; }
   :focus-visible { outline-color:Highlight; }
   .forced-share-note { display:inline; }
-  /* SVG presentation attributes and gradients need explicit paint in this mode. */
   svg:not(svg svg) { forced-color-adjust:none; background:Canvas; color:CanvasText;
     --ink:CanvasText; --surface:Canvas; }
   svg :is([stroke]:not([stroke="none"]), .axis, .guide, .arc, .integration-lines) { stroke:CanvasText; }
@@ -1145,7 +1308,6 @@ footer { padding:.5rem 0 2rem; font-size:.85rem; }
   svg .treemap-locator-mark { stroke:none; }
   .dead-share-track { background:Canvas; border-color:CanvasText; }
   .dead-share-locator span { border-color:CanvasText; }
-  /* Retain the high-contrast monochrome fills; forced colors otherwise remove the gradients. */
   .dead-share-segment, .dead-share-swatch { forced-color-adjust:none; --dead-share-solid:CanvasText;
     --dead-share-paper:Canvas; --dead-share-ink:CanvasText; }
   .dead-share-swatch { border-color:CanvasText; }
@@ -1172,6 +1334,78 @@ TIER_HELP = ('L: Low (plain) · M: Medium (horizontal) · H: High (diagonal) · 
              '/P: possibly live (dash-dot outline) · /U: unclassified (dotted outline) · /?: status unavailable')
 
 
+PROTECTED_ASSIGNMENT = re.compile(r'''
+    (?<![^\W_])
+    (?:
+       # Recognize common configuration qualifiers, not arbitrary words ending in a credential label.
+       (?:(?:db2?|database|admin|root|user|account|login|app(?:lication)?|service|server|system|
+            default|initial|master|config|cache|smtp|mail|ldap|s?ftp|ssh|proxy|
+            oauth2?|aws|api|auth|client)[ ._-]?){0,2}
+       (?:password|passwd|pwd|passphrase|passcode|credentials?|authorization|
+          (?:api|access|auth|bearer|session|refresh|client|secret|private)[ _-]?
+              (?:key|token|secret|id(?:entifier)?|name)(?:[ _-]?id)?|
+          secret[ _-]?access[ _-]?key|secret|token)|
+       (?:(?:bank[ _-]?)?(?:account|acct)|(?:(?:credit|debit)[ _-]?)?card|customer|cust|policy|
+          gov(?:ernment|t)?|national|passport|taxpayer|driver['’]?s?[ _-]?licen[cs]e|social[ _-]?security)
+           (?:[ _-]?(?:num(?:ber)?|no\.?|id(?:entifier|entification(?:[ _-]?number)?)?))?|pan|ssn)
+    ["'`]?
+    (?:[ \t]*(?::=|==?|!=|<>|:|\#|\b(?:(?:is[ \t]+)?(?:not[ \t]+)?equal[ \t]+to|is|eq)\b)[ \t]*
+       (?:\r?\n[ \t]*(?=["'`]))?|[ \t]*\([ \t]*(?=["'`]|[+-]?[0-9])|[ \t]+(?=["'`0-9]))
+    (?P<operand>
+        <[^<>\s]+>|"(?:[^"\\]|\\[\s\S]|"")*"|'(?:[^'\\]|\\[\s\S]|'')*'|`[^`]*`|
+        ["'`][^;\r\n]*|(?:bearer[ \t]+|basic[ \t]+)?
+        (?:[0-9]+(?:[ \t]+[0-9]+)+(?=$|[\s;,\)\]])|[^\s;,"'`(){}\[\]<>]+))
+''', re.IGNORECASE | re.VERBOSE)
+URI_USERINFO = re.compile(r'(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^\s/?#@]+@')
+FORMATTED_IDENTIFIER = re.compile(
+    r'(?<![\w-])(?:[0-9]{3}-[0-9]{2}-[0-9]{4}|'
+    r'[0-9]{4}(?P<separator>[ -])(?:[0-9]{4}(?P=separator)[0-9]{4}(?P=separator)[0-9]{4}|'
+    r'[0-9]{6}(?P=separator)[0-9]{5}))(?![\w-])')
+REDACTED = '<redacted>'
+
+# Relative generations in a dataset reference can resemble a parenthesized protected operand.
+DATASET_QUALIFIER = r'[A-Z@$#][A-Z0-9@$#-]{0,7}'
+DATASET_REFERENCE = (rf'''(?P<reference>(?P<quote>["']?)(?P<base>{DATASET_QUALIFIER}'''
+                     rf'(?:\.{DATASET_QUALIFIER}){{0,21}})(?:\([+-]?[0-9]{{1,3}}\))?(?P=quote))')
+# An integration slot can append prose after a pipe. A workflow slot can prefix an operation or a CICS FILE.
+LAYOUT_DATASET_POSITION = re.compile(rf'\A[ \t]*{DATASET_REFERENCE}(?=[ \t]*(?:\||\Z))', re.ASCII | re.IGNORECASE)
+WORKFLOW_DATASET_POSITION = re.compile(
+    rf'(?:\A|;)[ \t]*(?:(?:read|write|update|create|delete|open|close):[ \t]*)?'
+    rf'(?P<cics>CICS[ \t]+FILE[ \t]+{DATASET_QUALIFIER}[ \t]+\([ \t]*)?'
+    rf'{DATASET_REFERENCE}(?(cics)[ \t]*\))(?=[ \t]*(?:;|\Z))', re.ASCII | re.IGNORECASE)
+
+
+def publication_text(value, *, dataset_position=None):
+    """Redact recognizable operands in display text, not in join keys or query recipes.
+
+    Only the two dataset field grammars can exempt a complete dataset reference.
+    Unlabelled numbers are masked only when their punctuation is distinctive.
+    The caller checks actual source values, including ambiguous names and IDs.
+    """
+    if not value:
+        return value
+
+    value = URI_USERINFO.sub(r'\g<1><redacted>@', value)
+    references = iter(())
+    if dataset_position is not None:
+        references = (match.span('reference') for match in dataset_position.finditer(value)
+                      if len(match['base']) <= 44)
+    reference = next(references, None)
+
+    def mask(match):
+        nonlocal reference
+        while reference and reference[1] <= match.start():
+            reference = next(references, None)
+        if reference and reference[0] <= match.start() and match.end() <= reference[1]:
+            return match[0]
+        operand = match['operand']
+        quotes = operand[0] if len(operand) > 1 and operand[0] == operand[-1] and operand[0] in "\"'`" else ''
+        return match[0][:-len(operand)] + quotes + REDACTED + quotes
+
+    value = PROTECTED_ASSIGNMENT.sub(mask, value)
+    return FORMATTED_IDENTIFIER.sub(REDACTED, value)
+
+
 def text(value):
     """Escape a CSV value for HTML/SVG text or a quoted attribute."""
     return escape(str(value), quote=True).replace('\r', '&#13;').replace('\n', '&#10;')
@@ -1189,7 +1423,10 @@ def unavailable_value(row, field):
 
 def field_value(row, field):
     value = row.get(field, '')
-    return value if value.strip() else unavailable_value(row, field)
+    if not value.strip():
+        return unavailable_value(row, field)
+    # These cells are free text or contain a free-text part after scope validation.
+    return publication_text(value) if field in {'name', 'step_name', 'occurrence', 'invokes'} else value
 
 
 def profile_field(value, heading, key):
@@ -1229,20 +1466,21 @@ def values(row, fields):
 
 
 def provenance(row):
-    return (values(row, (('Method', 'method'), ('Label', 'label')))
-            + (f'\nReason: {row["label_reason"]}' if row.get('label_reason') else ''))
-
+    reason = publication_text(row.get('label_reason'))
+    return values(row, (('Method', 'method'), ('Label', 'label'))) + (f'\nReason: {reason}' if reason else '')
 
 
 def evidence(row):
-    gap = row.get('gap_id')
+    # An admitted first-pass key can include a free-text scope or target name.
+    gap = publication_text(row.get('gap_id'))
     if not gap and unavailable_value(row, 'gap_id') == 'Invalid':
         gap = 'Gap: Invalid'
-    return '\n'.join(filter(None, (row.get('evidence'), gap)))
+    return '\n'.join(filter(None, (publication_text(row.get('evidence')), gap)))
 
 
 def missing(row, reason):
-    return ' · '.join(filter(None, (reason, row.get('label_reason'), row.get('gap_id'))))
+    return ' · '.join(filter(None, (reason, publication_text(row.get('label_reason')),
+                                    publication_text(row.get('gap_id')))))
 
 
 def svg_graphic(title, height, content, width=1080, defs='', *, scroll=True):
@@ -1586,9 +1824,9 @@ def profile_dimensions(dimensions):
             chart.append(f'<rect class="band" x="{start}" y="{y-5}" width="{end-start}" height="10"/>')
         weighted = f'{weight * lo / 4:.2f}–{weight * hi / 4:.2f}'
         chart.extend((svg_text(850, y + 5, f'[{lo},{hi}]'), svg_text(948, y + 5, weighted)))
-        reason = known(row.get('range_reason'), applicable=lo != hi)
+        reason = known(publication_text(row.get('range_reason')), applicable=lo != hi)
         details.append((f'Dimension {number}: {name}', weight, f'[{lo},{hi}]', weighted,
-                        row.get('raw_metric', ''), reason, provenance(row), evidence(row)))
+                        publication_text(row.get('raw_metric', '')), reason, provenance(row), evidence(row)))
     omitted.extend((f'Dimension {known(row.get("number"))}', missing(row, 'Invalid dimension number'))
                    for row in by_number[None])
     detail = table('Dimension rows from dimensions.csv',
@@ -1613,7 +1851,7 @@ def dimension_profile(dimensions, scores):
 
 
 def unit_key(row):
-    return f'{known(row.get("unit_id"))} · {known(row.get("name"))}'
+    return f'{known(row.get("unit_id"))} · {known(publication_text(row.get("name")))}'
 
 
 def unit_order(row):
@@ -1621,7 +1859,10 @@ def unit_order(row):
 
 
 def proportional_rectangles(items, x, y, width, height):
-    """Squarify positive weights; omit edges shorter than one SVG unit without reallocating area."""
+    """Yield squarified rectangles for positive weights.
+
+    Skip any rectangle with a side shorter than one SVG unit without reallocating its area.
+    """
     ordered = sorted(items, key=lambda item: (-item[1], item[0]))
     remaining = sum(weight for _, weight in ordered)
     start = 0
@@ -1733,7 +1974,8 @@ def treemap(units):
             [(i, lines) for i, (lines, _) in members.items()], *bounds)}
         if not tiles:
             continue
-        legend.append((mark, group, sum(members[i][0] for i in tiles), bounds))
+        display_group = publication_text(group)
+        legend.append((mark, display_group, sum(members[i][0] for i in tiles), bounds))
         for i, (ux, uy, uw, uh) in tiles.items():
             lines, row = members[i]
             plotted.add(i)
@@ -1741,7 +1983,7 @@ def treemap(units):
             geometry = f'x="{ux:.6f}" y="{uy:.6f}" width="{uw:.6f}" height="{uh:.6f}"'
             shape = (f'<rect {geometry} fill="url(#tree-{node_style(row)})">'
                      f'<title>{text(unit_key(row))}: {lines} own lines, {text(label)}, '
-                     f'{mark} {text(group)}</title></rect>')
+                     f'{mark} {text(display_group)}</title></rect>')
             shapes.append(f'<g class="treemap-tile">{shape}</g>')
             # Keep the full area encoding. Paint a light shoulder and dark status stroke over the fills.
             shoulder = min(5, .7 * min(uw, uh))
@@ -1750,7 +1992,7 @@ def treemap(units):
                               f'stroke-width="{shoulder:.3f}"/>')
             borders.append(f'<rect class="treemap-status" {geometry} fill="none" stroke="#16283b"{outline}/>')
             if uw >= 8 + 10 * len(label) and uh >= 20:
-                name = row['name']
+                name = publication_text(row['name'])
                 if name.isascii() and uw >= 8 + 13 * len(label + ' ' + name):
                     label += f' {name}'
                 labels.append(svg_text(ux + 4, uy + 15, label, size=13, css='strong pattern-label'))
@@ -1758,7 +2000,7 @@ def treemap(units):
                 locator = treemap_locator(bounds, tiles.values(), tiles[i])
                 callouts.append((mark, i, f'<li>{locator}<span><strong>{text(label)}</strong> · '
                                           f'{mark} · {text(unit_key(row))}</span></li>'))
-            details.append((mark, group, unit_key(row), lines, mark_unit(row), unit_classification(row),
+            details.append((mark, display_group, unit_key(row), lines, mark_unit(row), unit_classification(row),
                             provenance(row), evidence(row)))
         outlines.append(f'<rect x="{x:.6f}" y="{y:.6f}" width="{w:.6f}" height="{h:.6f}" '
                         'fill="none" stroke="#16283b" stroke-width="3"/>')
@@ -1821,22 +2063,38 @@ def scatter_symbol(x, y, radius, row, vg, lines, fan, code=''):
 
 
 def scatter_crowded(centres, groups):
-    """Collect exact and intersecting marks, including their adjacent tier letters."""
-    extents = {key: max(radius for _, _, radius in members) + 1 for key, members in groups.items()}
-    widest = max(extents.values(), default=0)
-    ordered = sorted(centres, key=centres.__getitem__)
+    """Return keys at coincident coordinates or with potentially overlapping symbols or tier labels.
+
+    The check uses conservative plot-unit margins.
+    """
+    horizontal = {key: max(radius for _, _, radius in members) + 1 for key, members in groups.items()}
+    vertical = {key: max(extent, 8) for key, extent in horizontal.items()}
+    widest, tallest = max(horizontal.values(), default=0), max(vertical.values(), default=0)
+    # Pairs in one cell are already within the smallest overlap margins: one unit of
+    # padding per circle plus 12 for the letter and halo, and at least eight per side vertically.
+    width, height = 14, 16
+    cells = defaultdict(list)
+    for key, (x, y) in centres.items():
+        cells[math.floor(x / width), math.floor(y / height)].append(key)
     crowded = {key for key, members in groups.items() if len(members) > 1}
-    for i, key in enumerate(ordered):
+    for (col, row), keys in cells.items():
+        if len(keys) > 1:
+            crowded.update(keys)
+            continue
+        key = keys[0]
+        if key in crowded:
+            continue
         x, y = centres[key]
-        for j in range(i + 1, len(ordered)):
-            other = ordered[j]
-            ox, oy = centres[other]
-            reach = extents[key] + extents[other]
-            # The letter and halo extend up to 12 units to the right of the circle.
-            if ox - x > extents[key] + widest + 12:
-                break
-            if ox - x <= reach + 12 and abs(oy - y) <= max(extents[key], 8) + max(extents[other], 8):
-                crowded.update((key, other))
+        dx, dy = horizontal[key], vertical[key]
+        cols = math.ceil((dx + widest + 12) / width)
+        rows = math.ceil((dy + tallest) / height)
+        # Only singleton cells search, so each dense cell is visited by a bounded number
+        # of neighbors at the plot's fixed symbol sizes, without comparing its internal pairs.
+        if any(other != key and abs(x - centres[other][0]) <= dx + horizontal[other] + 12
+               and abs(y - centres[other][1]) <= dy + vertical[other]
+               for i in range(col - cols, col + cols + 1) for j in range(row - rows, row + rows + 1)
+               for other in cells.get((i, j), ())):
+            crowded.add(key)
     return crowded
 
 
@@ -1969,8 +2227,8 @@ def scatter(units):
         rail_y = 38 + 33 * place
         leaders.append(f'<path class="axis scatter-hotspot-leader" fill="none" pointer-events="none" '
                        f'd="M{x:.3f} {y:.3f} Q770 {y:.3f} 792 {rail_y-3}"/>')
-        labels.append(svg_text(802, rail_y, f'{place}. {row["name"]}', css='strong scatter-hotspot-name',
-                               fit=266, fit_gap=12))
+        labels.append(svg_text(802, rail_y, f'{place}. {publication_text(row["name"])}',
+                               css='strong scatter-hotspot-name', fit=266, fit_gap=12))
         labels.append(svg_text(1068, rail_y, f'ev(G) {evg}', anchor='end', css='strong scatter-hotspot-metric'))
     short = 10 - len(hotspots)
     chart = ('<p class="explanation">Marker size reflects fan-in. Dashed lines mark V(G) 10 and 20. '
@@ -2287,6 +2545,35 @@ def graph_rails():
             scoped[-1] + GRAPH_SCOPED_HALF + 13)
 
 
+class GraphRailUsage:
+    """Count intersecting gutter spans without rescanning earlier routes."""
+
+    def __init__(self, height):
+        # Gutter coordinates are integral and lie below the layout height.
+        self.starts = [0] * (height + 1)
+        self.ends = [0] * (height + 1)
+
+    @staticmethod
+    def _prefix(counts, index):
+        total = 0
+        while index:
+            total += counts[index]
+            index &= index - 1
+        return total
+
+    def overlaps(self, low, high):
+        # Count starts strictly below high, less ends at or below low.
+        return self._prefix(self.starts, high) - self._prefix(self.ends, low + 1)
+
+    def add(self, low, high):
+        # Fenwick trees store endpoint counts at one-based indices.
+        for counts, coordinate in ((self.starts, low), (self.ends, high)):
+            index = coordinate + 1
+            while index < len(counts):
+                counts[index] += 1
+                index += index & -index
+
+
 def graph_arc(a, b, index, rails, rail_usage, css, title):
     """Connect row gutters through a column corridor; stop the arrow at its target box."""
     x1, y1, _, _ = a
@@ -2319,12 +2606,13 @@ def graph_arc(a, b, index, rails, rail_usage, css, title):
             for centre in rails:
                 for rail in (centre, centre - 2, centre + 2):
                     distance = abs(x1 - rail) + high - low + abs(x2 - rail)
-                    congestion = sum(low < used_high and used_low < high for used_low, used_high in rail_usage[rail])
+                    congestion = rail_usage[rail].overlaps(low, high)
                     bends = ((x1, y_start), (rail, y_start), (rail, y_end), (x2, y_end))
                     candidates.append((distance + 10 * congestion, bends, start, end, rail))
     _, bends, start, end, rail = min(candidates)
     if rail is not None:
-        rail_usage[rail].append(tuple(sorted((bends[0][1], bends[-1][1]))))
+        low, high = sorted((bends[0][1], bends[-1][1]))
+        rail_usage[rail].add(low, high)
     points = (start, *bends, end)
     path = 'M' + 'L'.join(f'{x} {y}' for x, y in dict.fromkeys(points))
     return f'<path class="{css}" d="{path}" marker-end="url(#arrow)"><title>{text(title)}</title></path>'
@@ -2362,10 +2650,10 @@ def crossing_panel(groups):
                      '<thead><tr><th scope="col">From</th><th scope="col">Direction / kind</th>'
                      '<th scope="col">To</th></tr></thead><tbody>')
         for start, end, kind in group:
-            panel.append(f'<tr><td>{text(start)}</td><td><svg class="crossing-route" aria-hidden="true" '
-                         f'viewBox="0 0 120 16"><path class="{css}" d="M4 8H111"/>'
+            panel.append(f'<tr><td>{text(publication_text(start))}</td><td><svg class="crossing-route" '
+                         f'aria-hidden="true" viewBox="0 0 120 16"><path class="{css}" d="M4 8H111"/>'
                          '<polygon fill="#314856" points="108,3 116,8 108,13"/></svg>'
-                         f'{text(kind)}</td><td>{text(end)}</td></tr>')
+                         f'{text(kind)}</td><td>{text(publication_text(end))}</td></tr>')
         panel.append('</tbody></table>')
     return '\n'.join(panel)
 
@@ -2400,7 +2688,7 @@ def call_graph(units, rows, *, gap_ids=None):
     for number, row in enumerate(rows, 2):
         edge_rows[row['from_unit'], row['to_unit'], row['kind']].append((number, row))
     for (start, end, kind), matching in sorted(edge_rows.items()):
-        edge_key = f'{start} → {end} · {kind}'
+        edge_key = f'{publication_text(start)} → {publication_text(end)} · {kind}'
         if len(matching) != 1:
             omitted.extend((edge_key, reason) for reason in sorted(
                 missing(row, 'Duplicate directed endpoints and edge kind') for _, row in matching))
@@ -2442,10 +2730,12 @@ def call_graph(units, rows, *, gap_ids=None):
             '<path fill="#314856" d="M0 0L8 4L0 8Z"/></marker></defs>')
     crossings = {False: [], True: []}
     curves, edge_data = [], []
-    pair_index, rail_usage = defaultdict(int), defaultdict(list)
+    pair_index = defaultdict(int)
+    rail_usage = defaultdict(lambda: GraphRailUsage(height))
     rails = graph_rails()
     for row, sites, possible in edges:
         start, end, kind = row['from_unit'], row['to_unit'], row['kind']
+        display_start, display_end = publication_text(start), publication_text(end)
         status = 'Possible' if possible else 'Established'
         if row['crosses_boundary'] == 'yes':
             crossings[possible].append((start, end, kind))
@@ -2454,22 +2744,24 @@ def call_graph(units, rows, *, gap_ids=None):
             i = pair_index[pair]
             pair_index[pair] += 1
             curves.append(graph_arc(positions[start], positions[end], i, rails, rail_usage, arc_style(False, possible),
-                                    f'{start} → {end} · {kind} · {status}'))
+                                    f'{display_start} → {display_end} · {kind} · {status}'))
         edge_status = f'{status} · crossing: {row["crosses_boundary"]}\nTarget: {known(row.get("target_state"))}'
         # Noncrossings name a peer only through an explicit OUTSIDE endpoint.
         readiness_applies = row['crosses_boundary'] == 'yes' or any(scope(node) == 'OUTSIDE' for node in (start, end))
-        edge_data.append((start, end, kind, edge_status,
-                          '\n'.join(f'{site} · {binding} · {resolution}' for site, binding, resolution in sites),
+        edge_data.append((display_start, display_end, kind, edge_status,
+                          '\n'.join(f'{publication_text(site)} · {binding} · {resolution}'
+                                    for site, binding, resolution in sites),
                           known(row.get('peer_readiness'), applicable=readiness_applies), provenance(row), evidence(row)))
     nodes, node_data = [], []
     for node in sorted(positions):
         x, y, half, label = positions[node]
+        label, display_node = publication_text(label), publication_text(node)
         row = unit_index.get(node)
         if row:
             mark = mark_unit(row)
             status = unit_classification(row)
             display = f'{label} {mark}'
-            title = f'{node} · {known(label)} · {status}'
+            title = f'{display_node} · {known(label)} · {status}'
             fill, outline = f'url(#graph-{node_style(row)})', unit_outline(row)
             # Keep a separate slot for the tier/status key so a long name cannot cover it.
             node_label = ('<g pointer-events="none">'
@@ -2478,12 +2770,12 @@ def call_graph(units, rows, *, gap_ids=None):
                           + svg_text(x + half - 4, y + 3.5, mark, size=10, anchor='end',
                                      css='strong pattern-label') + '</g>')
         else:
-            display, title, status = label, node, 'Not a unit'
+            display, title, status = label, display_node, 'Not a unit'
             fill, outline = '#f2f6f8', ''
             node_label = svg_text(x, y + 3.5, label, size=9, anchor='middle', css='strong')
         nodes.append(f'<rect x="{x-half}" y="{y-8}" width="{half*2}" height="16" rx="2" '
                      f'fill="{fill}" stroke="#526776"{outline}><title>{text(title)}</title></rect>' + node_label)
-        node_data.append((display, node, row['name'] if row else 'Endpoint from a plotted edge', status,
+        node_data.append((display, display_node, label if row else 'Endpoint from a plotted edge', status,
                           provenance(row) if row else 'call-edges.csv', evidence(row) if row else 'See edge rows'))
     crossing_pairs = {(start, end) for group in crossings.values() for start, end, _ in group}
     chart = (f'<p class="explanation">{len(unit_index):,} unit nodes; '
@@ -2523,7 +2815,8 @@ def workflow_marks(row, destinations):
     else:
         entries = aligned(row, GATE_FIELDS, singleton_blanks=('gate_condition',))
         if entries and all(key and kind for key, kind, _ in entries):
-            gates = '\n'.join(f'{kind} @ {key}: {"Not applicable" if condition == "-" else known(condition)}'
+            gates = '\n'.join(f'{kind} @ {publication_text(key)}: '
+                              f'{"Not applicable" if condition == "-" else known(publication_text(condition))}'
                               for key, kind, condition in entries)
         else:
             gates = 'Gate data unknown: incomplete or misaligned lists'
@@ -2541,6 +2834,8 @@ def workflow_marks(row, destinations):
         matches = destinations.get(target, ())
         if not target:
             successors.append('Unknown')
+        elif not re.fullmatch(rf'{WORKFLOW_ID}/{BATCH_STEP_ID}', target):
+            successors.append('Unknown destination (invalid key)')
         elif len(matches) != 1:
             successors.append(f'Unknown destination ({target})')
         else:
@@ -2583,15 +2878,17 @@ def workflow_data_details(row):
     # Batch rows record the path of expanded procs; a bound execution without a path is direct.
     direct = (scope(row.get('unit', '')) == 'UNIT' and bool(invoked)
               and all(scope(node) in {'UNIT', 'PLATFORM'} for node in invoked))
-    proc = known(row.get('proc_path'), applicable=not direct)
+    proc = known(publication_text(row.get('proc_path')), applicable=not direct)
     operations = NO_INPUT_OPERATIONS.get(invoked[0], ()) if len(invoked) == 1 else ()
     outputs = [item.split(':', 1) for item in split_field(row, 'outputs')]
     # Only named create/delete operations and CICS OPEN/CLOSE commands establish no data input.
     no_input = bool(outputs) and all(
         len(parts) == 2 and parts[0] in operations and (target := parts[1].strip()).casefold() not in {'', '-', 'unknown'}
         and not target.startswith(('&', 'GAP-')) for parts in outputs)
-    inputs = known(row.get('inputs'), applicable=not no_input)
-    return proc, f'Inputs: {inputs}\nOutputs: {known(row.get("outputs"))}'
+    inputs = known(publication_text(row.get('inputs'), dataset_position=WORKFLOW_DATASET_POSITION),
+                   applicable=not no_input)
+    outputs = known(publication_text(row.get('outputs'), dataset_position=WORKFLOW_DATASET_POSITION))
+    return proc, f'Inputs: {inputs}\nOutputs: {outputs}'
 
 
 def workflow_chains(rows, *, unit_ids=None, gap_ids=None):
@@ -2602,21 +2899,25 @@ def workflow_chains(rows, *, unit_ids=None, gap_ids=None):
         key = f'{workflow}/{step}'
         online = row['wf_kind'] == 'online'
         order = None if online else integer(row, 'step_order', 1)
+        valid_workflow = re.fullmatch(WORKFLOW_ID, workflow)
+        valid_step = (re.fullmatch(ONLINE_STEP_ID, step) if online
+                      else order is not None and re.fullmatch(BATCH_STEP_ID, step))
         faults = list(workflow_reference_faults(row, unit_ids, gap_ids))
-        if not re.fullmatch(WORKFLOW_ID, workflow):
+        if not valid_workflow:
             faults.append('wf_id: invalid workflow ID')
         if online:
-            if not re.fullmatch(ONLINE_STEP_ID, step):
+            if not valid_step:
                 faults.append('step_order: invalid online transition key')
             if not re.fullmatch(ONLINE_STATE_ID, row.get('state_key', '')):
                 faults.append('state_key: invalid online state key')
         elif row['wf_kind'] not in BATCH_KINDS:
             faults.append('wf_kind: unknown workflow kind')
-        elif order is None or not re.fullmatch(BATCH_STEP_ID, step):
+        elif not valid_step:
             faults.append('step_order: expected a positive integer batch step key')
         diagnostics = [view_row_fault('workflows.csv', row, number, fault) for fault in faults if fault]
         if diagnostics:
-            omitted.append((key, missing(row, '; '.join(diagnostics))))
+            location = key if valid_workflow and valid_step else f'workflows.csv row {getattr(row, "line", number)}'
+            omitted.append((location, missing(row, '; '.join(diagnostics))))
             continue
         admitted.append((number, key, row))
         if online:
@@ -2659,7 +2960,7 @@ def workflow_chains(rows, *, unit_ids=None, gap_ids=None):
     details = []
     for key in selected:
         steps = grouped[key]
-        chart.append(f'<div class="chunk"><h3>{key} · {len(steps)} registered steps</h3><ol class="card-grid">')
+        chart.append(f'<div class="chunk"><h3>{text(key)} · {len(steps)} registered steps</h3><ol class="card-grid">')
         for order, row in sorted(steps, key=lambda item: (item[0], item[1].get('occurrence', ''),
                                                           item[1].get('evidence', ''))):
             gates, restart, day, wait, successors = workflow_marks(row, destinations)
@@ -2676,10 +2977,10 @@ def workflow_chains(rows, *, unit_ids=None, gap_ids=None):
             if any('cross' in kind.casefold() and 'day' in kind.casefold() for kind in split_field(row, 'gate_type')):
                 tags.append('Cross-day gate')
             tag_text = ' '.join(f'<span class="tag">{text(tag)}</span>' for tag in tags)
-            name = known(row.get('step_name'))
+            name = field_value(row, 'step_name')
             card = (f'<li class="card"><h4>{order:02d} · {text(name)}</h4>{tag_text}'
-                    f'<p>{text(known(row.get("unit")))} → {text(known(row.get("invokes")))}</p>'
-                    f'<p>Occurrence: {text(known(row.get("occurrence")))}</p>'
+                    f'<p>{text(known(row.get("unit")))} → {text(field_value(row, "invokes"))}</p>'
+                    f'<p>Occurrence: {text(field_value(row, "occurrence"))}</p>'
                     f'<p class="explanation">Wait: {text(wait)} · Day offset: {text(day)}</p>')
             card += ''.join(f'<p>Successor: {text(successor)}</p>' for successor in successors)
             if gap:
@@ -2762,7 +3063,7 @@ def dead_code(rows, units):
         note = '<p class="notice">No dead-code rows available from dead-code.csv.</p>'
         return note, 0, [], note
     bases, findings, omitted, basis_data, finding_data = defaultdict(list), [], [], [], []
-    joined_names = {row['unit_id']: row['name'] for row in units}
+    joined_names = {row['unit_id']: publication_text(row['name']) for row in units}
     for row in sorted(rows, key=lambda r: (r['row_kind'], r.get('language', ''), r.get('unit_class', ''), r['dead_id'])):
         language, unit_class = row.get('language', ''), row.get('unit_class', '')
         pair = (language, unit_class)
@@ -2974,13 +3275,13 @@ def integration_map(rows):
     charts, map_groups, details = [], [], []
     plotted = 0
     for i, (mechanisms, entries) in enumerate(sorted(groups.items()), 1):
-        name = f'M{i:02d} · {" / ".join(mechanisms)}'
+        name = f'M{i:02d} · {" / ".join(map(publication_text, mechanisms))}'
         charts.append(f'<div class="chunk"><h3>{text(name)}</h3><ul class="card-grid">')
         nodes = []
         for row, uses in entries:
             plotted += 1
             key = f'E{plotted:02d}'
-            endpoint = row['endpoint']
+            endpoint = publication_text(row['endpoint'])
             states = {use[7] for use in uses}
             handling = tuple(state for state in HANDLING if state in states)
             nodes.append((key, endpoint, handling))
@@ -2993,10 +3294,12 @@ def integration_map(rows):
             for i, use in enumerate(uses, 1):
                 owner, mech, direction, layout, peer, readiness, schedule, state, citation = use
                 details.append((f'{key} · {row["int_id"]} · use {i}', f'{endpoint}\n{row["type"]} · {known(status)}',
-                                f'{mech}\n{known(direction)}\n{known(layout)}',
-                                f'{owner}\nOUTSIDE peer: {known(peer)}\nPeer readiness: {known(readiness)}',
-                                f'{state}\nSchedule: {known(schedule)}', provenance(row),
-                                '\n'.join(filter(None, (known(citation), row.get('gap_id'))))))
+                                f'{publication_text(mech)}\n{known(publication_text(direction))}\n'
+                                f'{known(publication_text(layout, dataset_position=LAYOUT_DATASET_POSITION))}',
+                                f'{publication_text(owner)}\nOUTSIDE peer: {known(publication_text(peer))}\n'
+                                f'Peer readiness: {known(readiness)}',
+                                f'{state}\nSchedule: {known(publication_text(schedule))}', provenance(row),
+                                '\n'.join(filter(None, (known(publication_text(citation)), row.get('gap_id'))))))
         charts.append('</ul></div>')
         map_groups.append((name, nodes))
     chart = ('<p class="explanation">Endpoints are grouped by their recorded mechanism or combination of '
