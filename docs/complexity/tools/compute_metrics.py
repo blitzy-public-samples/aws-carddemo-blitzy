@@ -7590,7 +7590,7 @@ def rate(model, registers, *, coverage='standalone'):
             any(gap is row for row, _ in gap_faults)
             or gap['gap_id'] in known_limits and (contains_dimension(gap, n) or gap in limitations
                                                   or n == 10 and gap in inside_gaps)
-            or low != high and not missing and contains_dimension(gap, n)))
+            or low != high and contains_dimension(gap, n)))
         gap_ids = sorted({gap['gap_id'] for gap in applicable})
         reason_text = '; '.join(dict.fromkeys(reasons))
         if low != high and not gap_ids:

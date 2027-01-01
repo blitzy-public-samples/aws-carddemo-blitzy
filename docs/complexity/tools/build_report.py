@@ -84,7 +84,7 @@ VIEW_COLUMNS = {
         + ('tier', 'component', 'active_lines', 'lines_counted_in', 'path', 'unit_type') + COMMON_COLUMNS},
     3: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'active_lines', 'fan_in', 'evg', 'tier') + COMMON_COLUMNS},
     4: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('vg', 'evg', 'cognitive', 'max_nesting',
-        'friction_sum', 'fan_in', 'fan_out', 'active_lines', 'rank_vg') + COMMON_COLUMNS},
+        'friction_sum', 'fan_in', 'fan_out', 'active_lines') + COMMON_COLUMNS},
     5: {'units.csv': UNIT_KEY_COLUMNS + ('vg', 'tier', 'max_nesting') + COMMON_COLUMNS},
     6: {'units.csv': UNIT_KEY_COLUMNS + UNIT_STATUS_COLUMNS + ('tier',) + COMMON_COLUMNS},
     7: {'workflows.csv': tuple(field for field in REGISTERS['workflows.csv'] if field not in {
@@ -1044,6 +1044,8 @@ code { font-size:.88em; white-space:normal; }
   margin:.75rem 0; }
 .score strong { font-size:1.45rem; }
 svg.viz { width:100%; height:auto; display:block; }
+.chart-scroll { max-inline-size:100%; overflow-x:auto; }
+.chart-scroll > svg.viz { min-inline-size:var(--chart-width); }
 svg text { fill:var(--ink); font-family:system-ui,sans-serif; font-variant-numeric:tabular-nums; }
 .axis, .guide { stroke:#394d5b; stroke-width:2; }
 .guide { stroke-dasharray:5 4; }
@@ -1107,7 +1109,7 @@ summary { cursor:pointer; font-weight:700; color:var(--accent); width:fit-conten
 :is(a[href^="#"], summary):hover { text-decoration:underline solid .16em; text-underline-offset:.18em; }
 :is(a[href^="#"], summary):active { text-decoration:underline dashed .16em; text-underline-offset:.18em; }
 :focus-visible { outline:2px solid #205e78; outline-offset:3px; }
-:is(a[href^="#"], summary, .profile-field):focus-visible { outline-offset:-3px; }
+:is(a[href^="#"], summary, .profile-field, .chart-scroll):focus-visible { outline-offset:-3px; }
 .table-wrap { max-width:100%; margin:.6rem 0; }
 table { border-collapse:collapse; table-layout:fixed; width:100%; font-size:.86rem;
   font-variant-numeric:tabular-nums; }
@@ -1243,10 +1245,17 @@ def missing(row, reason):
     return ' · '.join(filter(None, (reason, row.get('label_reason'), row.get('gap_id'))))
 
 
-def svg_graphic(title, height, content, width=1080, defs=''):
-    return (f'<svg class="viz" role="img" aria-label="{text(title)}" '
-            f'viewBox="0 0 {width} {height}">\n<title>{text(title)}</title>{defs}\n'
-            f'{content}\n</svg>')
+def svg_graphic(title, height, content, width=1080, defs='', *, scroll=True):
+    label = text(title)
+    graphic = (f'<svg class="viz" role="img" aria-label="{label}" '
+               f'viewBox="0 0 {width} {height}">\n<title>{label}</title>{defs}\n'
+               f'{content}\n</svg>')
+    if not scroll:
+        return graphic
+    return ('<p class="explanation">Scroll sideways to see the full chart. '
+            'When focused, use the Left and Right arrow keys.</p>'
+            f'<div class="chart-scroll" role="region" aria-label="Chart area: {label}" '
+            f'tabindex="0" style="--chart-width:{width}px">{graphic}</div>')
 
 
 def svg_text(x, y, value, *, size=13, anchor='start', css='', fit=None, fit_gap=None):
@@ -1419,7 +1428,7 @@ def build_page(data, unavailable):
             '  updateCurrentView();\n'
             '})();\n'
             '</script>\n'
-            f'{FIT_SVG_LABELS}</body></html>\n')
+            f'{FIT_SVG_LABELS}{SVG_CHART_SCROLL}</body></html>\n')
 
 
 READINESS = (
@@ -1464,6 +1473,23 @@ FIT_SVG_LABELS = '''<script>
     }
     label.textContent = prefix(lo);
   }
+})();
+</script>
+'''
+
+
+# Keep the hint and a native tab stop as a fallback when resize observation is unavailable.
+SVG_CHART_SCROLL = '''<script>
+(() => {
+  if (typeof ResizeObserver !== "function") return;
+  const observer = new ResizeObserver(entries => {
+    for (const {target: chart} of entries) {
+      const overflows = chart.scrollWidth > chart.clientWidth;
+      chart.tabIndex = overflows ? 0 : -1;
+      chart.previousElementSibling.hidden = !overflows;
+    }
+  });
+  for (const chart of document.querySelectorAll(".chart-scroll")) observer.observe(chart);
 })();
 </script>
 '''
@@ -1856,10 +1882,11 @@ def scatter_overlap_insets(entries):
             marks.append(scatter_symbol(bx, 222, radius, row, *key, fan, code))
         anchors = [f'<circle class="scatter-anchor" cx="{x:.3f}" cy="{y:.3f}" r="1.8" fill="#16283b"/>'
                    for x, y in centres.values()]
-        yield svg_graphic('Magnified coordinates with separate unit targets', 252,
-                          '\n'.join(axes + leaders + anchors + marks))
+        yield '\n'.join(axes + leaders + anchors + marks)
 
-    return '<h3>Crowded coordinates (magnified)</h3>' + '\n'.join(panel(entries))
+    return '<h3>Crowded coordinates (magnified)</h3>' + '\n'.join(
+        svg_graphic(f'Magnified coordinates, panel {number}, with separate unit targets', 252, content)
+        for number, content in enumerate(panel(entries), 1))
 
 
 def scatter_mark_key(entries):
@@ -2013,20 +2040,24 @@ def heatmap(units):
     for number, row in sorted(enumerate(units, 2), key=lambda item: unit_order(item[1])):
         source = f'units.csv row {getattr(row, "line", number)} · {unit_key(row)}'
         measures = tuple(integer(row, key, low) for _, key, low in HEAT_FIELDS)
-        rank = integer(row, 'rank_vg', 1)
         entry = (source, row, integer(row, 'active_lines'), measures)
         if all(value is None for value in measures):
             absent = 'invalid or unknown' if any(unavailable_value(row, key) == 'Invalid'
                                                  for _, key, _ in HEAT_FIELDS) else 'unknown'
             omitted.append((source, missing(row, f'All seven heatmap metrics {absent}; no contribution to Rest')))
-        elif rank is None:
-            unranked.append((entry, 'Rest · no valid published V(G) rank'))
+        elif measures[0] is None:
+            unranked.append((entry, f'Rest · V(G) {unavailable_value(row, "vg").lower()}'))
         else:
-            ranked.append((entry, rank))
+            ranked.append(entry)
+
+    def display_order(entry):
+        _, row, lines, measures = entry
+        return -measures[0], -lines if lines is not None else math.inf, row['unit_id']
+
     limit = 40
-    ranked.sort(key=lambda item: item[1])
-    top = ranked[:limit]
-    rest = [(entry, 'Rest · outside cutoff') for entry, _ in ranked[limit:]] + unranked
+    ranked.sort(key=display_order)
+    top = [(entry, position) for position, entry in enumerate(ranked[:limit], 1)]
+    rest = [(entry, f'Rest · outside top {limit}') for entry in ranked[limit:]] + unranked
     rest_size = len(rest)
     headers = tuple(field for field, _, _ in HEAT_FIELDS)
     caps, aggregates = [], []
@@ -2056,8 +2087,9 @@ def heatmap(units):
                 cells.append(_heatmap_cell(total, cap))
         unit_label = 'unit' if rest_size == 1 else 'units'
         body.append(f'<tr><th scope="row">Rest ({rest_size} {unit_label})</th>{"".join(cells)}</tr>')
-    chart = (f'<p class="explanation">Showing {len(top)} of {limit} individual slots in published V(G) rank order. '
-             'Rest sums contributing rows not shown individually, including rows without a valid published rank. '
+    chart = (f'<p class="explanation">Showing {len(top)} of {limit} individual slots by V(G) descending, '
+             'then active lines descending (unknown last), then UNIT ID ascending. '
+             f'Rest sums known metrics for units outside the top {limit} or without a usable V(G). '
              'Shade and level (1/5 to 5/5) show intensity relative to the largest complete value in each column. '
              'An all-zero column uses level 1/5. Partial sums show the known subtotal and coverage among Rest rows.'
              + (' Rows with no known metric are excluded from Rest and listed under Show data.' if omitted else '')
@@ -2105,7 +2137,7 @@ def histogram(title, category, bins, prefix=None):
     shapes.append(svg_text(left + span / 2, baseline + 40, 'Unit count', anchor='middle', css='strong'))
     return (f'<h3>{text(title)}</h3>'
             + svg_graphic(title, baseline + 48, '\n'.join(shapes), width=495,
-                          defs=pattern_defs(prefix) if prefix else ''))
+                          defs=pattern_defs(prefix) if prefix else '', scroll=False))
 
 
 def histogram_key(vg_count, nesting_count, *, unknown):
