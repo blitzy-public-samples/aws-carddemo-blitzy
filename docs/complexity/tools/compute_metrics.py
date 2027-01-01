@@ -8796,35 +8796,68 @@ FLOW_BANDS = (1, 10, 25, 50)
 SHARED_BANDS = (0, 1, 3, 10)
 
 
-def cobol_search_statements(lines):
+def cobol_search_statements(lines, *, typed=False):
     """Group lexical records by separator, statement verb and EXEC scope."""
     pending = []
-    embedded = False
+    embedded = pseudo = sql = sql_comment = False
     previous = ''
     starters = CONTROL | SCOPE_END | {'COPY', 'GOTO', 'INVOKE', 'RECEIVE', 'SEND'}
+    tokens = re.compile(rf'==|{TOKEN.pattern}', re.I) if typed else TOKEN
     for line in lines:
-        if not line.text.strip():
+        text = line.text
+        if not text.strip():
             continue
-        start = 0
-        for token in TOKEN.finditer(line.text):
+        start = position = 0
+        while True:
+            if sql_comment:
+                close = text.find('*/', position)
+                if close < 0:
+                    text = text[:position]
+                    break
+                end = close + 2
+                text = text[:position] + ' ' * (end - position) + text[end:]
+                position, sql_comment = end, False
+            token = tokens.search(text, position)
+            if token is None:
+                break
             word = token[0].upper()
-            if word == 'EXEC' or not embedded and word in starters:
-                if line.text[start:token.start()].strip():
-                    pending.append(replace(line, text=line.text[start:token.start()]))
+            position = token.end()
+            if sql and not word.startswith(("'", '"')):
+                if text.startswith('/*', token.start()):
+                    position, sql_comment = token.start(), True
+                    continue
+                if (comment := word.find('--')) >= 0:
+                    position = token.start() + comment
+                    text = text[:position]
+                    word = word[:comment]
+                    if not word:
+                        break
+            if typed and word == '==' and not embedded:
+                pseudo = not pseudo
+                continue
+            if pseudo:
+                continue
+            if typed and word in ("'", '"'):
+                break  # A complete literal is already one token; don't split an open literal into statements.
+            if typed and embedded and previous == 'EXEC' and word == 'SQL':
+                sql = True
+            if (word == 'EXEC' and not typed) or (not embedded and word in starters):
+                if text[start:token.start()].strip():
+                    pending.append(replace(line, text=text[start:token.start()]))
                 if pending:
                     yield pending
                     pending = []
                 start = token.start()
                 embedded = word == 'EXEC'
-            if word == 'END-EXEC' or word == '.' and previous != 'PROGRAM-ID':
-                pending.append(replace(line, text=line.text[start:token.end()]))
+            if word == 'END-EXEC' or (word == '.' and previous != 'PROGRAM-ID' and not (typed and embedded)):
+                pending.append(replace(line, text=text[start:position]))
                 yield pending
                 pending = []
-                start = token.end()
-                embedded = False
+                start = position
+                embedded = sql = False
             previous = word
-        if line.text[start:].strip():
-            pending.append(replace(line, text=line.text[start:]))
+        if text[start:].strip():
+            pending.append(replace(line, text=text[start:]))
     if pending:
         yield pending
 
@@ -8916,6 +8949,361 @@ def technology_statements(source, lines):
         yield from ([line] for line in lines)
 
 
+RATED_TECHNOLOGIES = frozenset(('generator_4gl', 'cics_commands', 'bms_maps', 'ims', 'vsam', 'relational_sql'))
+TECHNOLOGY_UPPER = str.maketrans('abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+JCL_PROGRAM_OPERAND = re.compile(rf'\s*PGM\s*=\s*({LITERAL}|{NAME})(?=\s*,|\s*$)')
+TSO_PROGRAMS = ('IKJEFT01', 'IKJEFT1A', 'IKJEFT1B')
+DB2_SQL_PROGRAMS = ('DSNTEP2', 'DSNTEP4', 'DSNTIAUL')
+DSN_START = re.compile(rf'\s*DSN(?:\s+SYSTEM\s*\(\s*{NAME}\s*\))?(?:\s+RETRY\s*\(\s*\d+\s*\))?\s*')
+DSN_RUN = re.compile(rf'\s*RUN\s+PROGRAM\s*\(\s*({LITERAL}|{NAME})\s*\)'
+                     rf'(?:\s+(?:PLAN|LIB|LIBRARY|PARMS)\s*\('
+                     rf'\s*(?:{LITERAL}\s*|[^()\'"\s][^()\'"]*)?\))*\s*')
+DSN_DCLGEN = re.compile(r'\s*(DCLGEN)\s+TABLE\s*\(')
+CONTROL_INPUTS = {
+    ('IDCAMS', 'SYSIN'): 'idcams', ('DFHCSDUP', 'SYSIN'): 'csd',
+    **{(program, 'SYSIN'): 'sort' for program in ('SORT', 'ICEMAN', 'SYNCSORT')},
+    ('SDSF', 'ISFIN'): 'operator',
+    **{(program, 'SYSTSIN'): 'tso' for program in TSO_PROGRAMS},
+    **{(program, 'SYSIN'): 'sql' for program in DB2_SQL_PROGRAMS},
+}
+
+
+def tso_statements(lines):
+    """Split unquoted TSO command separators, retaining physical evidence lines."""
+    pending, block = [], False
+    for line in lines:
+        text, block = control_text(line.text, block)
+        start = 0
+        for pos, token, quote, depth in jcl_structure(text):
+            if token != ';' or quote or depth:
+                continue
+            if text[start:pos].strip():
+                pending.append(replace(line, text=text[start:pos]))
+            if pending:
+                yield pending
+                pending = []
+            start = pos + 1
+        if text[start:].strip():
+            tail = len(text.rstrip())
+            continued = strip_quoted(text)[tail - 1] in '-+'
+            pending.append(replace(line, text=text[start:tail - int(continued)]))
+            if not continued:
+                yield pending
+                pending = []
+
+
+def tso_source_statements(lines):
+    """Distinguish TSO commands from subcommands of a complete DSN session."""
+    session, nested = [], False
+    for statement in tso_statements(lines):
+        text = logical(statement)
+        if session:
+            session.append(statement)
+            if text.strip() == 'END':
+                if nested:
+                    yield from ((command, 'unbound-tso') for command in session)
+                else:
+                    yield from ((command, 'dsn') for command in session[1:-1])
+                session, nested = [], False
+            elif re.match(r'\s*DSN(?=\s|$)', text):
+                nested = True
+        elif DSN_START.fullmatch(text):
+            session = [statement]
+        else:
+            yield statement, 'tso'
+    yield from ((command, 'unbound-tso') for command in session)
+
+
+def db2_reads_sysin(tso_cards):
+    """Prove one known Db2 processor, with no unresolved input or competing RUN."""
+    if (not tso_cards or sum(bool(card.name) for card in tso_cards) != 1
+            or any(card.limited or not card.deck or any(line.symbolic_fields for line in card.deck)
+                   for card in tso_cards)):
+        return False
+    runs = []
+    for statement, dialect in tso_source_statements(line for card in tso_cards for line in card.deck):
+        text = logical(statement)
+        if dialect == 'dsn' and (run := DSN_RUN.fullmatch(text)):
+            runs.append(run[1].strip("'\""))
+        elif not (dialect == 'dsn' and DSN_DCLGEN.match(text) or
+                  dialect == 'tso' and not re.match(r'\s*(?:RUN|DSN)(?=\s|$)', text)):
+            return False
+    return len(runs) == 1 and runs[0] in DB2_SQL_PROGRAMS
+
+
+def jcl_step_controls(cards, program, supplied=None):
+    """Bind DDs to a proved consumer, including Db2 SYSIN reached via SYSTSIN.
+
+    supplied holds the dialect of each DD that a procedure call passes to a step.
+    """
+    inputs = []
+    dd = ''
+    for card in cards:
+        if card.op == 'DD' and card.name:
+            dd = card.name
+        inputs.append((card, dd if card.op == 'DD' else ''))
+    db2 = (program in TSO_PROGRAMS and sum(dd == card.name == 'SYSIN' for card, dd in inputs) == 1
+           and db2_reads_sysin([card for card, dd in inputs if dd == 'SYSTSIN']))
+    for card, dd in inputs:
+        if supplied and not program:
+            dialect = supplied.get(card.site.site, '')
+        else:
+            dialect = 'sql' if db2 and dd == 'SYSIN' else CONTROL_INPUTS.get((program, dd), '')
+        yield card, dialect, program if card.op == 'EXEC' else ''
+
+
+def jcl_supplied_controls(model, source, lines, *, unit=None):
+    """Name the dialect of each control DD that a job supplies to a procedure's step."""
+    graph = model.job_graph(source, lines, unit=unit)
+    readers = defaultdict(set)
+    for call in graph.invocations if graph else ():
+        if call.kind != 'exec-pgm' or not call.callers:
+            continue
+        groups = defaultdict(list)
+        for dd, card in call.dd.items():
+            # A numbered key continues the concatenation its base DD starts.
+            base = dd.split('#', 1)[0]
+            continued = base != dd and base in call.dd
+            groups[base if continued else dd].append(replace(card, name='' if continued else dd))
+        step = [call.card]
+        for group in groups.values():
+            step.extend(group)
+        for card, dialect, _ in jcl_step_controls(step, call.name):
+            if card.op == 'DD' and card.deck:
+                readers[card.site.site].add(dialect)
+    return {site: next(iter(dialects)) for site, dialects in readers.items() if len(dialects) == 1}
+
+
+def jcl_control_cards(model, source, lines, *, unit=None):
+    """Bind local SETs and supplied procedure DDs, not unknown symbols or overridable PROC defaults."""
+    cards = list(jcl_cards(lines))
+    supplied = (jcl_supplied_controls(model, source, lines, unit=unit)
+                if any(card.op == 'DD' and '.' in card.name and card.deck for card in cards) else {})
+    program, step, symbols = '', [], {}
+    job_symbols = None
+    work = WorkBudget(MAX_JCL_SYMBOL_WORK, 'jcl-symbol', 'JCL symbol substitution work limit')
+    for card in cards:
+        if card.op in ('JOB', 'PROC', 'PEND', 'EXEC'):
+            yield from jcl_step_controls(step, program, supplied)
+            program, step = '', []
+        if card.op == 'JOB':
+            symbols, job_symbols = {}, None
+        elif card.op == 'PROC':
+            job_symbols, symbols = symbols, {}
+        elif card.op == 'PEND':
+            symbols, job_symbols = job_symbols or {}, None
+        elif card.op == 'SET' or card.op == 'EXEC':
+            try:
+                if card.limited:
+                    symbols.clear()
+                elif card.op == 'SET':
+                    values = params(bounded_substitution(card.args, JCL_SYMBOL, symbols.get, work, site=card.site))
+                    symbols.update(jcl_symbol_values(values, card.site))
+                else:
+                    fields_ = operands(card.args)
+                    operand_ = next(fields_, '')
+                    if re.match(r'\s*PGM\s*=', operand_) and not any(
+                            re.match(r'(?:PGM|PROC)\s*=', field_) for field_ in fields_):
+                        if JCL_SYMBOL.search(operand_):
+                            operand_ = bounded_substitution(operand_, JCL_SYMBOL, symbols.get, work, site=card.site)
+                        if target := JCL_PROGRAM_OPERAND.fullmatch(operand_):
+                            name = target[1].strip("'\"")
+                            if re.fullmatch(NAME, name):
+                                program = name
+            except AnalysisLimit as limit:
+                model.limit_analysis(source, limit)
+                symbols.clear()
+            if card.op == 'EXEC':
+                step = [card]
+                continue
+        if step:
+            step.append(card)
+        else:
+            yield card, '', ''
+    yield from jcl_step_controls(step, program, supplied)
+
+
+def jcl_source_technology(model, source, lines, *, unit=None):
+    for card, dialect, program in jcl_control_cards(model, source, lines, unit=unit):
+        last = card.last or card.site
+        record = replace(card.site, text=f'{card.op} {card.args}', end_number=last.end_number or last.number)
+        target = JCL_PROGRAM_OPERAND.match(card.args) if program else None
+        literal = target is not None and target[1].strip("'\"") == program
+        yield [record], 'jcl' if literal else ''
+        if program and not literal:
+            # The bound target proves use, but it is not a textual hit at this EXEC site.
+            yield [replace(record, text=program)], 'resolved-pgm'
+        if dialect == 'tso' and not any(line.symbolic_fields for line in card.deck):
+            yield from tso_source_statements(card.deck)
+        elif dialect and dialect != 'tso':
+            controls = sql_search_statements(card.deck) if dialect == 'sql' else control_search_statements(
+                card.deck, remove_comments=True, complete_only=True)
+            yield from ((statement, dialect) for statement in controls)
+
+
+def bms_source_statements(lines):
+    """A column-72 indicator makes the next record operand text, not another macro."""
+    statement = []
+    for line in lines:
+        card = line.text
+        statement.append(replace(line, text=card[15 if statement else 0:71]))
+        if not card[71:72].strip():
+            yield statement
+            statement = []
+    if statement:
+        yield statement
+
+
+def source_technology_statements(model, source, adapter, lines):
+    if adapter.role in ('program', 'copybook'):
+        yield from ((statement, 'cobol') for statement in cobol_search_statements(lines, typed=True))
+        for _, identity, _, deck in model.decks.get(source.path, ()):
+            yield from jcl_source_technology(model, source, deck, unit=model.by_id.get(identity))
+    elif adapter.role in ('job', 'proc'):
+        yield from jcl_source_technology(model, source, lines)
+    elif adapter.role == 'map':
+        yield from ((statement, 'bms') for statement in bms_source_statements(lines))
+    else:
+        dialect = {'CICS definition': 'csd', 'control member': 'control'}.get(adapter.role, '')
+        if PurePosixPath(adapter.private_member).suffix.lower() in SQL_MEMBER_SUFFIXES:
+            dialect = 'sql'
+        yield from ((statement, dialect) for statement in technology_statements(adapter, lines))
+
+
+def searched_technology_statements(model, source, adapter, lines, typed):
+    """Pair each statement with its dialect, or with None where a query reads it as plain text.
+
+    Every query searches a member once as written. In base source the rated
+    technologies count from a second, typed reading instead.
+    """
+    yield from ((statement, None) for statement in technology_statements(adapter, lines))
+    if typed:
+        yield from source_technology_statements(model, source, adapter, lines)
+
+
+def technology_operand(text, match, group):
+    """Return the span of an exact program name, excluding its optional quotes."""
+    start, end = match.span(group)
+    if text[start:start + 1] in ("'", '"'):
+        start, end = start + 1, end - 1
+    return start, end
+
+
+IMS_SELECTOR = re.compile(rf'(?<![\w@$#-])(PSB|DBD|SEGMENT)\s*\(\s*({LITERAL}|{NAME})\s*\)(?=[\s,;]|$)')
+IMS_MACRO = re.compile(rf'\s*(?:{NAME}\s+)?(DBD|PSBGEN|SEGM|PCB|SENSEG)(?=\s|$)')
+
+
+def dli_technology_spans(body, offset):
+    """Prove actual selectors, not words inside their values or other operands."""
+    access = DLI_SEGMENT_ACCESS.match(body)
+    segment_access = bool(access and body[access.end():access.end() + 1].isspace())
+    slots = {'DBD', 'SEGMENT'} if segment_access else {'PSB'} if re.match(r'SCHD(?=\s|$)', body) else set()
+    if not slots:
+        return
+    for pos, token, quote, depth in jcl_structure(body):
+        if quote or depth or token not in 'PDS' or not (selector := IMS_SELECTOR.match(body, pos)):
+            continue
+        name = selector[2].strip("'\"")
+        if selector[1] in slots and re.fullmatch(NAME, name):
+            bounds = (offset + selector.start(1), offset + selector.end(1))
+            yield 'ims', bounds
+            if segment_access:
+                yield 'ims_store', bounds
+                if selector[1] == 'SEGMENT':
+                    yield 'hierarchical_segments', bounds
+
+
+def ims_macro_spans(text):
+    """Separate transaction configuration from database and segment definitions."""
+    if not (macro := IMS_MACRO.match(text)):
+        return
+    args = params(text[macro.end():])
+    kind = macro[1]
+    bounds = macro.span(1)
+    if kind == 'PCB' and args.get('TYPE') == 'TP':
+        yield 'ims', bounds
+        return
+    name = args.get({'DBD': 'NAME', 'PSBGEN': 'PSBNAME', 'PCB': 'DBDNAME',
+                     'SEGM': 'NAME', 'SENSEG': 'NAME'}[kind], '')
+    if not re.fullmatch(NAME, name) or kind == 'PCB' and args.get('TYPE', 'DB') != 'DB':
+        return
+    # Some typed macros (PSBGEN, PCB, SEGM) prove use without a published regex hit.
+    yield 'ims', bounds
+    if kind != 'PSBGEN':
+        yield 'ims_store', bounds
+    if kind in ('SEGM', 'SENSEG'):
+        yield 'hierarchical_segments', bounds
+
+
+def rated_technology_spans(text, dialect, patterns):
+    """Locate operation words or operands; a name elsewhere is only text."""
+    target = None
+    if dialect == 'jcl' and text.startswith('EXEC '):
+        target = JCL_PROGRAM_OPERAND.match(text, len('EXEC '))
+    elif dialect == 'cobol':
+        # An unquoted CALL operand is a data name, not a resolved routine.
+        target = re.match(rf'\s*CALL(?:\s|[,;](?=\s))+({LITERAL})(?=[\s.,;]|$)', text)
+        head = re.match(r'\s*(EXEC\s+(CICS|DLI|SQL))(?=\s)', text)
+        if head:
+            code = sql_mask(text) if head[2] == 'SQL' else strip_quoted(text)
+            body = re.fullmatch(r'\s*([A-Z][\s\S]*?)\s+(?<![\w-])END-EXEC\s*', code[head.end():])
+            if body:
+                yield {'CICS': 'cics_commands', 'DLI': 'ims', 'SQL': 'relational_sql'}[head[2]], head.span(1)
+                start, end = (head.end() + position for position in body.span(1))
+                if head[2] == 'SQL':
+                    yield from sql_technology_spans(text[start:end], start)
+                    if include := re.fullmatch(r'INCLUDE\s+(DCLGEN)', code[start:end]):
+                        yield 'relational_sql', (start + include.start(1), start + include.end(1))
+                elif head[2] == 'DLI':
+                    yield from dli_technology_spans(text[start:end], start)
+        if re.match(r'\s*SELECT\s+', text) and (indexed := re.search(
+                r'(?<![\w-])ORGANIZATION\s+(?:IS\s+)?INDEXED(?=[\s.]|$)', strip_quoted(text))):
+            yield 'vsam', indexed.span()
+    elif dialect == 'tso':
+        target = re.match(rf'\s*(?:CALL\s+({LITERAL}|{NAME})|%?({NAME}))(?=\s|$)', text)
+    elif dialect == 'dsn':
+        target = DSN_RUN.fullmatch(text)
+        if dclgen := DSN_DCLGEN.match(text):
+            yield 'relational_sql', dclgen.span(1)
+    bounds = (0, len(text)) if dialect == 'resolved-pgm' else (
+        technology_operand(text, target, target.lastindex) if target else None)
+    if bounds:
+        start, end = bounds
+        if patterns['generator_4gl'].fullmatch(text, start, end):
+            yield 'generator_4gl', bounds
+        if text[start:end] in ('CBLTDLI', 'AIBTDLI'):
+            yield 'ims', bounds
+            yield 'ims_store', bounds
+
+    if dialect == 'bms' and (macro := re.match(rf'(?:{NAME})?[ \t]+(DFHMSD|DFHMDI)(?=\s|$)', text)):
+        yield 'bms_maps', macro.span(1)
+    if dialect in ('idcams', 'control') and (cluster := re.match(r'\s*(DEFINE\s+CLUSTER)\s*\(', text)):
+        yield 'vsam', cluster.span(1)
+    if dialect in ('csd', 'control') and (db2 := re.match(
+            rf'\s*(?:DEFINE|ALTER)\s+(DB2(?:CONN|ENTRY|TRAN))\s*\(\s*(?:{NAME}|{LITERAL})\s*\)', text)):
+        yield 'relational_sql', db2.span(1)
+    if dialect in ('sql', 'control'):
+        yield from sql_technology_spans(text, standalone=dialect == 'sql')
+    if dialect == 'control':
+        yield from ims_macro_spans(text)
+
+
+def sql_technology_spans(text, offset=0, *, standalone=False):
+    """Accept named definitions and, in a SQL member, named data operations."""
+    code = sql_mask(text, comments_only=True)
+    if head := re.match(rf'\s*(?:{SQL_CREATE}TABLE\b|DECLARE\b)', code):
+        _, declarations, _ = sql_statement(text)
+        if any(kind == 'table' for kind, _ in declarations):
+            # DECLARE TABLE and temporary tables can prove use without matching CREATE TABLE.
+            yield 'relational_sql', (offset + head.start(), offset + head.end())
+            return
+    if standalone and (head := re.match(r'\s*[A-Z]+', code)) and sql_data_access(text):
+        relations, _, known = sql_statement(text)
+        if relations and known:
+            # Data verbs establish use; entity names are never query hits.
+            yield 'relational_sql', (offset + head.start(), offset + head.end())
+
+
 def technology_scope(source):
     if source.side == 'INSIDE':
         if source.role in LANGUAGES and not scheduler_document(source):
@@ -8927,20 +9315,22 @@ def technology_scope(source):
 
 def technology(model, *, limits_only=False):
     hits = {key: dict(source=0, catalogue=0, outside=0) for key in QUERIES}
-    examples = {}
+    examples, source_uses = {}, {}
     patterns = {key: re.compile(pattern, re.I) for key, pattern in QUERIES.items()}
     for source in model.universe.sources:
         if source.text is None:
             continue
         scope = technology_scope(source)
+        typed = scope == 'source' and not limits_only
         if scope == 'outside' and scheduler_document(source):
             # Member adapters can discard parts of prose, such as COBOL sequence columns.
-            statements = ([Line(source.path, n, text)] for n, text in enumerate(source.lines, 1) if text.strip())
+            statements = (([Line(source.path, n, text)], None) for n, text in enumerate(source.lines, 1) if text.strip())
         else:
             adapter, lines = search_source(source, model.lines[source.path],
                                            context=model.universe.unresolved_attribution(source))
-            statements = technology_statements(adapter, lines)
-        for statement in statements:
+            # The plain reading comes first, so both modes record the same statement limits and gap keys.
+            statements = searched_technology_statements(model, source, adapter, lines, typed)
+        for statement, dialect in statements:
             if source.role != 'data' and sum(len(line.text) + 1 for line in statement) - 1 > MAX_STATEMENT_CHARS:
                 model.limit_analysis(source, AnalysisLimit('technology-statement', 'normalized technology-query statement length',
                                                           statement[0]))
@@ -8948,14 +9338,25 @@ def technology(model, *, limits_only=False):
             if limits_only:
                 continue
             text = '\n'.join(line.text for line in statement)
+            spans = defaultdict(list)
+            if dialect is not None:
+                for key, bounds in rated_technology_spans(text.translate(TECHNOLOGY_UPPER), dialect, patterns):
+                    spans[key].append(bounds)
+                    source_uses.setdefault(key, statement[0].through(statement[-1]))
+            if dialect == 'resolved-pgm':
+                continue
             for key, pattern in patterns.items():
-                for match in pattern.finditer(text):
-                    hits[key][scope] += 1
-                    if (key, scope) not in examples:
-                        first = statement[text.count('\n', 0, match.start())]
-                        last = statement[text.count('\n', 0, match.end() - 1)]
-                        examples[key, scope] = first.through(last)
-    return hits, examples
+                rated = typed and key in RATED_TECHNOLOGIES
+                if rated != (dialect is not None):
+                    continue
+                for start, end in spans[key] if rated else ((0, len(text)),):
+                    for match in pattern.finditer(text, start, end):
+                        hits[key][scope] += 1
+                        if (key, scope) not in examples:
+                            first = statement[text.count('\n', 0, match.start())]
+                            last = statement[text.count('\n', 0, match.end() - 1)]
+                            examples[key, scope] = first.through(last)
+    return hits, examples, source_uses
 
 
 def scheduler_product_sites(model):
@@ -9073,7 +9474,7 @@ def contains_dimension(gap, dimension):
                if (match := gap_dimension_token(token)))
 
 
-def representation(model, hits, *, citations=None):
+def representation(model, source_uses, *, citations=None):
     inside = {source.path: source for source in model.universe.inside()
               if source.text is not None and not scheduler_document(source)}
     declarations, pages, page_sites = {}, defaultdict(set), set()
@@ -9139,14 +9540,14 @@ def representation(model, hits, *, citations=None):
             measure(record_root, 0)
         return facts
 
-    def clusters(lines):
+    def clusters(lines, *, sort=True, define=True):
         nonlocal byte_offsets
         for statement in control_search_statements(lines, remove_comments=True):
             text = logical(statement)
             clean = strip_quoted(text)
-            if re.search(r'\b(?:FIELDS|BUILD|OVERLAY)\s*=\s*\(\s*\d+\s*,\s*\d+', clean):
+            if sort and re.search(r'\b(?:FIELDS|BUILD|OVERLAY)\s*=\s*\(\s*\d+\s*,\s*\d+', clean):
                 byte_offsets = True
-            kind = re.match(r'^\s*DEFINE\s+(CLUSTER|ALTERNATEINDEX)\b', clean)
+            kind = re.match(r'^\s*DEFINE\s+(CLUSTER|ALTERNATEINDEX)\b', clean) if define else None
             if not kind:
                 continue
             operands_text = re.split(r'\b(?:DATA|INDEX)\s*\(', text[kind.end():], maxsplit=1)[0]
@@ -9163,6 +9564,11 @@ def representation(model, hits, *, citations=None):
             elif not re.search(r'\b(?:NONINDEXED|NUMBERED|LINEAR)\b', clean) and (
                     keys or re.search(r'\bINDEXED\b', clean)):
                 indexed[name, 'VSAM-KSDS', '-', length, offset].add(site)
+
+    def control_layouts(source, lines, *, unit=None):
+        for card, dialect, _ in jcl_control_cards(model, source, lines, unit=unit):
+            if dialect in ('idcams', 'sort'):
+                clusters(card.deck, sort=dialect == 'sort', define=dialect == 'idcams')
 
     for path, source in inside.items():
         lines = model.lines[path]
@@ -9226,10 +9632,10 @@ def representation(model, hits, *, citations=None):
                     kind = 'COBOL-alternate' if key and key[1] else 'COBOL-indexed'
                     indexed[file, kind, name, width if width is not None else unknown_key,
                             offset if offset is not None else unknown_key].update(filter(None, (site, layout_site)))
+            for _, identity, _, deck in model.decks.get(path, ()):
+                control_layouts(source, deck, unit=model.by_id.get(identity))
         elif source.role in ('job', 'proc'):
-            for card in jcl_cards(lines):
-                if card.name.split('#', 1)[0] in ('SYSIN', 'SYSTSIN'):
-                    clusters(card.deck)
+            control_layouts(source, lines)
         elif source.role == 'control member':
             clusters(lines)
 
@@ -9239,7 +9645,9 @@ def representation(model, hits, *, citations=None):
     redefines = len(re.findall(r'\bREDEFINES\b', layout))
     occurs = len(re.findall(r'\bOCCURS\b', layout))
     unkeyed = len(re.findall(r'\bOCCURS\b[^.]*?(?:\.|$)', layout)) - len(re.findall(r'\bOCCURS\b[^.]*?\bKEY\s+IS\b', layout))
-    stores = [name for name in ('vsam', 'relational_sql', 'ims') if hits[name]['source'] or name == 'vsam' and indexed]
+    stores = [name for name, present in (('vsam', indexed or 'vsam' in source_uses),
+                                         ('relational_sql', 'relational_sql' in source_uses),
+                                         ('ims', 'ims_store' in source_uses)) if present]
     ebcdic = any(path.upper().startswith('APP/DATA/EBCDIC/') and source.role == 'data' for path, source in inside.items())
     unbound = {path for path in layouts if not pages[path] and (
         not copy_users[path] or any(not pages[user] for user in copy_users[path]))}
@@ -9248,7 +9656,7 @@ def representation(model, hits, *, citations=None):
     flags = [key for key, present in {'packed_binary': packed, 'redefines': redefines,
                                       'undefined_or_mixed_code_page': undefined_pages or len(page_values) > 1,
                                       'unkeyed_tables': unkeyed, 'byte_offsets': byte_offsets,
-                                      'hierarchical_segments': 'ims' in stores}.items() if present]
+                                      'hierarchical_segments': 'hierarchical_segments' in source_uses}.items() if present]
 
     indexed_detail = [f'{name} (kind={kind}|key={key}|key_length={width}|key_offset={offset}|evidence={"|".join(sorted(sites))})'
                       for (name, kind, key, width, offset), sites in sorted(indexed.items(), key=lambda item: str(item[0]))]
@@ -9645,7 +10053,7 @@ def rate(model, registers, *, coverage='standalone'):
     edges = [row for row in registered_edges if row['sites'] and not model.variant_store_edge(row, store_gaps)]
     input_gaps = input_gap_rows(registers, diagnose=True)
     integrations = registers.get('integrations.csv', [])
-    hits, examples = technology(model)
+    hits, examples, source_uses = technology(model)
     incomplete_technology = {technology_scope(model.sources[path]) for path, limits in model.analysis_gaps.items()
                              if 'technology-statement' in limits}
     def limited(kinds, side=None):
@@ -10111,8 +10519,9 @@ def rate(model, registers, *, coverage='standalone'):
            basis=[*matched, *closure_edges], limitations=inside_gaps,
            causes=(*inventory_causes, *graph_causes, *scenario_causes))
 
-    layout_citations = set()
-    low, raw = representation(model, hits, citations=layout_citations)
+    layout_citations = {site for key, site in source_uses.items()
+                        if key in ('vsam', 'relational_sql', 'ims_store', 'hierarchical_segments')}
+    low, raw = representation(model, source_uses, citations=layout_citations)
     if raw['code_page_evidence'] != 'none':
         raw['code_page_evidence'] = [site for value in raw['code_page_evidence'] if (site := resolve(value))] or 'not available'
     for key in ('indexed_file_layouts', 'alternate_index_layouts'):
@@ -10131,7 +10540,8 @@ def rate(model, registers, *, coverage='standalone'):
         raw['flags'] = raw['flags'] if raw['flags'] != 'none' else 'unknown'
     result(3, low, 4 if inside_unreadable else low, raw, 'Some INSIDE source could not be read' if inside_unreadable else '',
            'compute_metrics.py representation: INSIDE fixed-format declarations, EBCDIC paths and SORT operands; '
-           f'regexes {QUERIES["vsam"]} / {QUERIES["relational_sql"]} / {QUERIES["ims"]}',
+           f'typed technology operations and definitions checked with {QUERIES["vsam"]} / '
+           f'{QUERIES["relational_sql"]} / {QUERIES["ims"]}',
            label_basis='Source declarations and control operands indicate data stores and representation flags, not deployed encoding',
            source_sites=layout_citations, limitations=inside_gaps,
            causes=tuple(cause for cause in inventory_causes if cause.startswith('Unreadable INSIDE')))
@@ -10272,7 +10682,7 @@ def rate(model, registers, *, coverage='standalone'):
            basis=[*matched, *batch_steps, *entry_edges, *online_edges, *stateful_rows, *menu_transitions],
            needs=d4_needs, limitations=[*inside_gaps, *d4_limits], causes=d4_causes)
 
-    confirmed_layers = [key for key in ('generator_4gl', 'cics_commands', 'bms_maps', 'ims') if hits[key]['source']]
+    confirmed_layers = [key for key in ('generator_4gl', 'cics_commands', 'bms_maps', 'ims') if key in source_uses]
     product_sites = scheduler_product_sites(model)
     if product_sites:
         confirmed_layers.append('scheduler_product')
@@ -10310,9 +10720,12 @@ def rate(model, registers, *, coverage='standalone'):
             if site := resolve(examples.get((key, scope), '')):
                 raw[f'{key}_{scope}_example'] = site
         raw[f'{key}_query'] = QUERIES[key]
-    layer_sites = product_sites.union(examples.values(), *(vendor_calls[name_] for name_ in source_less))
+        if key in source_uses and (site := resolve(source_uses[key])):
+            raw[f'{key}_source_use_example'] = site
+    layer_sites = product_sites.union(examples.values(), source_uses.values(), *(vendor_calls[name_] for name_ in source_less))
     result(5, low, high, raw, 'Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage',
            'Python technology regexes in raw_metric over readable source, catalogue and OUTSIDE evidence; '
+           'rated source hits require typed operations or definitions, which can also show use without a query match; '
            'scheduler_definitions checks explicit product markers on definitions that bind to base jobs; '
            'literal CEE CALL operands matched to complete COBOL PROGRAM-ID names across both sides, including archives',
            label_basis=('Source shows platform use, but source-less vendor calls may belong to the base runtime'
