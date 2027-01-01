@@ -1,8 +1,43 @@
 # CardDemo complexity assessment
 
-[1. Summary](#1-summary) · [2. Languages and adapters](#2-languages-and-adapters) · [3. Control flow](#3-control-flow) · [4. Dimension ratings](#4-dimension-ratings) · [5. Complexity concentration](#5-complexity-concentration) · [6. Complexity profile](#6-complexity-profile) · [7. Internal structure](#7-internal-structure) · [8. Workflow analysis](#8-workflow-analysis) · [9. Integrations](#9-integrations) · [10. Dead code](#10-dead-code) · [11. Coupling to OUTSIDE](#11-coupling-to-outside) · [12. Size basis](#12-size-basis) · [13. Representation](#13-representation) · [14. Readiness](#14-readiness) · [15. Gaps and validation backlog](#15-gaps-and-validation-backlog) · [16. Ambiguities](#16-ambiguities)
+<nav aria-label="Assessment parts">
+<p><strong>Assessment parts</strong></p>
+<ul style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0.25rem 1.5rem;">
+  <li><a href="#1-summary" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">1. Summary</a></li>
+  <li><a href="#2-languages-and-adapters" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">2. Languages and adapters</a></li>
+  <li><a href="#3-control-flow" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">3. Control flow</a></li>
+  <li><a href="#4-dimension-ratings" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">4. Dimension ratings</a></li>
+  <li><a href="#5-complexity-concentration" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">5. Complexity concentration</a></li>
+  <li><a href="#6-complexity-profile" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">6. Complexity profile</a></li>
+  <li><a href="#7-internal-structure" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">7. Internal structure</a></li>
+  <li><a href="#8-workflow-analysis" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">8. Workflow analysis</a></li>
+  <li><a href="#9-integrations" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">9. Integrations</a></li>
+  <li><a href="#10-dead-code" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">10. Dead code</a></li>
+  <li><a href="#11-coupling-to-outside" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">11. Coupling to OUTSIDE</a></li>
+  <li><a href="#12-size-basis" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">12. Size basis</a></li>
+  <li><a href="#13-representation" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">13. Representation</a></li>
+  <li><a href="#14-readiness" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">14. Readiness</a></li>
+  <li><a href="#15-gaps-and-validation-backlog" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">15. Gaps and validation backlog</a></li>
+  <li><a href="#16-ambiguities" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">16. Ambiguities</a></li>
+</ul>
+</nav>
 
-[Units](units.csv) · [Paragraphs](paragraphs.csv) · [Call edges](call-edges.csv) · [Dead code](dead-code.csv) · [Integrations](integrations.csv) · [Workflows](workflows.csv) · [Gaps](gaps.csv) · [Backlog](backlog.csv) · [Dimensions](dimensions.csv) · [Score](score.csv) · [Offline visual report](report.html)
+<nav aria-label="Registers and report">
+<p><strong>Registers and report</strong></p>
+<ul style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 0.25rem 1.5rem;">
+  <li><a href="units.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Units</a></li>
+  <li><a href="paragraphs.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Paragraphs</a></li>
+  <li><a href="call-edges.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Call edges</a></li>
+  <li><a href="dead-code.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Dead code</a></li>
+  <li><a href="integrations.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Integrations</a></li>
+  <li><a href="workflows.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Workflows</a></li>
+  <li><a href="gaps.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Gaps</a></li>
+  <li><a href="backlog.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Backlog</a></li>
+  <li><a href="dimensions.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Dimensions</a></li>
+  <li><a href="score.csv" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Score</a></li>
+  <li><a href="report.html" style="display: flex; align-items: center; min-width: 44px; min-height: 44px;">Offline visual report</a></li>
+</ul>
+</nav>
 
 ## 1. Summary
 
@@ -26,7 +61,7 @@ Five facts explain the score and its width:
 
 The evidence confirms the languages and formats that make up the application, but it does not establish the deployed compiler, operating system release, or scheduler.
 
-The script measures Common Business-Oriented Language (COBOL), Job Control Language (JCL), Basic Mapping Support (BMS) for the 3270 screen layouts, and CICS System Definition (CSD) resources. Control statements include those for Access Method Services (`IDCAMS`), `SORT` and the CICS definition utility `DFHCSDUP`. [Unit lines](units.csv), [support counts (D1)](dimensions.csv) and [dead-line basis](dead-code.csv) reconcile the rows below. From the repository root, the unit command is [`python3 -B docs/complexity/tools/compute_metrics.py metrics --pass 2 --evidence "$E" --write units.csv,paragraphs.csv,call-edges.csv`](tools/compute_metrics.py) when all three outputs can be written. Part 12 gives the inventory, input and output guards, and the score command that counts distinct supporting members. The dead-code ledger supplies net lines. Active and dead columns are separate measures, not complements; unreachable text can be inside an active unit.
+The script measures Common Business-Oriented Language (COBOL), Job Control Language (JCL), Basic Mapping Support (BMS) for the 3270 screen layouts, and CICS System Definition (CSD) resources. Control statements include those for Access Method Services (`IDCAMS`), `SORT` and the CICS definition utility `DFHCSDUP`. [Unit lines](units.csv), [support counts (D1)](dimensions.csv) and [dead-line basis](dead-code.csv) reconcile the rows below. From the repository root, the unit command is [`python3 -B docs/complexity/tools/compute_metrics.py metrics --pass 2 --evidence "$E" --write units.csv`](tools/compute_metrics.py). Part 12 gives the inventory, the guards that run this command independently for each output, and the score command that counts distinct supporting members. The dead-code ledger supplies net lines. Active and dead columns are separate measures, not complements; unreachable text can be inside an active unit.
 
 | Language | Active own lines | Active support lines | Active total | Dead net lines | Adapter | Rule |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -83,20 +118,20 @@ The D2 rating floor uses **separate** inputs: A is 0 as a mathematical floor (no
 
 Volume, data representation, execution and dataset sharing close their score bands, while the remaining dimensions contribute uncertainty rather than a single-point estimate.
 
-[Dimensions](dimensions.csv) holds the raw measures, complete evidence and GAP IDs; [gaps](gaps.csv) explains each limiting item. Rating endpoints are inclusive. A numeric band 0 is not a claim that a feature is absent. The two score bounds are the sums of weight times the corresponding rating divided by four. Evidence assessed is the weight of exact dimensions out of the full model.
+[Dimensions](dimensions.csv) holds the raw measures, complete evidence and GAP IDs; [gaps](gaps.csv) explains each limiting item. The table shows selected raw metrics. List entries use separate numbered keys. Rating endpoints are inclusive. A numeric band 0 is not a claim that a feature is absent. The two score bounds are the sums of weight times the corresponding rating divided by four. Evidence assessed is the weight of exact dimensions out of the full model.
 
 | D | Dimension | Weight | Rating | Raw metrics | Method / label | Evidence | Why open |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Active non-blank, non-comment lines in ACTIVE units, all languages | 5 | [1,1] | inside_files=148; outside_files=19; unattributed_files=0; unreadable_inside=0; all_unit_lines=15953; documented_with_support_lines=26838; documented_unit_band=1; documented_with_support_band=2; confirmed_units=18; confirmed_lines=11223; documented_units=45; documented_lines=14727; every_job_units=59; every_job_lines=15538 | script / INFERRED | Sum of `active_lines` in units.csv by activation closure; distinct supporting members counted once by fixed-format readers | Exact band |
+| 1 | Active non-blank, non-comment lines in ACTIVE units, all languages | 5 | [1,1] | inside_files=148; outside_files=19; unattributed_files=0; unreadable_inside=0; all_unit_lines=15953; documented_with_support_lines=26838; documented_unit_band=1; documented_with_support_band=2; confirmed_units=18; confirmed_lines=11223; documented_units=45; documented_lines=14727; every_job_units=59; every_job_lines=15538; variant_added_member_1=samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/MFCATLG1.JCL | script / INFERRED | Sum of `active_lines` in units.csv by activation closure; distinct supporting members counted once by fixed-format readers | Exact band |
 | 2 | Control flow | 10 | [3,4] | a_floor=0.0; b_floor=69.6; b_floor_numerator=11109; b_floor_denominator=15953; confirmed_a=62.4; confirmed_b=99.0; documented_a=57.7; documented_b=93.5; every_job_a=54.6; every_job_b=92.1 | script / INFERRED | `vg`, `vg_floor`, `evg` and `active_lines` in units.csv; confirmed roots with all INSIDE unit lines as upper denominator | No adequate compiler control-flow graph; essential complexity is an estimate; GAP-0162 |
-| 3 | Data | 10 | [4,4] | stores=vsam; store_count=1; flags=packed_binary,redefines,undefined_or_mixed_code_page,unkeyed_tables,byte_offsets; flag_count=5; tables=0; packed_fields=545; redefines=554; occurs=29; unkeyed_tables=29; filler_fields=1605; fields=7331; filler_share=21.9; indexed_keys=FD-ACCT-ID,FD-CARD-NUM,FD-CUST-ID,FD-DISCGRP-KEY,FD-TRAN-CAT-KEY,FD-TRAN-TYPE,FD-TRANS-ID,FD-TRNXS-ID,FD-XREF-ACCT-ID,FD-XREF-CARD-NUM; alternate_indexes=3 | script / INFERRED | INSIDE fixed-format declarations, EBCDIC paths and SORT operands;  regexes DEFINE\s+CLUSTER\|ORGANIZATION\s+IS\s+INDEXED / EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b | Exact band |
+| 3 | Data | 10 | [4,4] | stores_1=vsam; store_count=1; flags_1=packed_binary; flags_2=redefines; flags_3=undefined_or_mixed_code_page; flags_4=unkeyed_tables; flags_5=byte_offsets; flag_count=5; tables=0; packed_fields=545; redefines=554; occurs=29; unkeyed_tables=29; filler_fields=1605; fields=7331; filler_share=21.9; indexed_keys_1=FD-ACCT-ID; indexed_keys_2=FD-CARD-NUM; indexed_keys_3=FD-CUST-ID; indexed_keys_4=FD-DISCGRP-KEY; indexed_keys_5=FD-TRAN-CAT-KEY; indexed_keys_6=FD-TRAN-TYPE; indexed_keys_7=FD-TRANS-ID; indexed_keys_8=FD-TRNXS-ID; indexed_keys_9=FD-XREF-ACCT-ID; indexed_keys_10=FD-XREF-CARD-NUM; alternate_indexes=3 | script / INFERRED | INSIDE fixed-format declarations, EBCDIC paths and SORT operands;  regexes DEFINE\s+CLUSTER\|ORGANIZATION\s+IS\s+INDEXED / EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b | Exact band |
 | 4 | Execution model | 5 | [4,4] | online_units=18; batch_units=27; online_lines=11223; batch_lines=3504; online_unit_share=40.0; online_line_share=76.2; batch_unit_share=60.0; batch_line_share=23.8; stateful=yes; multi_path=yes; confirmed_online_handlers≥17 | script / INFERRED | Enabled base transaction entries, handler `RETURN` with `TRANSID` and `COMMAREA`, menu-table and same-screen `XCTL` alternatives, and daily job roots | Exact band; open items do not change it; GAP-0115, GAP-0151–GAP-0159, GAP-0416–GAP-0423 |
 | 5 | Proprietary and platform layers beyond the base language | 10 | [2,3] | CICS commands, BMS maps; vendor layer uncertain. All scoped query counts and expressions are in part 2. | script / INFERRED | Actual scoped queries and hits in part 2 | Source-less vendor routines may be part of the base language runtime; unreadable source, if any, limits coverage; GAP-0163 |
 | 6 | Scheduled units / steps / gates | 10 | [0,4] | scheduled_units=unknown; scheduled_steps=unknown; scheduled_gates=unknown; scheduled_known_gate_floor=unknown; scheduled_conditional_steps=unknown; scheduled_unknown_wait_or_day_rows=unknown; documented_batch_units=24; documented_batch_steps=104; documented_batch_gates=unknown; documented_batch_known_gate_floor=5; documented_batch_conditional_steps=5; documented_batch_unknown_wait_or_day_rows=104; submitted_batch_units=4; submitted_batch_steps=3; submitted_batch_gates=unknown; submitted_batch_known_gate_floor=0; submitted_batch_conditional_steps=0; submitted_batch_unknown_wait_or_day_rows=3; single_job_units=16; single_job_steps=15; single_job_gates=unknown; single_job_known_gate_floor=0; single_job_conditional_steps=0; single_job_unknown_wait_or_day_rows=15 | script / REQUIRES-SME | workflows.csv grouped by wf_kind and job occurrence;  scheduler query \b(CONTROL-?M\|CTM[A-Z]*\|CA-?7\|OPC\|TWS\|ZEKE\|AUTOSYS\|JOBTRAC\|SCHEDULE\|CALENDAR)\b over evidence | No confirmed scheduled workflow was found, and the schedule and calendar are not supplied; GAP-0005, GAP-0010, GAP-0012, GAP-0017, GAP-0019, GAP-0021, GAP-0023, GAP-0025–GAP-0026, GAP-0030, GAP-0160–GAP-0161 |
 | 7 | Distinct external endpoints | 10 | [0,4] | confirmed_endpoints=1; candidate_endpoints=1 | script / REQUIRES-SME | integrations.csv distinct endpoint where allowed endpoint type and d7_scope=confirmed;  gaps.csv D7 limits | A missing integration input, source, or dataset producer/consumer can hide further endpoints; GAP-0007–GAP-0008, GAP-0011, GAP-0115, GAP-0167, GAP-0175–GAP-0190, GAP-0375 |
 | 8 | OUTSIDE calls | 15 | [1,4] | neighbours=1; established_crossings=1; possible_crossings=56; crossing_cycles=0; possible_crossing_cycles=0; opaque_outside_evidence=yes; estate_coverage=standalone | script / REQUIRES-SME | call-edges.csv distinct directed crossing pairs;  literal/resolved sites establish the edge;  strongly connected components span the boundary | Unreadable compiled and binary archive members, possible crossings and a live target with no source can change the band; GAP-0035–GAP-0042, GAP-0045–GAP-0046, GAP-0048–GAP-0050, GAP-0053, GAP-0055, GAP-0058–GAP-0061, GAP-0068–GAP-0069, GAP-0071, GAP-0073–GAP-0074, GAP-0077, GAP-0080–GAP-0081, GAP-0084–GAP-0086, GAP-0091–GAP-0092, GAP-0095, GAP-0099, GAP-0103, GAP-0105, GAP-0107, GAP-0109, GAP-0111, GAP-0115–GAP-0132, GAP-0139, GAP-0146–GAP-0159, GAP-0376–GAP-0393, GAP-0400–GAP-0415, GAP-0422–GAP-0425, GAP-0488 |
 | 9 | Tables and IMS segments shared with OUTSIDE | 15 | [0,4] | shared_database_objects=0; relational_sql_source_hits=0; ims_source_hits=0 | script / REQUIRES-SME | INSIDE regexes EXEC\s+SQL\|DCLGEN\|CREATE\s+TABLE\|DB2(CONN\|ENTRY\|TRAN) / EXEC\s+DLI\|CBLTDLI\|AIBTDLI\|\bPSB\b\|\bDBD\b;  integrations.csv shared-database-object;  gaps.csv D9 limits | Missing source or unresolved database objects can change the band; GAP-0115 |
-| 10 | Dataset names shared with OUTSIDE | 10 | [4,4] | shared_dataset_names=73; unit_dataset_names=73; definition_only_names=142; dataset_names=215; fragile_handoff=unproved | script / INFERRED | integrations.csv shared-dataset rows; units.csv `dsn_refs`; catalogue entry and CICS `DSNAME` scans over INSIDE evidence | Exact band; open items do not change it; GAP-0004, GAP-0011, GAP-0191–GAP-0192 |
+| 10 | Dataset names shared with OUTSIDE | 10 | [4,4] | shared_dataset_names=73; unit_dataset_names=73; definition_only_names=142; dataset_names=215; fragile_handoff=unproved; definition_only_literal_1=AWS.M2.CARDDEMO.BIND | script / INFERRED | integrations.csv shared-dataset rows; units.csv `dsn_refs`; catalogue entry and CICS `DSNAME` scans over INSIDE evidence | Exact band; open items do not change it; GAP-0004, GAP-0011, GAP-0191–GAP-0192 |
 
 ## 5. Complexity concentration
 
@@ -292,16 +327,28 @@ Each list breaks ties by V(G), then own lines, then UNIT ID ascending; no missin
 
 **Hotspot quadrant**, scaled to the largest unit line count and V(G) in [units.csv](units.csv) (same hotspot order as part 7 and [report view 3](report.html#view-3)). Coordinates are fractions of those maxima; quadrants are not rating bands.
 
+The diagrams can be rendered as separate SVG images. To embed them inline instead, give each Mermaid render a unique SVG ID (with the CLI, render each block with a distinct `--svgId`) so its accessible title, description and markers resolve within that diagram.
+
 ```mermaid
+---
+config:
+  themeVariables:
+    quadrantPointFill: '#24292f'
+  quadrantChart:
+    useMaxWidth: false
+    pointLabelFontSize: 0
+---
 quadrantChart
     title Essential complexity hotspots
+    accTitle: Hotspot quadrant by lines and V(G)
+    accDescr: COACTUPC is at the maximum on both axes. The other nine hotspots are below half of both maxima. The point key gives each unit's coordinates.
     x-axis 0 lines --> 3368 lines
     y-axis "0 V(G)" --> "662 V(G)"
     quadrant-1 Long and branch-heavy
     quadrant-2 Short and branch-heavy
     quadrant-3 Short with fewer branches
     quadrant-4 Long with fewer branches
-    COACTUPC: [1.00000, 1.00000]
+    COACTUPC: [1, 1]
     COCRDUPC: [0.35451, 0.31571]
     COCRDLIC: [0.32452, 0.24471]
     COCRDSLC: [0.19062, 0.13897]
@@ -312,6 +359,21 @@ quadrantChart
     COUSR00C: [0.15766, 0.16163]
     COTRN00C: [0.15707, 0.16012]
 ```
+
+**Point key:** COACTUPC is at the upper-right maximum (3,368 lines and V(G) 662); the other nine points are in the lower left. Points share the same scale and are unlabelled in the plot so the cluster stays readable. In particular, COUSR00C and COTRN00C nearly coincide.
+
+| Hotspot | Lines / 3368 (x) | V(G) / 662 (y) |
+| --- | ---: | ---: |
+| COACTUPC | 1 | 1 |
+| COCRDUPC | 0.35451 | 0.31571 |
+| COCRDLIC | 0.32452 | 0.24471 |
+| COCRDSLC | 0.19062 | 0.13897 |
+| CBSTM03B | 0.04810 | 0.02568 |
+| COACTVWC | 0.20873 | 0.11934 |
+| CBSTM03A | 0.23278 | 0.06798 |
+| CBTRN03C | 0.16182 | 0.07402 |
+| COUSR00C | 0.15766 | 0.16163 |
+| COTRN00C | 0.15707 | 0.16012 |
 
 **Within each component** ([units.csv](units.csv)): use documented-active rows (`active=yes`) with nonblank script measurements in `vg`. Divide the sum for the two highest-V(G) units by the component's total measured active V(G). If only two units are measured, use the largest alone because the pair would always account for 100%. Break ties by own lines descending, then UNIT ID ascending. With fewer than two measured active units, the comparison is N/A.
 
@@ -334,7 +396,7 @@ The even-split share is the number of leading units divided by the number of mea
 
 Confirmed transaction definitions and documented manual jobs provide the starting points, while variable targets account for an additional layer of possible reachability.
 
-[Call edges](call-edges.csv) has **512 endpoint/kind rows** and **699 statement sites counting all aligned entries**; some sites appear on several candidate rows. An established edge has at least one literal or resolved site, whereas a possible edge has only candidate sites. The documented live set propagates roots through literal calls and step or proc invocations, not variable-only targets. The generated job is a root in the documented scenario because the report program constructs and writes it to a queue, not because execution was observed. The confirmed-root scenario does not assume that submission.
+[Call edges](call-edges.csv) has **512 endpoint/kind rows** and **699 statement sites counting all aligned entries**; some sites appear on several candidate rows. An established edge has at least one literal or resolved site, whereas a possible edge has only candidate sites. The documented live set follows literal calls and job steps, not variable-only targets. A step written in a JCL procedure (proc) contributes only when a recorded top-level invocation root is live; the proc's own live status is not enough. The generated job is a root in the documented scenario because the report program constructs and writes it to a queue, not because execution was observed. The confirmed-root scenario does not assume that submission.
 
 | Root evidence | Count and interpretation |
 | --- | --- |
@@ -376,48 +438,119 @@ Confirmed transaction definitions and documented manual jobs provide the startin
 | Documented | 45 | 14,727 |
 | Every runnable job | 59 | 15,538 |
 
-**Top-level call graph** ([units.csv](units.csv), [call-edges.csv](call-edges.csv)): between-component established edges are shown; return-to-transaction edges and same-component edges are omitted from this drawing only. `XCTL` transfers control to another program without a normal return; it is not a COBOL `CALL`.
+**Top-level call graph** ([units.csv](units.csv), [call-edges.csv](call-edges.csv)): solid arrows show established relationships from definitions, documented manual entry points or source statements, not observed runs. The panels share component names; they omit same-component edges and return-to-transaction edges. Possible transfers are listed separately below.
+
+**Entry points.** Enabled transaction definitions map to six ONLINE components and to a missing handler for CDV1. The manual job lists name jobs in BATCH-DAILY and BATCH-SETUP.
 
 ```mermaid
+---
+config:
+  look: classic
+  htmlLabels: false
+  themeVariables:
+    fontSize: 16px
+  flowchart:
+    nodeSpacing: 16
+    rankSpacing: 14
+    padding: 10
+---
 flowchart LR
-  Entry["Enabled transaction mappings"]
-  Manual["Manual job lists"]
-  Missing["CDV1: handler missing"]
-  BATCH_DAILY["BATCH-DAILY"]
-  BATCH_SETUP["BATCH-SETUP"]
-  BATCH_UNLISTED["BATCH-UNLISTED"]
-  ONLINE_ACCOUNT["ONLINE-ACCOUNT"]
-  ONLINE_CARD["ONLINE-CARD"]
-  ONLINE_NAV["ONLINE-NAV"]
-  ONLINE_REPORT["ONLINE-REPORT"]
-  ONLINE_TRANSACTION["ONLINE-TRANSACTION"]
-  ONLINE_USER["ONLINE-USER"]
-  SHARED["SHARED"]
-  Entry --> ONLINE_ACCOUNT
-  Entry --> ONLINE_CARD
-  Entry --> ONLINE_NAV
-  Entry --> ONLINE_REPORT
-  Entry --> ONLINE_TRANSACTION
-  Entry --> ONLINE_USER
+  accTitle: CardDemo entry point mappings
+  accDescr: Enabled transactions lead to six online components and to CDV1's missing handler. The manual lists name daily and setup jobs.
+  Entry["Enabled<br/>transactions"]
+  Manual["Manual<br/>job lists"]
+  Missing["CDV1:<br/>handler missing"]
+  Entry --> ONLINE_ACCOUNT["ONLINE-ACCOUNT"]
+  Entry --> ONLINE_CARD["ONLINE-CARD"]
+  Entry --> ONLINE_NAV["ONLINE-NAV"]
+  Entry --> ONLINE_REPORT["ONLINE-REPORT"]
+  Entry --> ONLINE_TRANSACTION["ONLINE-TRANSACTION"]
+  Entry --> ONLINE_USER["ONLINE-USER"]
   Entry --> Missing
-  Manual --> BATCH_DAILY
-  Manual --> BATCH_SETUP
-  BATCH_DAILY -->|exec-proc| SHARED
-  BATCH_UNLISTED -->|exec-pgm| ONLINE_REPORT
-  BATCH_UNLISTED -->|exec-proc| SHARED
-  ONLINE_ACCOUNT -->|call| SHARED
-  ONLINE_CARD -->|xctl| ONLINE_NAV
-  ONLINE_NAV -->|xctl| ONLINE_ACCOUNT
-  ONLINE_NAV -->|xctl| ONLINE_CARD
-  ONLINE_NAV -->|xctl| ONLINE_REPORT
-  ONLINE_NAV -->|xctl| ONLINE_TRANSACTION
-  ONLINE_NAV -->|xctl| ONLINE_USER
-  ONLINE_REPORT -->|xctl| ONLINE_NAV
-  ONLINE_REPORT -->|call, exec-proc| SHARED
-  ONLINE_TRANSACTION -->|xctl| ONLINE_NAV
-  ONLINE_TRANSACTION -->|call| SHARED
-  ONLINE_USER -->|xctl| ONLINE_NAV
+  Manual --> BATCH_DAILY["BATCH-DAILY"]
+  Manual --> BATCH_SETUP["BATCH-SETUP"]
 ```
+
+**XCTL from navigation.** `XCTL` transfers control to another program without a normal return, unlike a COBOL `CALL`. ONLINE-NAV can transfer to ONLINE-ACCOUNT, ONLINE-CARD, ONLINE-REPORT, ONLINE-TRANSACTION and ONLINE-USER.
+
+```mermaid
+---
+config:
+  look: classic
+  htmlLabels: false
+  themeVariables:
+    fontSize: 16px
+  flowchart:
+    nodeSpacing: 16
+    rankSpacing: 14
+    padding: 10
+---
+flowchart LR
+  accTitle: Established transfers from online navigation
+  accDescr: ONLINE-NAV transfers control to account, card, report, transaction and user components without a normal return.
+  ONLINE_NAV["ONLINE-NAV"] --> ONLINE_ACCOUNT["ONLINE-ACCOUNT"]
+  ONLINE_NAV --> ONLINE_CARD["ONLINE-CARD"]
+  ONLINE_NAV --> ONLINE_REPORT["ONLINE-REPORT"]
+  ONLINE_NAV --> ONLINE_TRANSACTION["ONLINE-TRANSACTION"]
+  ONLINE_NAV --> ONLINE_USER["ONLINE-USER"]
+```
+
+**XCTL into navigation.** Established transfers into ONLINE-NAV come from ONLINE-CARD, ONLINE-REPORT, ONLINE-TRANSACTION and ONLINE-USER. These do not establish every return target within those components.
+
+```mermaid
+---
+config:
+  look: classic
+  htmlLabels: false
+  themeVariables:
+    fontSize: 16px
+  flowchart:
+    nodeSpacing: 16
+    rankSpacing: 14
+    padding: 10
+---
+flowchart LR
+  accTitle: Established transfers into online navigation
+  accDescr: Card, report, transaction and user components transfer control into ONLINE-NAV. Candidate-only transfers are listed separately.
+  ONLINE_CARD["ONLINE-CARD"] --> ONLINE_NAV["ONLINE-NAV<br/>transfer<br/>target"]
+  ONLINE_REPORT["ONLINE-REPORT"] --> ONLINE_NAV
+  ONLINE_TRANSACTION["ONLINE-TRANSACTION"] --> ONLINE_NAV
+  ONLINE_USER["ONLINE-USER"] --> ONLINE_NAV
+```
+
+**Program and procedure invocations.** BATCH-DAILY and BATCH-UNLISTED invoke procedures in SHARED. ONLINE-ACCOUNT, ONLINE-REPORT and ONLINE-TRANSACTION call programs in SHARED; ONLINE-REPORT also invokes a SHARED procedure. BATCH-UNLISTED runs a program in ONLINE-REPORT. The operation appears under the source component; repeated names denote the same component.
+
+```mermaid
+---
+config:
+  look: classic
+  htmlLabels: false
+  themeVariables:
+    fontSize: 16px
+  flowchart:
+    nodeSpacing: 16
+    rankSpacing: 14
+    padding: 10
+---
+flowchart LR
+  accTitle: Established program calls and job step invocations
+  accDescr: Daily and unlisted batch jobs and account, report and transaction programs invoke SHARED. Unlisted batch also runs a program in ONLINE-REPORT.
+  BATCH_PROGRAM["BATCH-UNLISTED<br/>EXEC PGM"] --> REPORT_TARGET["ONLINE-REPORT"]
+  BATCH_UNLISTED["BATCH-UNLISTED<br/>EXEC PROC"] --> SHARED["SHARED<br/>target for<br/>program and<br/>procedure calls"]
+  BATCH_DAILY["BATCH-DAILY<br/>EXEC PROC"] --> SHARED
+  ONLINE_ACCOUNT["ONLINE-ACCOUNT<br/>CALL"] --> SHARED
+  ONLINE_REPORT["ONLINE-REPORT<br/>CALL and EXEC PROC"] --> SHARED
+  ONLINE_TRANSACTION["ONLINE-TRANSACTION<br/>CALL"] --> SHARED
+```
+
+**Possible XCTL into ONLINE-NAV (not established).** Each row keys candidate-only transfers in [call-edges.csv](call-edges.csv) by source component. Each listed source can target each handler listed with it; no candidate establishes a transfer or adds a live root. ONLINE-CARD, ONLINE-TRANSACTION and ONLINE-USER have both established and possible transfers into ONLINE-NAV, but at different unit pairs.
+
+| Source component | Possible source programs → ONLINE-NAV handlers |
+| --- | --- |
+| ONLINE-ACCOUNT | COACTUPC, COACTVWC → COMEN01C |
+| ONLINE-CARD | COCRDSLC, COCRDUPC → COMEN01C |
+| ONLINE-TRANSACTION | COBIL00C, COTRN01C, COTRN02C → COMEN01C, COSGN00C |
+| ONLINE-USER | COUSR02C, COUSR03C → COADM01C, COSGN00C |
 
 **Cycles** ([call-edges.csv](call-edges.csv)): strongly connected groups can reach one another in both directions. Possible groups below require candidate sites to exist or to expand an established group; boundary groups are considered separately in part 11.
 
@@ -485,290 +618,206 @@ The two documented chains are manual sequences ([README.md:167-183], [README.md:
 | WF-001/50 | CREASTMT | 1 | STEP030 | COND | `(0,NE)` | [app/jcl/CREASTMT.JCL:66] |
 | WF-001/51 | CREASTMT | 1 | STEP040 | COND | `(0,NE)` | [app/jcl/CREASTMT.JCL:79] |
 
-**Five largest batch chains** ([workflows.csv](workflows.csv)), selected by expanded step count and then workflow ID, as in [report view 7](report.html#view-7). These diagrams show known within-chain order; no cross-day arrows are inferred. In WF-003 the nested `REPROC` unload precedes `SORT`, then the report program `CBTRN03C`. Its date input is passed inline, unlike the member job and proc defaults (GAP-0175) [app/cbl/CORPT00C.cbl:94-124], [app/proc/TRANREPT.prc:21-78].
+**Five largest batch chains** ([workflows.csv](workflows.csv)), selected by expanded step count and then workflow ID, as in [report view 7](report.html#view-7). These diagrams show known within-chain order; no cross-day arrows are inferred. In the manual chains, rounded nodes mark the start of each job run; only numbered nodes count as expanded steps.
 
-**WF-001 — CLOSEFIL (55 expanded steps).**
+**WF-001 — CLOSEFIL (55 expanded steps).** The manual daily chain starts at CLOSEFIL and ends at OPENFIL. The two TRANBKP runs bracket posting and interest calculation. The five `bypass test` labels correspond to the guarded steps at 26, 44 and 49–51 in the preceding table.
 
 ```mermaid
+---
+config:
+  flowchart:
+    useMaxWidth: false
+---
 flowchart TB
-  subgraph J1["CLOSEFIL · run 1"]
-    N1["1 CLCIFIL → SDSF"]
-  end
-  subgraph J2["ACCTFILE · run 1"]
-    N2["2 STEP05 → IDCAMS"]
-    N3["3 STEP10 → IDCAMS"]
-    N4["4 STEP15 → IDCAMS"]
-  end
-  subgraph J3["CARDFILE · run 1"]
-    N5["5 CLCIFIL → SDSF"]
-    N6["6 STEP05 → IDCAMS"]
-    N7["7 STEP10 → IDCAMS"]
-    N8["8 STEP15 → IDCAMS"]
-    N9["9 STEP40 → IDCAMS"]
-    N10["10 STEP50 → IDCAMS"]
-    N11["11 STEP60 → IDCAMS"]
-    N12["12 OPCIFIL → SDSF"]
-  end
-  subgraph J4["XREFFILE · run 1"]
-    N13["13 STEP05 → IDCAMS"]
-    N14["14 STEP10 → IDCAMS"]
-    N15["15 STEP15 → IDCAMS"]
-    N16["16 STEP20 → IDCAMS"]
-    N17["17 STEP25 → IDCAMS"]
-    N18["18 STEP30 → IDCAMS"]
-  end
-  subgraph J5["CUSTFILE · run 1"]
-    N19["19 CLCIFIL → SDSF"]
-    N20["20 STEP05 → IDCAMS"]
-    N21["21 STEP10 → IDCAMS"]
-    N22["22 STEP15 → IDCAMS"]
-    N23["23 OPCIFIL → SDSF"]
-  end
-  subgraph J6["TRANBKP · run 1"]
-    N24["24 PRC001 → IDCAMS"]
-    N25["25 STEP05 → IDCAMS"]
-    N26["26 STEP10 → IDCAMS · bypass test"]
-  end
-  subgraph J7["DISCGRP · run 1"]
-    N27["27 STEP05 → IDCAMS"]
-    N28["28 STEP10 → IDCAMS"]
-    N29["29 STEP15 → IDCAMS"]
-  end
-  subgraph J8["TCATBALF · run 1"]
-    N30["30 STEP05 → IDCAMS"]
-    N31["31 STEP10 → IDCAMS"]
-    N32["32 STEP15 → IDCAMS"]
-  end
-  subgraph J9["TRANTYPE · run 1"]
-    N33["33 STEP05 → IDCAMS"]
-    N34["34 STEP10 → IDCAMS"]
-    N35["35 STEP15 → IDCAMS"]
-  end
-  subgraph J10["DUSRSECJ · run 1"]
-    N36["36 PREDEL → IEFBR14"]
-    N37["37 STEP01 → IEBGENER"]
-    N38["38 STEP02 → IDCAMS"]
-    N39["39 STEP03 → IDCAMS"]
-  end
-  subgraph J11["POSTTRAN · run 1"]
-    N40["40 STEP15 → CBTRN02C"]
-  end
-  subgraph J12["INTCALC · run 1"]
-    N41["41 STEP15 → CBACT04C"]
-  end
-  subgraph J13["TRANBKP · run 2"]
-    N42["42 PRC001 → IDCAMS"]
-    N43["43 STEP05 → IDCAMS"]
-    N44["44 STEP10 → IDCAMS · bypass test"]
-  end
-  subgraph J14["COMBTRAN · run 1"]
-    N45["45 STEP05R → SORT"]
-    N46["46 STEP10 → IDCAMS"]
-  end
-  subgraph J15["CREASTMT · run 1"]
-    N47["47 DELDEF01 → IDCAMS"]
-    N48["48 STEP010 → SORT"]
-    N49["49 STEP020 → IDCAMS · bypass test"]
-    N50["50 STEP030 → IEFBR14 · bypass test"]
-    N51["51 STEP040 → CBSTM03A · bypass test"]
-  end
-  subgraph J16["TRANIDX · run 1"]
-    N52["52 STEP20 → IDCAMS"]
-    N53["53 STEP25 → IDCAMS"]
-    N54["54 STEP30 → IDCAMS"]
-  end
-  subgraph J17["OPENFIL · run 1"]
-    N55["55 OPCIFIL → SDSF"]
-  end
-  N1 --> N2
-  N2 --> N3
-  N3 --> N4
-  N4 --> N5
-  N5 --> N6
-  N6 --> N7
-  N7 --> N8
-  N8 --> N9
-  N9 --> N10
-  N10 --> N11
-  N11 --> N12
-  N12 --> N13
-  N13 --> N14
-  N14 --> N15
-  N15 --> N16
-  N16 --> N17
-  N17 --> N18
-  N18 --> N19
-  N19 --> N20
-  N20 --> N21
-  N21 --> N22
-  N22 --> N23
-  N23 --> N24
-  N24 --> N25
-  N25 --> N26
-  N26 --> N27
-  N27 --> N28
-  N28 --> N29
-  N29 --> N30
-  N30 --> N31
-  N31 --> N32
-  N32 --> N33
-  N33 --> N34
-  N34 --> N35
-  N35 --> N36
-  N36 --> N37
-  N37 --> N38
-  N38 --> N39
-  N39 --> N40
-  N40 --> N41
-  N41 --> N42
-  N42 --> N43
-  N43 --> N44
-  N44 --> N45
-  N45 --> N46
-  N46 --> N47
-  N47 --> N48
-  N48 --> N49
-  N49 --> N50
-  N50 --> N51
-  N51 --> N52
-  N52 --> N53
-  N53 --> N54
-  N54 --> N55
+  accTitle: WF-001 daily manual chain from CLOSEFIL to OPENFIL
+  accDescr: WF-001 has 17 job runs and 55 steps. TRANBKP runs before and after posting and interest calculation. Five labels identify steps with a bypass test.
+  J1(["CLOSEFIL · run 1"])
+  N1["1 CLCIFIL → SDSF"]
+  J2(["ACCTFILE · run 1"])
+  N2["2 STEP05 → IDCAMS"]
+  N3["3 STEP10 → IDCAMS"]
+  N4["4 STEP15 → IDCAMS"]
+  J3(["CARDFILE · run 1"])
+  N5["5 CLCIFIL → SDSF"]
+  N6["6 STEP05 → IDCAMS"]
+  N7["7 STEP10 → IDCAMS"]
+  N8["8 STEP15 → IDCAMS"]
+  N9["9 STEP40 → IDCAMS"]
+  N10["10 STEP50 → IDCAMS"]
+  N11["11 STEP60 → IDCAMS"]
+  N12["12 OPCIFIL → SDSF"]
+  J4(["XREFFILE · run 1"])
+  N13["13 STEP05 → IDCAMS"]
+  N14["14 STEP10 → IDCAMS"]
+  N15["15 STEP15 → IDCAMS"]
+  N16["16 STEP20 → IDCAMS"]
+  N17["17 STEP25 → IDCAMS"]
+  N18["18 STEP30 → IDCAMS"]
+  J5(["CUSTFILE · run 1"])
+  N19["19 CLCIFIL → SDSF"]
+  N20["20 STEP05 → IDCAMS"]
+  N21["21 STEP10 → IDCAMS"]
+  N22["22 STEP15 → IDCAMS"]
+  N23["23 OPCIFIL → SDSF"]
+  J6(["TRANBKP · run 1"])
+  N24["24 PRC001 → IDCAMS"]
+  N25["25 STEP05 → IDCAMS"]
+  N26["26 STEP10 → IDCAMS · bypass test"]
+  J7(["DISCGRP · run 1"])
+  N27["27 STEP05 → IDCAMS"]
+  N28["28 STEP10 → IDCAMS"]
+  N29["29 STEP15 → IDCAMS"]
+  J8(["TCATBALF · run 1"])
+  N30["30 STEP05 → IDCAMS"]
+  N31["31 STEP10 → IDCAMS"]
+  N32["32 STEP15 → IDCAMS"]
+  J9(["TRANTYPE · run 1"])
+  N33["33 STEP05 → IDCAMS"]
+  N34["34 STEP10 → IDCAMS"]
+  N35["35 STEP15 → IDCAMS"]
+  J10(["DUSRSECJ · run 1"])
+  N36["36 PREDEL → IEFBR14"]
+  N37["37 STEP01 → IEBGENER"]
+  N38["38 STEP02 → IDCAMS"]
+  N39["39 STEP03 → IDCAMS"]
+  J11(["POSTTRAN · run 1"])
+  N40["40 STEP15 → CBTRN02C"]
+  J12(["INTCALC · run 1"])
+  N41["41 STEP15 → CBACT04C"]
+  J13(["TRANBKP · run 2"])
+  N42["42 PRC001 → IDCAMS"]
+  N43["43 STEP05 → IDCAMS"]
+  N44["44 STEP10 → IDCAMS · bypass test"]
+  J14(["COMBTRAN · run 1"])
+  N45["45 STEP05R → SORT"]
+  N46["46 STEP10 → IDCAMS"]
+  J15(["CREASTMT · run 1"])
+  N47["47 DELDEF01 → IDCAMS"]
+  N48["48 STEP010 → SORT"]
+  N49["49 STEP020 → IDCAMS · bypass test"]
+  N50["50 STEP030 → IEFBR14 · bypass test"]
+  N51["51 STEP040 → CBSTM03A · bypass test"]
+  J16(["TRANIDX · run 1"])
+  N52["52 STEP20 → IDCAMS"]
+  N53["53 STEP25 → IDCAMS"]
+  N54["54 STEP30 → IDCAMS"]
+  J17(["OPENFIL · run 1"])
+  N55["55 OPCIFIL → SDSF"]
+
+  J1 --> N1 --> J2
+  J2 --> N2 --> N3 --> N4 --> J3
+  J3 --> N5 --> N6 --> N7 --> N8 --> N9 --> N10 --> N11 --> N12 --> J4
+  J4 --> N13 --> N14 --> N15 --> N16 --> N17 --> N18 --> J5
+  J5 --> N19 --> N20 --> N21 --> N22 --> N23 --> J6
+  J6 --> N24 --> N25 --> N26 --> J7
+  J7 --> N27 --> N28 --> N29 --> J8
+  J8 --> N30 --> N31 --> N32 --> J9
+  J9 --> N33 --> N34 --> N35 --> J10
+  J10 --> N36 --> N37 --> N38 --> N39 --> J11
+  J11 --> N40 --> J12
+  J12 --> N41 --> J13
+  J13 --> N42 --> N43 --> N44 --> J14
+  J14 --> N45 --> N46 --> J15
+  J15 --> N47 --> N48 --> N49 --> N50 --> N51 --> J16
+  J16 --> N52 --> N53 --> N54 --> J17
+  J17 --> N55
 ```
 
-**WF-002 — DUSRSECJ (49 expanded steps).**
+**WF-002 — DUSRSECJ (49 expanded steps).** The manual setup chain starts with DUSRSECJ and CLOSEFIL; OPENFIL precedes the final DEFGDGB run. No JCL step guards were found in this chain.
 
 ```mermaid
+---
+config:
+  flowchart:
+    useMaxWidth: false
+---
 flowchart TB
-  subgraph J1["DUSRSECJ · run 1"]
-    N1["1 PREDEL → IEFBR14"]
-    N2["2 STEP01 → IEBGENER"]
-    N3["3 STEP02 → IDCAMS"]
-    N4["4 STEP03 → IDCAMS"]
-  end
-  subgraph J2["CLOSEFIL · run 1"]
-    N5["5 CLCIFIL → SDSF"]
-  end
-  subgraph J3["ACCTFILE · run 1"]
-    N6["6 STEP05 → IDCAMS"]
-    N7["7 STEP10 → IDCAMS"]
-    N8["8 STEP15 → IDCAMS"]
-  end
-  subgraph J4["CARDFILE · run 1"]
-    N9["9 CLCIFIL → SDSF"]
-    N10["10 STEP05 → IDCAMS"]
-    N11["11 STEP10 → IDCAMS"]
-    N12["12 STEP15 → IDCAMS"]
-    N13["13 STEP40 → IDCAMS"]
-    N14["14 STEP50 → IDCAMS"]
-    N15["15 STEP60 → IDCAMS"]
-    N16["16 OPCIFIL → SDSF"]
-  end
-  subgraph J5["CUSTFILE · run 1"]
-    N17["17 CLCIFIL → SDSF"]
-    N18["18 STEP05 → IDCAMS"]
-    N19["19 STEP10 → IDCAMS"]
-    N20["20 STEP15 → IDCAMS"]
-    N21["21 OPCIFIL → SDSF"]
-  end
-  subgraph J6["XREFFILE · run 1"]
-    N22["22 STEP05 → IDCAMS"]
-    N23["23 STEP10 → IDCAMS"]
-    N24["24 STEP15 → IDCAMS"]
-    N25["25 STEP20 → IDCAMS"]
-    N26["26 STEP25 → IDCAMS"]
-    N27["27 STEP30 → IDCAMS"]
-  end
-  subgraph J7["TRANFILE · run 1"]
-    N28["28 CLCIFIL → SDSF"]
-    N29["29 STEP05 → IDCAMS"]
-    N30["30 STEP10 → IDCAMS"]
-    N31["31 STEP15 → IDCAMS"]
-    N32["32 STEP20 → IDCAMS"]
-    N33["33 STEP25 → IDCAMS"]
-    N34["34 STEP30 → IDCAMS"]
-    N35["35 OPCIFIL → SDSF"]
-  end
-  subgraph J8["DISCGRP · run 1"]
-    N36["36 STEP05 → IDCAMS"]
-    N37["37 STEP10 → IDCAMS"]
-    N38["38 STEP15 → IDCAMS"]
-  end
-  subgraph J9["TCATBALF · run 1"]
-    N39["39 STEP05 → IDCAMS"]
-    N40["40 STEP10 → IDCAMS"]
-    N41["41 STEP15 → IDCAMS"]
-  end
-  subgraph J10["TRANCATG · run 1"]
-    N42["42 STEP05 → IDCAMS"]
-    N43["43 STEP10 → IDCAMS"]
-    N44["44 STEP15 → IDCAMS"]
-  end
-  subgraph J11["TRANTYPE · run 1"]
-    N45["45 STEP05 → IDCAMS"]
-    N46["46 STEP10 → IDCAMS"]
-    N47["47 STEP15 → IDCAMS"]
-  end
-  subgraph J12["OPENFIL · run 1"]
-    N48["48 OPCIFIL → SDSF"]
-  end
-  subgraph J13["DEFGDGB · run 1"]
-    N49["49 STEP05 → IDCAMS"]
-  end
-  N1 --> N2
-  N2 --> N3
-  N3 --> N4
-  N4 --> N5
-  N5 --> N6
-  N6 --> N7
-  N7 --> N8
-  N8 --> N9
-  N9 --> N10
-  N10 --> N11
-  N11 --> N12
-  N12 --> N13
-  N13 --> N14
-  N14 --> N15
-  N15 --> N16
-  N16 --> N17
-  N17 --> N18
-  N18 --> N19
-  N19 --> N20
-  N20 --> N21
-  N21 --> N22
-  N22 --> N23
-  N23 --> N24
-  N24 --> N25
-  N25 --> N26
-  N26 --> N27
-  N27 --> N28
-  N28 --> N29
-  N29 --> N30
-  N30 --> N31
-  N31 --> N32
-  N32 --> N33
-  N33 --> N34
-  N34 --> N35
-  N35 --> N36
-  N36 --> N37
-  N37 --> N38
-  N38 --> N39
-  N39 --> N40
-  N40 --> N41
-  N41 --> N42
-  N42 --> N43
-  N43 --> N44
-  N44 --> N45
-  N45 --> N46
-  N46 --> N47
-  N47 --> N48
-  N48 --> N49
+  accTitle: WF-002 manual setup chain from DUSRSECJ to DEFGDGB
+  accDescr: WF-002 has 13 job runs and 49 steps. DUSRSECJ precedes CLOSEFIL, and OPENFIL precedes DEFGDGB. No step guards were found.
+  J1(["DUSRSECJ · run 1"])
+  N1["1 PREDEL → IEFBR14"]
+  N2["2 STEP01 → IEBGENER"]
+  N3["3 STEP02 → IDCAMS"]
+  N4["4 STEP03 → IDCAMS"]
+  J2(["CLOSEFIL · run 1"])
+  N5["5 CLCIFIL → SDSF"]
+  J3(["ACCTFILE · run 1"])
+  N6["6 STEP05 → IDCAMS"]
+  N7["7 STEP10 → IDCAMS"]
+  N8["8 STEP15 → IDCAMS"]
+  J4(["CARDFILE · run 1"])
+  N9["9 CLCIFIL → SDSF"]
+  N10["10 STEP05 → IDCAMS"]
+  N11["11 STEP10 → IDCAMS"]
+  N12["12 STEP15 → IDCAMS"]
+  N13["13 STEP40 → IDCAMS"]
+  N14["14 STEP50 → IDCAMS"]
+  N15["15 STEP60 → IDCAMS"]
+  N16["16 OPCIFIL → SDSF"]
+  J5(["CUSTFILE · run 1"])
+  N17["17 CLCIFIL → SDSF"]
+  N18["18 STEP05 → IDCAMS"]
+  N19["19 STEP10 → IDCAMS"]
+  N20["20 STEP15 → IDCAMS"]
+  N21["21 OPCIFIL → SDSF"]
+  J6(["XREFFILE · run 1"])
+  N22["22 STEP05 → IDCAMS"]
+  N23["23 STEP10 → IDCAMS"]
+  N24["24 STEP15 → IDCAMS"]
+  N25["25 STEP20 → IDCAMS"]
+  N26["26 STEP25 → IDCAMS"]
+  N27["27 STEP30 → IDCAMS"]
+  J7(["TRANFILE · run 1"])
+  N28["28 CLCIFIL → SDSF"]
+  N29["29 STEP05 → IDCAMS"]
+  N30["30 STEP10 → IDCAMS"]
+  N31["31 STEP15 → IDCAMS"]
+  N32["32 STEP20 → IDCAMS"]
+  N33["33 STEP25 → IDCAMS"]
+  N34["34 STEP30 → IDCAMS"]
+  N35["35 OPCIFIL → SDSF"]
+  J8(["DISCGRP · run 1"])
+  N36["36 STEP05 → IDCAMS"]
+  N37["37 STEP10 → IDCAMS"]
+  N38["38 STEP15 → IDCAMS"]
+  J9(["TCATBALF · run 1"])
+  N39["39 STEP05 → IDCAMS"]
+  N40["40 STEP10 → IDCAMS"]
+  N41["41 STEP15 → IDCAMS"]
+  J10(["TRANCATG · run 1"])
+  N42["42 STEP05 → IDCAMS"]
+  N43["43 STEP10 → IDCAMS"]
+  N44["44 STEP15 → IDCAMS"]
+  J11(["TRANTYPE · run 1"])
+  N45["45 STEP05 → IDCAMS"]
+  N46["46 STEP10 → IDCAMS"]
+  N47["47 STEP15 → IDCAMS"]
+  J12(["OPENFIL · run 1"])
+  N48["48 OPCIFIL → SDSF"]
+  J13(["DEFGDGB · run 1"])
+  N49["49 STEP05 → IDCAMS"]
+
+  J1 --> N1 --> N2 --> N3 --> N4 --> J2
+  J2 --> N5 --> J3
+  J3 --> N6 --> N7 --> N8 --> J4
+  J4 --> N9 --> N10 --> N11 --> N12 --> N13 --> N14 --> N15 --> N16 --> J5
+  J5 --> N17 --> N18 --> N19 --> N20 --> N21 --> J6
+  J6 --> N22 --> N23 --> N24 --> N25 --> N26 --> N27 --> J7
+  J7 --> N28 --> N29 --> N30 --> N31 --> N32 --> N33 --> N34 --> N35 --> J8
+  J8 --> N36 --> N37 --> N38 --> J9
+  J9 --> N39 --> N40 --> N41 --> J10
+  J10 --> N42 --> N43 --> N44 --> J11
+  J11 --> N45 --> N46 --> N47 --> J12
+  J12 --> N48 --> J13
+  J13 --> N49
 ```
 
-**WF-003 — TRNRPT00 (3 expanded steps).**
+**WF-003 — TRNRPT00 (3 expanded steps).** In the generated job, the nested `REPROC` unload precedes `SORT`, then the report program `CBTRN03C`. The job passes the date input inline, unlike the member job and proc defaults (GAP-0175) [app/cbl/CORPT00C.cbl:94-124], [app/proc/TRANREPT.prc:21-78].
 
 ```mermaid
 flowchart TB
+  accTitle: WF-003 generated TRNRPT00 job
+  accDescr: WF-003 unloads data through IDCAMS in REPROC, sorts it, and runs CBTRN03C with an inline date input.
   subgraph J1["TRNRPT00 · run 1"]
     N1["1 PRC001 → IDCAMS"]
     N2["2 STEP05R → SORT"]
@@ -778,10 +827,12 @@ flowchart TB
   N2 --> N3
 ```
 
-**WF-007 — PRTCATBL (3 expanded steps).**
+**WF-007 — PRTCATBL (3 expanded steps).** This standalone job runs IEFBR14, then IDCAMS, then SORT.
 
 ```mermaid
 flowchart TB
+  accTitle: WF-007 standalone PRTCATBL job
+  accDescr: In WF-007, DELDEF runs IEFBR14 before PRC001 runs IDCAMS. STEP10R then runs SORT.
   subgraph J1["PRTCATBL · run 1"]
     N1["1 DELDEF → IEFBR14"]
     N2["2 PRC001 → IDCAMS"]
@@ -791,10 +842,12 @@ flowchart TB
   N2 --> N3
 ```
 
-**WF-013 — TRANREPT (3 expanded steps).**
+**WF-013 — TRANREPT (3 expanded steps).** The standalone member job runs IDCAMS, then SORT, then CBTRN03C. Its date input is not supplied inline as in WF-003 (GAP-0175).
 
 ```mermaid
 flowchart TB
+  accTitle: WF-013 standalone TRANREPT member job
+  accDescr: In WF-013, IDCAMS unloads the data, SORT orders it, and CBTRN03C produces the report. Unlike the generated job, this member does not pass the date input inline.
   subgraph J1["TRANREPT · run 1"]
     N1["1 PRC001 → IDCAMS"]
     N2["2 STEP05R → SORT"]
@@ -849,7 +902,7 @@ The source confirms one queue for report jobs and shows that batch jobs address 
 | INT-0001 | JOBS (queue) | confirmed | outbound / CICS transient-data WRITEQ | wired | on report request | [app/cbl/CORPT00C.cbl:462-535], [app/csd/CARDDEMO.CSD:499-503]; GAP-0168 |
 | INT-0075 | CICSAWSA (system) | candidate | outbound / SDSF operator command | unknown | unknown | [app/jcl/CARDFILE.jcl:22], [app/jcl/CARDFILE.jcl:26-27]; GAP-0160, GAP-0167 |
 
-**Mechanism and direction** (aligned per-use fields in [integrations.csv](integrations.csv), including dataset uses). Static bindings are resolved from proc expansion, symbol/default substitution and DD overrides, then tied to utility operands, COBOL input/output operations (including called programs) or CICS file resources. `DISP=SHR` shows shared allocation, not a read. An unknown direction is not proof against a reader or writer. Failure handling is `wired` only if the code checks and takes a defined path, `fail-closed` if it terminates, and otherwise `unknown`. Source evidence does not give a deployed schedule for shared uses.
+**Mechanism and direction** (aligned per-use fields in [integrations.csv](integrations.csv), including dataset uses). For each object, a use is counted once per owning unit, mechanism and OUTSIDE peer. A slash joins directions recorded for the same use. Static bindings are resolved from proc expansion, symbol/default substitution and DD overrides, then tied to utility operands, COBOL input/output operations (including called programs) or CICS file resources. `DISP=SHR` shows shared allocation, not a read. An unknown direction is not proof against a reader or writer. Failure handling is `wired` only if the code checks and takes a defined path, `fail-closed` if it terminates, and otherwise `unknown`. Source evidence does not give a deployed schedule for shared uses.
 
 | Mechanism | Recorded use directions |
 | --- | --- |
@@ -865,7 +918,7 @@ The source confirms one queue for report jobs and shows that batch jobs address 
 | JCL IEBGENER | write/create: 2 |
 | JCL SORT | read: 17; write/create: 15 |
 | JCL allocation | unknown: 47 |
-| JCL disposition | create: 8; delete: 8 |
+| JCL disposition | create: 6; delete: 6; delete/create: 2 |
 | SDSF operator command | outbound: 5 |
 | UniKix deployment copy | write: 10 |
 
@@ -873,7 +926,7 @@ The source confirms one queue for report jobs and shows that batch jobs address 
 
 Static searches distinguish known unreachable material from items that may still be used by a missing program, scheduler or dataset participant.
 
-[Dead-code register](dead-code.csv): **60 finding rows**, **122 items**, **1,569 net lines**, and **4 live-set passes** (new active units: **37/6/2/0**, including the final no-add pass). The live set grows from documented roots through literal edges. Each finding records its query, exact result, contrary reference when present and uncertainty. `DEAD-0001`–`DEAD-0004`, `DEAD-0006` and `DEAD-0035` are retired, not reused. The first five named datasets that Micro Focus jobs allocate to compiled programs; whether those programs read or write them is unknown, so each is a gap and not a finding (GAP-0007, GAP-0008, GAP-0175, GAP-0187, GAP-0189). No conclusion about runtime execution follows from a negative search.
+[Dead-code register](dead-code.csv): **60 finding rows**, **122 items**, **1,569 net lines**, and **4 live-set passes** (new active units: **37/7/1/0**, including the final no-add pass). The `run` row gives the replay: start from documented roots, then advance one breadth pass at a time using only the preceding pass's newly marked units. A proc step with explicit `none` has no base invocation root; missing or malformed invocation context is recorded in [gaps.csv](gaps.csv) and leaves the replay incomplete. Each finding records its query, exact result, contrary reference when present and uncertainty. `DEAD-0001`–`DEAD-0004`, `DEAD-0006` and `DEAD-0035` are retired, not reused. The first five named datasets that Micro Focus jobs allocate to compiled programs; whether those programs read or write them is unknown, so each is a gap and not a finding (GAP-0007, GAP-0008, GAP-0175, GAP-0187, GAP-0189). No conclusion about runtime execution follows from a negative search.
 
 | Class | Classification | Finding rows | Items | Net lines |
 | --- | --- | --- | --- | --- |
@@ -954,8 +1007,8 @@ The supplied **standalone** estate assumption is that no other application exist
 | INT-0035 | `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS` | VSAM cluster | MF!catalog/jcl/DISCGRP.jcl, MF!catalog/jcl/INTCALC.jcl, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/DISCGRP.jcl:54], [app/jcl/DISCGRP.jcl:58-59] |
 | INT-0036 | `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS.DATA` | VSAM data component | MF!catalog/jcl/DISCGRP.jcl, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/DISCGRP.jcl:33], [app/jcl/DISCGRP.jcl:36-49] |
 | INT-0037 | `AWS.M2.CARDDEMO.DISCGRP.VSAM.KSDS.INDEX` | VSAM index component | MF!catalog/jcl/DISCGRP.jcl, UK!migrated_app/jcl/DISCGRP, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/DISCGRP.jcl:33], [app/jcl/DISCGRP.jcl:36-49] |
-| INT-0038 | `AWS.M2.CARDDEMO.STATEMNT.HTML` | sequential dataset | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | [app/cbl/CBSTM03A.CBL:40], [app/cbl/CBSTM03A.CBL:293] |
-| INT-0039 | `AWS.M2.CARDDEMO.STATEMNT.PS` | sequential dataset | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | [app/cbl/CBSTM03A.CBL:39], [app/cbl/CBSTM03A.CBL:293] |
+| INT-0038 | `AWS.M2.CARDDEMO.STATEMNT.HTML` | sequential dataset | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | MF specifies deletion then creation: [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CREASTMT.JCL:66-71], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CREASTMT.JCL:92-96]. Base output binding: [app/cbl/CBSTM03A.CBL:40], [app/cbl/CBSTM03A.CBL:293]; UK deletion and output allocation: [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CREASTMT:72-77], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CREASTMT:98-102]. |
+| INT-0039 | `AWS.M2.CARDDEMO.STATEMNT.PS` | sequential dataset | MF!catalog/jcl/CREASTMT.JCL, UK!migrated_app/jcl/CREASTMT | no | Not established as a hand-off | MF specifies deletion then creation: [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CREASTMT.JCL:66], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CREASTMT.JCL:72-75], [samples/m2/mf/CardDemo_runtime.zip!catalog/jcl/CREASTMT.JCL:87-91]. Base output binding: [app/cbl/CBSTM03A.CBL:39], [app/cbl/CBSTM03A.CBL:293]; UK deletion and output allocation: [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CREASTMT:72], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CREASTMT:78-81], [samples/m2/unikix/UniKix_CardDemo_runtime_v1.zip!migrated_app/jcl/CREASTMT:93-97]. |
 | INT-0040 | `AWS.M2.CARDDEMO.SYSTRAN` | GDG base | MF!catalog/jcl/COMBTRAN.jcl, MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/INTCALC.jcl, UK!migrated_app/jcl/COMBTRAN, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/INTCALC, UK!migrated_app/jcl/MFCATLG1 | no | Not established as a hand-off | [app/jcl/COMBTRAN.jcl:22], [app/jcl/COMBTRAN.jcl:25-26] |
 | INT-0041 | `AWS.M2.CARDDEMO.TCATBALF.BKUP` | GDG base | MF!catalog/jcl/DEFGDGB.jcl, MF!catalog/jcl/PRTCATBL.jcl, UK!migrated_app/jcl/DEFGDGB, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/PRTCATBL | no | Not established as a hand-off | [app/jcl/DEFGDGB.jcl:21], [app/jcl/DEFGDGB.jcl:42-46] |
 | INT-0042 | `AWS.M2.CARDDEMO.TCATBALF.PS` | sequential dataset | MF!catalog/jcl/MFCATLG1.JCL, MF!catalog/jcl/TCATBALF.jcl, UK!bin/deploy_app, UK!migrated_app/jcl/MFCATLG1, UK!migrated_app/jcl/TCATBALF | no | Not established as a hand-off | [app/jcl/TCATBALF.jcl:54], [app/jcl/TCATBALF.jcl:56-57] |
@@ -1125,56 +1178,87 @@ for d in docs "$OUT" "$OUT/tools"; do
 done
 [ ! -d "$OUT" ] || find "$OUT" -type f -exec sha256sum {} + > "$WORK/protected.sha256"
 
+declare -A ready=()
+
 can_write() {
-  p="$OUT/$1"; d="${p%/*}"
+  local p="$OUT/$1" d
+  d="${p%/*}"
   if [ "$(cd "$d" 2>/dev/null && pwd -P)" = "$ROOT/$d" ] && [ -w "$d" ] && [ ! -L "$p" ] \
      && { [ ! -e "$p" ] || grep -qxF "$1" "$WORK/made.txt"; }; then return 0; fi
   echo "write $1" >> "$WORK/blocked.txt"; return 1
 }
+not_ready() { ready["$1"]=; }
 have() {
-  grep -qxF "$1" "$WORK/made.txt" && [ -f "$OUT/$1" ] && [ ! -L "$OUT/$1" ] && [ -r "$OUT/$1" ] \
+  [ "${ready[$1]:-}" = yes ] && [ -f "$OUT/$1" ] && [ ! -L "$OUT/$1" ] && [ -r "$OUT/$1" ] \
     && return 0
   echo "input $1" >> "$WORK/blocked.txt"; return 1
 }
 made() {
-  for f in "$@"; do [ -s "$OUT/$f" ] && [ ! -L "$OUT/$f" ] && echo "$f" >> "$WORK/made.txt"; done
+  [ -f "$OUT/$1" ] && [ -s "$OUT/$1" ] && [ ! -L "$OUT/$1" ] || return 1
+  if ! grep -qxF "$1" "$WORK/made.txt"; then
+    printf '%s\n' "$1" >> "$WORK/made.txt" || return 1
+  fi
+  ready["$1"]=yes
 }
 pick() {
-  t="$1"; shift; r=""; for f in "$@"; do "$t" "$f" && r="$r,$f"; done; echo "${r#,}"
+  local test="$1" f selected=""
+  shift
+  for f in "$@"; do
+    if "$test" "$f"; then selected="$selected,$f"; fi
+  done
+  printf '%s\n' "${selected#,}"
 }
 ```
 
-In the same shell, write the metric script only if `can_write tools/compute_metrics.py` succeeds, then record its completion with `made tools/compute_metrics.py`. Do not mark existing outputs or scripts as made. The first pass measures units and leaves unresolved keys for gap registration.
+Keep the same shell: `made.txt` records write ownership, while `ready` records which outputs completed their latest attempt and may be read through `have`. For each manual write, including the metric script and recorded registers, clear readiness with `not_ready`, check `can_write`, and call `made` only after the file was successfully written. Do not mark a protected file or an earlier result as complete. The first pass measures units and leaves unresolved keys for gap registration.
 
 ```bash
 E="$WORK/evidence.txt"
-REG="units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv"
+REG=(units.csv call-edges.csv gaps.csv workflows.csv integrations.csv dead-code.csv backlog.csv)
 
+generate() {
+  local f="$1" path="$OUT/$1" before="" after
+  shift
+  not_ready "$f"
+  can_write "$f" && have tools/compute_metrics.py || return 1
+  # The producer atomically replaces the output, even when the bytes match.
+  if { [ ! -e "$path" ] || before="$(stat -c '%d:%i' -- "$path")"; } \
+     && python3 -B "$OUT/tools/compute_metrics.py" "$@" --write "$f" \
+     && [ -f "$path" ] && [ ! -L "$path" ] \
+     && after="$(stat -c '%d:%i' -- "$path")" && [ "$after" != "$before" ] \
+     && made "$f"; then return 0; fi
+  echo "generate $f" >> "$WORK/blocked.txt"; return 1
+}
 metrics() {
-  W="$(pick can_write units.csv paragraphs.csv call-edges.csv)"
-  [ -n "$W" ] && have tools/compute_metrics.py \
-    && python3 -B docs/complexity/tools/compute_metrics.py metrics --pass "$1" --evidence "$E" --write "$W" \
-    && made ${W//,/ }
+  local f status=0
+  for f in units.csv paragraphs.csv call-edges.csv; do
+    generate "$f" metrics --pass "$1" --evidence "$E" || status=1
+  done
+  return "$status"
 }
 score() {
-  W="$(pick can_write dimensions.csv score.csv)"
-  [ -n "$W" ] && have tools/compute_metrics.py \
-    && python3 -B docs/complexity/tools/compute_metrics.py score --evidence "$E" --read "$(pick have $REG)" \
-         --write "$W" --snapshot "$SNAP_ID" --run-date "$RUN_DATE" \
-    && made ${W//,/ }
+  local f read_list status=0
+  read_list="$(pick have "${REG[@]}")"
+  for f in dimensions.csv score.csv; do
+    generate "$f" score --evidence "$E" --read "$read_list" \
+      --snapshot "$SNAP_ID" --run-date "$RUN_DATE" || status=1
+  done
+  return "$status"
 }
 
 metrics 1
 ```
 
-Record `gaps.csv`, then `dead-code.csv`, `workflows.csv`, `integrations.csv` and `backlog.csv`, using `can_write` before writing each and `made` only after completing it. The second pass attaches gap IDs and dead-code classifications. Score mode reads the same evidence manifest and the available completed registers to produce the scenario, support and attribution counts (D1), the table and representation counts (D3), and the definition-only dataset count (D10).
+Each stage attempts every output and returns nonzero if any was blocked or failed. Use the completed siblings; a failed regeneration leaves the prior file owned for retry, but not ready to read. Record `gaps.csv`, then `dead-code.csv`, `workflows.csv`, `integrations.csv` and `backlog.csv` using the manual write procedure above. The second pass attaches gap IDs and dead-code classifications. If its inputs are blocked, report the first-pass keys and blank dead-code classifications in Part 15. Score mode reads the same evidence manifest and the completed registers to produce the scenario, support and attribution counts (D1), the table and representation counts (D3), and the definition-only dataset count (D10).
 
 ```bash
 have gaps.csv && have dead-code.csv && metrics 2
 score
 ```
 
-The separate, read-only command below reconciles the denominators from the completed CSV fields without scanning additional source or writing any output files. An own-line total with blank rows is a lower bound: it sums only known values, including measured zeros.
+Inspect `blocked.txt` and the score diagnostics before using the results. If a score input was missing or rejected, record its filename, reason and affected dimensions or readiness categories in `gaps.csv`, using a scoped key such as `KEY:score-input:backlog.csv` and an existing matching GAP ID or the next free GAP ID. The metric script never writes the gap register. If that register cannot be updated, disclose the missing input, its effects and the write blocker in Part 15, or in the closing message if Part 15 is also blocked. Never invent a GAP ID or publish the scoped key as one. Rerun `score` after recording the gap or its fallback, before using the dependent results in the narrative or building the report. The retry uses the same evidence, snapshot and date and takes a fresh allowlist from `have`. Use only outputs that completed the retry; a missing input limits only the results that need it, and unknown values stay unknown, not zero. Pass only CSVs accepted by `have` to the report builder.
+
+The separate, read-only command below reconciles the denominators from the completed CSV fields without scanning additional source or writing any output files. Run it only once `have` accepts `units.csv`, `dead-code.csv`, `workflows.csv` and `dimensions.csv` from the applicable stages. An own-line total with blank rows is a lower bound: it sums only known values, including measured zeros. In `raw_metric`, each list item has its own numbered key; `%3B` and `%25` stand for a semicolon and a percent sign inside a value, and the reader restores them.
 
 ```bash
 PYTHONIOENCODING=utf-8 python3 -B - <<'PY'
@@ -1210,14 +1294,10 @@ print('distinct unit dataset names:', len({ref.split('=', 1)[0]
       for x in units for ref in x['dsn_refs'].split(';') if ref}))
 def metric_values(raw):
     values = {}
-    key = None
-    for chunk in raw.split(';'):
-        name, sep, value = chunk.partition('=')
+    for pair in raw.split(';'):
+        key, sep, value = pair.partition('=')
         if sep:
-            key = name.strip()
-            values[key] = value
-        elif key is not None and chunk.strip():
-            values[key] += ';' + chunk
+            values[key.strip()] = value.replace('%3B', ';').replace('%25', '%')
     return values
 
 for x in rows('dimensions'):

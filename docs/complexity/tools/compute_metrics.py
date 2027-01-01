@@ -6737,7 +6737,17 @@ def number(row, key):
 
 
 def raw_pairs(values):
-    return joined(f'{key}={value}' for key, value in values.items())
+    """Number sequences and escape percent and semicolon in values, not equals."""
+    pairs = []
+    for key, value in values.items():
+        if isinstance(value, (list, tuple)):
+            entries = ((f'{key}_{index}', item) for index, item in enumerate(value, 1))
+        else:
+            entries = ((key, value),)
+        for name, item in entries:
+            escaped = str(item).replace('%', '%25').replace(';', '%3B')
+            pairs.append(f'{name}={escaped}')
+    return joined(pairs)
 
 
 def site_established(row):
@@ -6938,7 +6948,7 @@ def representation(model, hits, *, citations=None):
         citations.update(page_sites)
         for sites in (*indexed.values(), *alternate.values()):
             citations.update(sites)
-    raw = dict(stores=joined(stores) or 'none', store_count=len(stores), flags=joined(flags) or 'none',
+    raw = dict(stores=stores or 'none', store_count=len(stores), flags=flags or 'none',
                flag_count=len(flags), tables=len({name for (kind, name), locations in model.database.definitions.items()
                                                   if kind == 'table' and any(path in inside for path, _ in locations)}),
                packed_fields=packed, redefines=redefines, occurs=occurs, unkeyed_tables=unkeyed,
@@ -6947,10 +6957,10 @@ def representation(model, hits, *, citations=None):
                code_page_state='mixed and undefined' if len(page_values) > 1 and undefined_pages else
                                'mixed' if len(page_values) > 1 else 'undefined' if undefined_pages else
                                'uniform' if page_values else 'not applicable',
-               code_page_values=joined(sorted(page_values)) or 'none', code_page_unbound_layouts=joined(sorted(unbound)) or 'none',
-               code_page_evidence=joined(sorted(page_sites)) or 'none', indexed_keys=joined(sorted(key_fields)) or 'none',
-               indexed_file_layouts=joined(indexed_detail) or 'none', alternate_indexes=len({key[0] for key in alternate}),
-               alternate_index_layouts=joined(aix_detail) or 'none')
+               code_page_values=sorted(page_values) or 'none', code_page_unbound_layouts=sorted(unbound) or 'none',
+               code_page_evidence=sorted(page_sites) or 'none', indexed_keys=sorted(key_fields) or 'none',
+               indexed_file_layouts=indexed_detail or 'none', alternate_indexes=len({key[0] for key in alternate}),
+               alternate_index_layouts=aix_detail or 'none')
     return max(3 if len(stores) == 1 else 4 if stores else 0, band(len(flags), (0, 1, 2, 4))), raw
 
 
@@ -7332,7 +7342,7 @@ def rate(model, registers, *, coverage='standalone'):
     raw = {'inside_files': show_total(attribution['INSIDE'], not no_base),
            'outside_files': show_total(attribution['OUTSIDE'], bool(attributed)),
            'unattributed_files': show_total(len(unattributed), bool(attributed)),
-           'unattributed_paths': joined(unattributed),
+           'unattributed_paths': unattributed,
            'unreadable_inside': len(unread_paths),
            'all_unit_lines': show_total(upper_lines, not unknown_units, bool(matched)),
            'active_support_lines': show_total(total_support, support_lines_complete, bool(support_sites)),
